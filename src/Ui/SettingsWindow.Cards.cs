@@ -27,6 +27,11 @@ public partial class SettingsWindow
     readonly Dictionary<string, bool> _expanded = new(StringComparer.OrdinalIgnoreCase);
     /// <summary>上次推给卡片编辑器的设置页配色签名；没变就不重建区块（P9）。</summary>
     string _editorThemeSignature = "";
+
+    /// <summary>已读取的布局快照（layouts.json）；窗口生命周期内缓存，保存 / 删除后写回文件。</summary>
+    readonly List<CardLayoutPreset> _layouts = new();
+    /// <summary>布局下拉填充期间屏蔽 SelectionChanged，避免刷新时反复算按钮状态。</summary>
+    bool _layoutComboUpdating;
     CardEditor _dragEditor;
     Point _dragStart;
     CardDragAdorner _dragAdorner;
@@ -675,6 +680,170 @@ public partial class SettingsWindow
         }
 
         combo.SelectedIndex = -1;
+    }
+
+    // ==================== 布局快照（P10） ====================
+
+    /// <summary>
+    /// 窗口加载后读取 layouts.json。失败 / 从 .bak 恢复都只写状态行（可见）+ 日志，
+    /// 不打断设置窗打开、也不影响 settings.json。
+    /// </summary>
+    void LoadCardLayouts()
+    {
+        _layouts.Clear();
+        _layouts.AddRange(CardLayoutStore.Load(out string warning));
+        RefreshLayoutCombo();
+        if (!string.IsNullOrEmpty(warning)) StatusText.Text = warning;
+    }
+
+    CardLayoutPreset SelectedLayout
+    {
+        get
+        {
+            int index = LayoutCombo is null ? -1 : LayoutCombo.SelectedIndex;
+            return index >= 0 && index < _layouts.Count ? _layouts[index] : null;
+        }
+    }
+
+    /// <summary>把 _layouts 灌进下拉；selectName 指定要选中的布局（保存后定位到新的那份）。</summary>
+    void RefreshLayoutCombo(string selectName = null)
+    {
+        if (LayoutCombo is null) return;
+
+        _layoutComboUpdating = true;
+        try
+        {
+            LayoutCombo.Items.Clear();
+            foreach (CardLayoutPreset preset in _layouts) LayoutCombo.Items.Add(preset.Name);
+
+            int index = 0;
+            if (!string.IsNullOrEmpty(selectName))
+            {
+                for (int i = 0; i < _layouts.Count; i++)
+                {
+                    if (string.Equals(_layouts[i].Name, selectName, StringComparison.OrdinalIgnoreCase))
+                    {
+                        index = i;
+                        break;
+                    }
+                }
+            }
+
+            LayoutCombo.SelectedIndex = _layouts.Count == 0
+                ? -1
+                : Math.Max(0, Math.Min(index, _layouts.Count - 1));
+        }
+        finally
+        {
+            _layoutComboUpdating = false;
+        }
+
+        RefreshLayoutButtons();
+    }
+
+    void RefreshLayoutButtons()
+    {
+        bool has = _layouts.Count > 0;
+        if (ApplyLayoutButton is not null) ApplyLayoutButton.IsEnabled = has;
+        if (DeleteLayoutButton is not null) DeleteLayoutButton.IsEnabled = has;
+    }
+
+    void LayoutSelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_layoutComboUpdating) return;
+        RefreshLayoutButtons();
+    }
+
+    /// <summary>
+    /// 保存当前布局：自动命名「布局 N」，同名不覆盖（避免确认弹窗），最多 12 份。
+    /// 快照取自 <c>_working</c>，即用户当前看到的（含尚未保存到 settings.json 的编辑）。
+    /// </summary>
+    void SaveLayoutClick(object sender, RoutedEventArgs e)
+    {
+        if (_working is null)
+        {
+            StatusText.Text = "设置副本不可用，无法保存布局";
+            return;
+        }
+
+        if (_layouts.Count >= CardLayoutStore.MaxLayouts)
+        {
+            StatusText.Text = $"最多保留 {CardLayoutStore.MaxLayouts} 个布局，请先删除一个";
+            return;
+        }
+
+        CardLayoutPreset preset = CardLayoutStore.Capture(CardLayoutStore.NextName(_layouts), _working);
+        if (preset.Cards.Count == 0)
+        {
+            StatusText.Text = "当前没有卡片，未保存布局";
+            return;
+        }
+
+        _layouts.Add(preset);
+        if (!CardLayoutStore.TrySave(_layouts, out string error))
+        {
+            _layouts.Remove(preset);
+            StatusText.Text = $"保存布局失败：{error}";
+            return;
+        }
+
+        RefreshLayoutCombo(preset.Name);
+        StatusText.Text = $"已保存布局「{preset.Name}」（{preset.Cards.Count} 张卡片，只含顺序 / 常驻 / 热键 / 间距）";
+    }
+
+    /// <summary>
+    /// 恢复选中布局：只重排现有卡片并写回常驻 / 热键 / 间距，不增删卡片、不碰内容与凭据。
+    /// 结果仍需「保存并应用」才写进 settings.json。
+    /// </summary>
+    void ApplyLayoutClick(object sender, RoutedEventArgs e)
+    {
+        CardLayoutPreset preset = SelectedLayout;
+        if (preset is null)
+        {
+            StatusText.Text = "请先选择一个布局";
+            return;
+        }
+
+        if (_working is null)
+        {
+            StatusText.Text = "设置副本不可用，无法恢复布局";
+            return;
+        }
+
+        bool applied = CardLayoutStore.Apply(preset, _working, out string message);
+        if (applied)
+        {
+            // 布局改了顺序 / 常驻 / 热键 / 间距：重建列表并标脏，等用户点「保存并应用」。
+            RebuildCardList();
+            MarkDirty();
+        }
+
+        StatusText.Text = applied ? $"{message}，点“保存并应用”写入设置" : message;
+    }
+
+    void DeleteLayoutClick(object sender, RoutedEventArgs e)
+    {
+        CardLayoutPreset preset = SelectedLayout;
+        if (preset is null)
+        {
+            StatusText.Text = "请先选择一个布局";
+            return;
+        }
+
+        int index = _layouts.IndexOf(preset);
+        if (index < 0) return;
+
+        _layouts.RemoveAt(index);
+        if (!CardLayoutStore.TrySave(_layouts, out string error))
+        {
+            // 写盘失败就把内存列表恢复原状，避免界面显示已删、文件里还在。
+            _layouts.Insert(index, preset);
+            StatusText.Text = $"删除布局失败：{error}";
+            return;
+        }
+
+        RefreshLayoutCombo();
+        StatusText.Text = $"已删除布局「{preset.Name}」";
     }
 
     // ==================== 设置页配色 → 卡片编辑器（P9） ====================

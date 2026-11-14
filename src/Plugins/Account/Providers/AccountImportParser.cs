@@ -114,6 +114,32 @@ internal static class AccountImportParser
     }
 
     /// <summary>
+    /// 只保留当前平台需要的字段（剪贴板自动识别用）：避免把别的游戏的凭据顺手写进来。
+    /// </summary>
+    public static AccountImportResult FilterForGame(AccountImportResult parsed, string game)
+    {
+        var filtered = new AccountImportResult();
+        if (parsed is null) return filtered;
+        switch (AccountExtras.NormalizeGame(game))
+        {
+            case AccountExtras.GameKuro:
+                filtered.KuroToken = parsed.KuroToken;
+                filtered.KuroDevCode = parsed.KuroDevCode;
+                break;
+            case AccountExtras.GameArknights:
+            case AccountExtras.GameEndfield:
+                filtered.SklandCred = parsed.SklandCred;
+                filtered.SklandSalt = parsed.SklandSalt;
+                break;
+            default:
+                filtered.MiCookie = parsed.MiCookie;
+                break;
+        }
+        BuildRecognized(filtered);
+        return filtered;
+    }
+
+    /// <summary>
     /// 把解析结果写进 Extras：只写识别出的字段（不覆盖其它值），敏感字段一律先 DPAPI 加密；
     /// 加密失败的字段不写、记进 <see cref="AccountImportApplied.Failed"/>。
     /// </summary>
@@ -188,7 +214,8 @@ internal static class AccountImportParser
                 builder.Append(' ');
                 continue;
             }
-            builder.Append(c == '\n' ? ' ' : c);
+            // 其它换行保留：多行请求头按行解析才不会被粘成一条。
+            builder.Append(c);
         }
         return builder.ToString().Trim();
     }
@@ -398,5 +425,44 @@ internal static class AccountImportParser
         foreach (string value in values)
             if (!string.IsNullOrWhiteSpace(value)) return value.Trim();
         return "";
+    }
+}
+
+/// <summary>剪贴板自动识别的判定规则（纯函数，可在离线自检里单测）。</summary>
+internal static class AccountImportRules
+{
+    /// <summary>解析结果里是否有「当前平台」的凭据。</summary>
+    public static bool HasPlatformCredential(AccountImportResult result, string game)
+    {
+        if (result is null) return false;
+        switch (AccountExtras.NormalizeGame(game))
+        {
+            case AccountExtras.GameKuro:
+                return result.KuroToken.Length > 0;
+            case AccountExtras.GameArknights:
+            case AccountExtras.GameEndfield:
+                return result.SklandCred.Length > 0 || result.SklandSalt.Length > 0;
+            default:
+                return result.MiCookie.Length > 0;
+        }
+    }
+
+    /// <summary>
+    /// 只有当前平台的凭据字段为空时才允许自动写入；已有凭据必须由用户点「从剪贴板导入凭据」手动替换，
+    /// 避免自动监听把用户正在用的凭据静默换掉。
+    /// </summary>
+    public static bool CanAutoApply(string game, AccountExtras extras)
+    {
+        if (extras is null) return false;
+        switch (AccountExtras.NormalizeGame(game))
+        {
+            case AccountExtras.GameKuro:
+                return string.IsNullOrWhiteSpace(extras.KuroToken);
+            case AccountExtras.GameArknights:
+            case AccountExtras.GameEndfield:
+                return string.IsNullOrWhiteSpace(extras.Cred) && string.IsNullOrWhiteSpace(extras.Salt);
+            default:
+                return string.IsNullOrWhiteSpace(extras.MiCookie);
+        }
     }
 }

@@ -120,6 +120,8 @@ public partial class SettingsWindow : Window
         // 必须先建镜像行，LoadUi 才能把「原来没有 UI」的颜色令牌回填进去（task-17）。
         BuildColorMirrors();
         LoadUi(live);
+        // P10：布局文件与设置文件同目录；读取失败只进状态行，不阻止设置窗打开。
+        LoadCardLayouts();
         NavList.SelectedIndex = Math.Max(0, Tabs.SelectedIndex);
         HookSettingsMotion();
     }

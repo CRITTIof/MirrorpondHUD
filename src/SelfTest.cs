@@ -1286,15 +1286,22 @@ internal static class SelfTest
                                 && string.Equals(arknightsSettings.Texture, "Hatch", StringComparison.OrdinalIgnoreCase)
                                 && Math.Abs(arknightsSettings.TextureDensity - 0.35) < 0.001
                                 && string.Equals(wulingSettings.SectionMarker, "\u4E28", StringComparison.Ordinal)
-                                && string.Equals(wulingSettings.Texture, "Wuling", StringComparison.OrdinalIgnoreCase)
+                                && string.Equals(wulingSettings.Texture, "WulingBrick", StringComparison.OrdinalIgnoreCase)
                                 && Math.Abs(wulingSettings.TextureDensity - 0.6) < 0.001;
             bool decorationOk = string.Equals(Settings.NormalizeDecoration("Wuling"), "Wuling", StringComparison.OrdinalIgnoreCase)
-                             && string.Equals(Settings.NormalizeDecoration("paper"), "Wuling", StringComparison.OrdinalIgnoreCase)
+                             && string.Equals(Settings.NormalizeDecoration("WulingBrick"), "WulingBrick", StringComparison.OrdinalIgnoreCase)
+                             && string.Equals(Settings.NormalizeDecoration("brick"), "WulingBrick", StringComparison.OrdinalIgnoreCase)
+                             && string.Equals(Settings.NormalizeDecoration("wuling-brick"), "WulingBrick", StringComparison.OrdinalIgnoreCase)
                              && Settings.IsDecoration("Wuling")
+                             && Settings.IsDecoration("WulingBrick")
                              && catalog.Exists(p => string.Equals(p.Id, "wuling", StringComparison.OrdinalIgnoreCase)
-                                                 && string.Equals(p.Document?.Industrial?.Decoration, "Wuling", StringComparison.OrdinalIgnoreCase));
-            DrawingBrush wulingBrush = OverlaySurface.BuildDecorationBrush("Wuling", Colors.Gray, 0.6);
-            bool wulingBrushOk = wulingBrush is not null && wulingBrush.IsFrozen;
+                                                 && string.Equals(p.Document?.Industrial?.Decoration, "WulingBrick", StringComparison.OrdinalIgnoreCase));
+            DrawingBrush wulingPaper = OverlaySurface.BuildDecorationBrush("Wuling", Colors.Gray, 0.5);
+            DrawingBrush wulingBrick = OverlaySurface.BuildDecorationBrush("WulingBrick", Colors.Gray, 0.5);
+            bool wulingBrushOk = wulingPaper is not null && wulingPaper.IsFrozen
+                              && Math.Abs(wulingPaper.Viewport.Width - 96) < 0.01
+                              && wulingBrick is not null && wulingBrick.IsFrozen
+                              && Math.Abs(wulingBrick.Viewport.Width - 120) < 0.01;
             if (!markerTextureOk) Log.Warn("设置页外观 marker / 纹理字段不符合预期");
             if (!decorationOk) Log.Warn("武陵纸纹 decoration 归一化 / 主题字段不符合预期");
             if (!wulingBrushOk) Log.Warn("武陵纸纹 DrawingBrush 生成失败或未冻结");
@@ -1463,8 +1470,51 @@ internal static class SelfTest
                 anchorY = newAnchor;
             }
 
+            // 9) P10 布局快照：只存布局字段；恢复不增删卡、不碰 Content/Extras、缺失 Id 忽略。
+            var layoutSource = new Settings
+            {
+                Cards = new List<CardSettings>
+                {
+                    new() { Id = "a", Kind = "infotext", Name = "A", Content = "secret-content", Resident = false, Spacing = 3, Hotkey = "F1" },
+                    new() { Id = "b", Kind = "data", Name = "B", Resident = true, Spacing = 7, Hotkey = "F2" },
+                    new() { Id = "c", Kind = "lyrics", Name = "C", Resident = true, Spacing = 11, Hotkey = "F3" }
+                }
+            };
+            layoutSource.Cards[0].Extras["secret"] = "secret-extras";
+            CardLayoutPreset captured = CardLayoutStore.Capture("测试布局", layoutSource);
+            string capturedJson = Json.Serialize(captured);
+            bool captureSafe = captured.Cards.Count == 3
+                            && capturedJson.IndexOf("secret-content", StringComparison.Ordinal) < 0
+                            && capturedJson.IndexOf("secret-extras", StringComparison.Ordinal) < 0
+                            && capturedJson.IndexOf("Content", StringComparison.OrdinalIgnoreCase) < 0
+                            && capturedJson.IndexOf("Extras", StringComparison.OrdinalIgnoreCase) < 0;
+
+            var layoutTarget = new Settings
+            {
+                Cards = new List<CardSettings>
+                {
+                    new() { Id = "b", Kind = "data", Name = "B", Content = "keep-b", Resident = false, Spacing = 1, Hotkey = "" },
+                    new() { Id = "d", Kind = "chat", Name = "D", Content = "keep-d", Resident = true, Spacing = 5, Hotkey = "F9" },
+                    new() { Id = "a", Kind = "infotext", Name = "A", Content = "keep-a", Resident = true, Spacing = 2, Hotkey = "" }
+                }
+            };
+            layoutTarget.Cards[0].Extras["keep"] = "keep-b";
+            List<CardSettings> targetList = layoutTarget.Cards;
+            bool applyOk = CardLayoutStore.Apply(captured, layoutTarget, out string layoutMessage)
+                        && ReferenceEquals(targetList, layoutTarget.Cards)
+                        && layoutTarget.Cards.Count == 3
+                        && layoutTarget.Cards[0].Id == "a"
+                        && layoutTarget.Cards[1].Id == "b"
+                        && layoutTarget.Cards[2].Id == "d"
+                        && layoutTarget.Cards[0].Content == "keep-a"
+                        && layoutTarget.Cards[1].Extras.ContainsKey("keep")
+                        && layoutTarget.Cards[0].Resident == false
+                        && Math.Abs(layoutTarget.Cards[0].Spacing - 3) < 0.01
+                        && layoutTarget.Cards[0].Hotkey == "F1"
+                        && layoutMessage.IndexOf("1 张卡片当前不存在", StringComparison.Ordinal) >= 0;
+
             layoutOk = measured && legalDrops && bottomOk && topOk && overflowOk && singleOk
-                       && horizontalOk && dpiOk && convergeOk;
+                       && horizontalOk && dpiOk && convergeOk && captureSafe && applyOk;
         }
         catch (Exception ex)
         {

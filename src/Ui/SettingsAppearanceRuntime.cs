@@ -45,12 +45,12 @@ internal static class SettingsAppearanceRuntime
         resources["AppFontFamily"] = HudFont.Resolve(pack.FontFamily);
 
         // P9：分组标题前缀 + 设置窗背景纹理。纹理颜色取当前包 BorderSoft（已经过 SettingsTheme
-        // 按明暗/包覆写），再压到 15% 低透明度（外层纹理层还有 0.55 自身不透明度）；None 用透明画刷占位。
+        // 按明暗/包覆写），再压到 30% 低透明度（外层纹理层还有 0.55 自身不透明度）；None 用透明画刷占位。
         resources["SettingsSectionMarker"] = string.IsNullOrEmpty(pack.SectionMarker) ? "//" : pack.SectionMarker;
         Color textureInk = resources["BorderSoft"] is SolidColorBrush borderBrush ? borderBrush.Color : Colors.Gray;
         DrawingBrush texture = OverlaySurface.BuildDecorationBrush(
             Settings.NormalizeDecoration(pack.Texture ?? "None"),
-            Fade(textureInk, 0.15),
+            Fade(textureInk, 0.30),
             pack.TextureDensity);
         resources["SettingsTextureBrush"] = texture is null ? Brushes.Transparent : texture;
 

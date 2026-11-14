@@ -254,8 +254,9 @@ public sealed class Settings
 
     /// <summary>
     /// M6 装饰纹样：None / Grid（网格） / Scanline（扫描线） / Hatch（45° 斜纹） /
-    /// Halftone（半调网点） / Contour（等高线） / Wuling（宣纸纤维 + 淡墨短笔触）。
-    /// 未知值回落 None，绝不因为主题写错而画不出来；Wuling 只做低对比纸感，不压正文。
+    /// Halftone（半调网点） / Contour（等高线） / Wuling（宣纸纤维 + 淡墨短笔触）/
+    /// WulingBrick（单角内凹的四分之一圆砖纹）。未知值回落 None，绝不因为主题写错而画不出来；
+    /// 两种武陵纹样都只做低对比材质，不压正文。
     /// </summary>
     public static string NormalizeDecoration(string value)
     {
@@ -276,12 +277,16 @@ public sealed class Settings
             case "wuling":
             case "paper":
                 return "Wuling";
+            case "wulingbrick":
+            case "wuling-brick":
+            case "brick":
+                return "WulingBrick";
             default:
                 return "None";
         }
     }
 
-    /// <summary>主题文件 / 设置页校验用：只接受归一化后的七个值（含 Wuling）。</summary>
+    /// <summary>主题文件 / 设置页校验用：只接受归一化后的八个值（含 Wuling / WulingBrick）。</summary>
     public static bool IsDecoration(string value)
     {
         string text = (value ?? "").Trim();

@@ -2,7 +2,7 @@
   "schema": 1,
   "name": "武陵",
   "author": "MirrorpondHUD",
-  "description": "区域风格：暖墨底、宣纸字、朱砂与息壤绿、铜金；宣纸纤维纹理，来自 docs/UI/endfield-wuling.md 的武陵配色，不是第二套终末地。",
+  "description": "区域风格：暖墨底、宣纸字、朱砂与息壤绿、铜金；宣纸纤维与武陵砖纹，来自 docs/UI/endfield-wuling.md 的武陵配色，不是第二套终末地。",
   "appearance": {
     "colors": {
       "foreground": "#EDE6D8",
@@ -47,7 +47,7 @@
     },
     "industrial": {
       "monoReadouts": true,
-      "decoration": "Wuling",
+      "decoration": "WulingBrick",
       "decorationDensity": 0.5,
       "contourLevels": 12,
       "contourEvening": 0.72,

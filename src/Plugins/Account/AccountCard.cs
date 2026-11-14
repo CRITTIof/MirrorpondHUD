@@ -268,12 +268,23 @@ public sealed class AccountCard : RichCardModuleBase, ICardSettingsModule, ICard
             Content = "从剪贴板导入凭据",
             Padding = new Thickness(10, 3, 10, 3),
             HorizontalAlignment = HorizontalAlignment.Left,
-            Margin = new Thickness(0, 0, 0, 4)
+            Margin = new Thickness(0, 0, 6, 0)
         };
+        var openLoginButton = new Button
+        {
+            Content = "打开登录页",
+            Padding = new Thickness(10, 3, 10, 3),
+            HorizontalAlignment = HorizontalAlignment.Left
+        };
+        var buttonRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 4) };
+        buttonRow.Children.Add(importButton);
+        buttonRow.Children.Add(openLoginButton);
         var importState = Hint("粘贴从网页或工具里复制的登录信息，会自动识别并加密保存；只填识别出的字段。");
+        var browserState = Hint("登录页打开后 120 秒内自动识别剪贴板。" + BrowserLoginHelper.PrivacyNote);
         var roleHost = new StackPanel { Margin = new Thickness(0, 0, 0, 6) };
-        panel.Children.Add(importButton);
+        panel.Children.Add(buttonRow);
         panel.Children.Add(importState);
+        panel.Children.Add(browserState);
         panel.Children.Add(roleHost);
 
         var gameSelect = new CardSelect("显示游戏", AccountExtras.GameNames) { Margin = new Thickness(0, 0, 0, 6) };
@@ -357,12 +368,17 @@ public sealed class AccountCard : RichCardModuleBase, ICardSettingsModule, ICard
                 BuildMiHoYoCredentials(credHost, extras, Commit);
         }
 
+        DispatcherTimer clipboardTimer = null;
+        AccountClipboardWatch clipboardWatch = null;
+        bool clipboardWarned;
+
         gameSelect.SelectionChanged += label =>
         {
             extras.Game = AccountExtras.GameOfLabel(label);
             Commit();
             RebuildItems();
             RebuildCredentials();
+            UpdateLoginButton();
         };
         kindSelect.SelectionChanged += label =>
         {
@@ -380,8 +396,122 @@ public sealed class AccountCard : RichCardModuleBase, ICardSettingsModule, ICard
         RebuildItems();
         RebuildCredentials();
 
+        // ---------- 网页登录页 + 剪贴板自动识别（只存在于本次编辑期间） ----------
+        void StopClipboardWatch()
+        {
+            if (clipboardTimer is null) return;
+            clipboardTimer.Stop();
+            clipboardTimer = null;
+            clipboardWatch = null;
+        }
+
+        void UpdateLoginButton()
+        {
+            bool supported = BrowserLoginHelper.Supports(extras.Game);
+            openLoginButton.Visibility = supported ? Visibility.Visible : Visibility.Collapsed;
+            if (!supported)
+            {
+                StopClipboardWatch();
+                return;
+            }
+            openLoginButton.Content = AccountExtras.NormalizeGame(extras.Game) == AccountExtras.GameKuro
+                ? "打开库街区登录页" : "打开米游社登录页";
+        }
+
+        void TryDetectClipboard()
+        {
+            string text;
+            try
+            {
+                if (!Clipboard.ContainsText()) return;
+                text = Clipboard.GetText();
+            }
+            catch (Exception ex)
+            {
+                // 剪贴板忙 / 无权是良性失败：只记一次日志，不打断设置，也不弹窗。
+                if (!clipboardWarned)
+                {
+                    clipboardWarned = true;
+                    Log.Warn("账号卡：自动识别读剪贴板失败（可能被占用或无权限）: " + ex.Message);
+                }
+                return;
+            }
+            if (string.IsNullOrWhiteSpace(text)) return;
+
+            AccountImportResult parsed = AccountImportParser.Parse(text);
+            if (parsed.Error.Length > 0) return;
+            string game = AccountExtras.NormalizeGame(extras.Game);
+            AccountImportResult filtered = AccountImportParser.FilterForGame(parsed, game);
+            if (!AccountImportRules.HasPlatformCredential(filtered, game)) return;
+
+            // 已有凭据时不自动覆盖：只提示用户手动替换。
+            if (!AccountImportRules.CanAutoApply(game, extras))
+            {
+                StopClipboardWatch();
+                browserState.Text = "检测到新的登录信息；已有凭据，点「从剪贴板导入凭据」手动替换（不会自动覆盖）。"
+                                    + BrowserLoginHelper.PrivacyNote;
+                return;
+            }
+
+            AccountImportApplied applied = AccountImportParser.Apply(filtered, extras);
+            if (applied.Failed.Count > 0)
+            {
+                StopClipboardWatch();
+                browserState.Text = "检测到登录信息，但加密失败未保存（详见日志）。";
+                Log.Error("账号卡：自动识别到凭据但加密失败，未写入：" + string.Join("、", applied.Failed));
+                return;
+            }
+
+            StopClipboardWatch();
+            Commit();
+            RebuildCredentials();
+            importState.Text = "已从剪贴板自动导入：" + string.Join(" / ", filtered.Recognized);
+            browserState.Text = "已自动导入并加密保存。" + BrowserLoginHelper.PrivacyNote;
+            if (game == AccountExtras.GameKuro)
+                _ = LoadKuroRolesAsync(filtered.KuroToken, filtered.KuroDevCode);
+        }
+
+        void StartClipboardWatch()
+        {
+            StopClipboardWatch();
+            clipboardWarned = false;
+            clipboardWatch = new AccountClipboardWatch();
+            browserState.Text = "已打开登录页：登录后复制网页里的登录信息（网络请求 / Cookie），回到这里会在 120 秒内自动识别。"
+                                + BrowserLoginHelper.PrivacyNote;
+            clipboardTimer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(1) };
+            clipboardTimer.Tick += (s, e) =>
+            {
+                if (clipboardWatch is null) return;
+                if (clipboardWatch.Tick())
+                {
+                    StopClipboardWatch();
+                    browserState.Text = "自动识别已结束；可以点「从剪贴板导入凭据」手动导入。";
+                    return;
+                }
+                browserState.Text = $"自动识别中（剩余 {clipboardWatch.SecondsLeft} 秒）：登录后复制登录信息。"
+                                    + BrowserLoginHelper.PrivacyNote;
+                TryDetectClipboard();
+            };
+            clipboardTimer.Start();
+        }
+
+        openLoginButton.Click += (s, e) =>
+        {
+            if (!BrowserLoginHelper.TryOpen(extras.Game, out string error))
+            {
+                browserState.Text = error;
+                return;
+            }
+            StartClipboardWatch();
+        };
+
+        // 设置页关闭 / 切换卡片时立即停掉监听，timer 不常驻。
+        panel.Unloaded += (s, e) => StopClipboardWatch();
+        UpdateLoginButton();
+
         importButton.Click += async (s, e) =>
         {
+            StopClipboardWatch();
             try
             {
                 await ImportFromClipboardAsync();
@@ -448,6 +578,13 @@ public sealed class AccountCard : RichCardModuleBase, ICardSettingsModule, ICard
             if (roles.Count == 1)
             {
                 KuroRole only = roles[0];
+                bool hasRole = !string.IsNullOrWhiteSpace(extras.KuroRoleId)
+                               || !string.IsNullOrWhiteSpace(extras.KuroServerId);
+                if (hasRole)
+                {
+                    importState.Text += $"；识别到角色 {only.RoleName}（{only.ServerName}），当前已绑定，未覆盖";
+                    return;
+                }
                 extras.KuroRoleId = only.RoleId;
                 extras.KuroServerId = only.ServerId;
                 Commit();
@@ -917,6 +1054,39 @@ public sealed class AccountCard : RichCardModuleBase, ICardSettingsModule, ICard
             {
                 AccountSecrets.SimulateFailureForTest = simulateImport;
             }
+
+            // 网页登录页映射 + 自动识别规则 + 120s 倒计时（不打开浏览器、不碰剪贴板）。
+            if (BrowserLoginHelper.UrlFor(AccountExtras.GameKuro) != "https://www.kurobbs.com/")
+                return "账号卡：鸣潮登录页地址错误";
+            if (BrowserLoginHelper.UrlFor(AccountExtras.GameGenshin) != "https://www.miyoushe.com/"
+                || BrowserLoginHelper.UrlFor(AccountExtras.GameStarRail) != "https://www.miyoushe.com/"
+                || BrowserLoginHelper.UrlFor(AccountExtras.GameZenless) != "https://www.miyoushe.com/")
+                return "账号卡：米游社登录页地址错误";
+            if (BrowserLoginHelper.Supports(AccountExtras.GameArknights))
+                return "账号卡：方舟不应显示网页登录页";
+            if (!BrowserLoginHelper.Supports(AccountExtras.GameKuro))
+                return "账号卡：鸣潮应显示网页登录页";
+
+            var emptyExtras = new AccountExtras();
+            if (!AccountImportRules.CanAutoApply(AccountExtras.GameKuro, emptyExtras))
+                return "账号卡：空凭据时应允许自动导入";
+            emptyExtras.KuroToken = "dpapi:stored";
+            if (AccountImportRules.CanAutoApply(AccountExtras.GameKuro, emptyExtras))
+                return "账号卡：已有鸣潮凭据时不应自动覆盖";
+            if (!AccountImportRules.CanAutoApply(AccountExtras.GameGenshin, new AccountExtras()))
+                return "账号卡：空 Cookie 时应允许自动导入";
+
+            AccountImportResult mixedInput = AccountImportParser.Parse(
+                "Cookie: ltoken_v2=a; ltuid_v2=1\ntoken: eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ4In0.signature-abcdefghijklmnop");
+            AccountImportResult kuroOnlyInput = AccountImportParser.FilterForGame(mixedInput, AccountExtras.GameKuro);
+            if (kuroOnlyInput.MiCookie.Length != 0 || kuroOnlyInput.KuroToken.Length == 0)
+                return "账号卡：按游戏筛选导入字段失败";
+            if (!AccountImportRules.HasPlatformCredential(kuroOnlyInput, AccountExtras.GameKuro))
+                return "账号卡：当前平台凭据识别失败";
+
+            AccountClipboardWatch watch = new(3);
+            if (watch.Tick() || watch.Tick() || !watch.Tick())
+                return "账号卡：120 秒倒计时状态机失败";
 
             // 库洛角色列表：单 / 多 / 空 / 失败。
             List<KuroRole> singleRoles = KuroProvider.ParseRoleList(

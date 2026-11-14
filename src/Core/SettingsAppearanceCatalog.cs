@@ -137,9 +137,9 @@ public static class SettingsAppearanceCatalog
                 NavBarWidth = 3,
                 DividerThickness = 1,
                 ButtonRadius = 3,
-                // 选中态仍是 2.49.7 的息壤绿 + 纸白；只补 marker / 纸纹，不改主题色。
+                // 选中态仍是 2.49.7 的息壤绿 + 纸白；只补 marker / 砖纹，不改主题色。
                 SectionMarker = "\u4E28",
-                Texture = "Wuling",
+                Texture = "WulingBrick",
                 TextureDensity = 0.6,
                 // 令牌来自 endfield-wuling.md §5.2：暖墨 #141210 / 宣纸 #E9E6DE / 朱砂 / 息壤绿 / 铜金；
                 // 不用终末地的 22px 圆角，改成 4px 硬边纸片（文档「圆角矩形 8–12px」只约束卡片）。

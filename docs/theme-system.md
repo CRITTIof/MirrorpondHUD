@@ -128,7 +128,7 @@
 | `outline.*` | `Style.TextOutline` / `OutlineColor` / `OutlineThickness` | 现有字段 |
 | `cliPanel.*` | `Cli.*` | 2.4.5 新增的四个字段 |
 | `appearance.industrial.monoReadouts` | `Style.MonoReadouts` | 2.30.0；读数数字串用 `monoFont`，默认 false |
-| `appearance.industrial.decoration` | `Style.Decoration` | 2.30.0；`None` / `Grid` / `Scanline` / `Hatch` / `Halftone` / `Contour` / `Wuling`（宣纸纤维 + 淡墨短笔触），默认 `None` |
+| `appearance.industrial.decoration` | `Style.Decoration` | 2.30.0；`None` / `Grid` / `Scanline` / `Hatch` / `Halftone` / `Contour` / `Wuling`（宣纸纤维 + 淡墨短笔触）/ `WulingBrick`（4×4 单角内凹圆角砖纹，别名 `brick`），默认 `None` |
 | `appearance.industrial.decorationDensity` | `Style.DecorationDensity` | 2.32.0；0–2，0.5 = 原间距；非等高线纹样 |
 | `appearance.industrial.contourLevels` | `Style.ContourLevels` | 2.32.0；3–48，默认 12 |
 | `appearance.industrial.contourEvening` | `Style.ContourEvening` | 2.32.0；0–1，默认 0.72 |
@@ -192,7 +192,7 @@
 |---|---|---|
 | `endfield.mptheme` | 暖黑 `#101110` 底 + 纸白 `#F5F5F0` 字 + 信号黄 `#FFFA00` 强调，圆角 7、无阴影，等高线纹理 + Contour 循环 | **当前外观导出的唯一「终末地」主题**，也是后续扩展的基线；改完设置后重新导出即可更新 |
 | `arknights.mptheme` | 钢板黑 `#181818` 底（0.92）+ 灰白 `#F0F0F0` 字 + 信号青 `#18D1FF`、黄 `#FFB340`、红 `#C82A36`；直角、Hatch 斜纹、Cut 动效 | 罗德岛终端：`docs/UI/arknights.md` §3.4 / §9.2 令牌 + §3.5 铭牌不透明度；不用阴影 / 辉光 |
-| `wuling.mptheme` | 暖墨 `#171513` 底 + 宣纸 `#EDE6D8` 字 + 息壤绿 `#9DBF7A`、朱砂 `#C96352`、铜金 `#D2A75A`；圆角 12、无投影、Wuling 纸纹 | 武陵区域风格：`docs/UI/endfield-wuling.md` §5.2 暗色令牌（对比度校正值）；装饰用 `Wuling`（宣纸纤维 + 淡墨短笔触），不是第二套终末地 |
+| `wuling.mptheme` | 暖墨 `#171513` 底 + 宣纸 `#EDE6D8` 字 + 息壤绿 `#9DBF7A`、朱砂 `#C96352`、铜金 `#D2A75A`；圆角 12、无投影、WulingBrick 砖纹 | 武陵区域风格：`docs/UI/endfield-wuling.md` §5.2 暗色令牌（对比度校正值）；装饰用 `WulingBrick`（4×4 单角内凹砖纹，固定种子），Wuling 纸纹保留为可选值，不是第二套终末地 |
 | `midnight.mptheme` | 深蓝黑底 + 冷白字，最接近旧默认 | 示例草案 |
 | `paper.mptheme` | 浅米底 + 墨黑字，日间 / 浅色壁纸 | 示例草案 |
 | `terminal-green.mptheme` | 近黑底 + 荧光绿字，复古终端 | 示例草案 |
@@ -208,7 +208,7 @@
   `endfield`（22px 圆角 / 信号黄基线 / marker `//` / 无纹理）、
   `arknights`（4px 硬边 / 210px 窄导航 / 信号青强调 `#0098DC` 暗、`#0077B6` 浅，`AccentText #0B0B0C` / `#FFFFFF`；marker `◢` / Hatch 纹理）、
   `wuling`（4px 硬边纸片 / 暖墨 `#141210` / 宣纸 `#E9E6DE` / 息壤绿强调 `#9DBF7A` 暗、`#4F6B3E` 浅，
-  `AccentText` 墨色 `#141210` / 纸白 `#F7F3EA`；marker `丨` / Wuling 纸纹；明暗两套 33 键 palette 齐全）。
+  `AccentText` 墨色 `#141210` / 纸白 `#F7F3EA`；marker `丨` / WulingBrick 砖纹（`Wuling` 纸纹保留为可选值）；明暗两套 33 键 palette 齐全）。
   选中态统一由 `Accent`（选中填充 / 行内左侧指示条 / 主按钮底色）+ `AccentText`（选中文字）驱动，不写白色或系统高亮；
   指示条与默认导航一致：距行首 14px、`Margin="14,3,18,3"`，条宽 arknights 4px / endfield、wuling 3px；
   换 `ItemContainerStyle` 后 `SettingsMotion.ResetNavCache` 会清掉旧的模板部件缓存并重放选中态，避免底块 / 指示条指向已摘掉的旧 Border。
@@ -219,6 +219,11 @@
 - `SettingsAppearancePack` 的 `SectionMarker` / `Texture` / `TextureDensity` 通过 `SettingsSectionMarker` /
   `SettingsTextureBrush` 资源下发：纹理用 `OverlaySurface.BuildDecorationBrush` 生成，颜色取 `BorderSoft` 再压到 15%（消费层还有 0.55 不透明度），
   `None` 用透明画刷；`TextureDensity` 语义与卡片 `DecorationDensity` 一致。
+  两种武陵材质都固定种子、可复现：
+  · `Wuling` 纸纹 —— 96px tile，随机 20–30 根短纤维/细点（位置/方向/长度/alpha 扰动，跨边界自动复制到对侧，平铺无缝）；
+  · `WulingBrick` 砖纹 —— 4×4 格、单格 30px（密度 0.5 时 tile 120px）；普通方砖 + 最多一个角内凹的方砖
+    （以该角为圆心、半径半格的四分之一圆缺口）；内凹角以「方块列/行 + 角位置」为格点，任意两个格点不得在 8 邻域相邻，
+    冲突就换角、整块校验失败就换盐重采样；低 alpha 填充 + 约 1px 描边。
 - 注意：边缘条 / 角处理 / 滚动条 / 角括号风格（`EdgeBar*` / `CornerStyle` / `ScrollbarStyle` /
   `BracketStyle`）与卡片内容一样**不在 `.mptheme` 里**，只存在于 `settings.json`，导出主题不会带上它们。
 

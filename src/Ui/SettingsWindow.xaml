@@ -366,18 +366,44 @@
                     </Border>
 
                     <Grid Grid.Row="1" Margin="0,0,0,12">
-                        <StackPanel Orientation="Horizontal">
-                            <Button x:Name="AddCardButton" Click="AddCardClick" Padding="12,6"
-                                    ToolTip="选择一种卡片添加到列表末尾">
-                                <StackPanel Orientation="Horizontal">
-                                    <TextBlock Text="&#xE13D;" FontFamily="{StaticResource LucideFont}" FontSize="15"
-                                               Foreground="{DynamicResource Accent}" VerticalAlignment="Center" />
-                                    <TextBlock Text="添加卡片" Margin="7,0,0,0" VerticalAlignment="Center" />
-                                </StackPanel>
-                            </Button>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+
+                        <StackPanel Grid.Column="0" VerticalAlignment="Top">
+                            <StackPanel Orientation="Horizontal">
+                                <Button x:Name="AddCardButton" Click="AddCardClick" Padding="12,6"
+                                        ToolTip="选择一种卡片添加到列表末尾">
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock Text="&#xE13D;" FontFamily="{StaticResource LucideFont}" FontSize="15"
+                                                   Foreground="{DynamicResource Accent}" VerticalAlignment="Center" />
+                                        <TextBlock Text="添加卡片" Margin="7,0,0,0" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </Button>
+                            </StackPanel>
+
+                            <!-- P10：布局快照。只存顺序 / 常驻 / 热键 / 间距；不复制内容与凭据。 -->
+                            <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                                <TextBlock Text="布局" VerticalAlignment="Center" Margin="0,0,7,0" />
+                                <ComboBox x:Name="LayoutCombo" Width="150" VerticalAlignment="Center"
+                                          SelectionChanged="LayoutSelectionChanged"
+                                          ToolTip="已保存的卡片布局" />
+                                <Button x:Name="SaveLayoutButton" Content="保存布局" Padding="10,4" Margin="8,0,0,0"
+                                        Click="SaveLayoutClick"
+                                        ToolTip="把当前卡片顺序 / 常驻 / 热键 / 间距存为新布局" />
+                                <Button x:Name="ApplyLayoutButton" Content="恢复布局" Padding="10,4" Margin="6,0,0,0"
+                                        Click="ApplyLayoutClick" IsEnabled="False"
+                                        ToolTip="把选中布局应用到当前卡片（不增删卡片，不改内容与凭据）" />
+                                <Button x:Name="DeleteLayoutButton" Content="删除布局" Padding="10,4" Margin="6,0,0,0"
+                                        Click="DeleteLayoutClick" IsEnabled="False"
+                                        ToolTip="删除选中布局" />
+                            </StackPanel>
+                            <TextBlock Style="{StaticResource Hint}" Margin="0,6,0,0" TextWrapping="Wrap"
+                                       Text="布局只保存顺序 / 常驻 / 热键 / 间距，不复制卡片内容与账号凭据。" />
                         </StackPanel>
 
-                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top">
                             <TextBlock Text="&#xE151;" FontFamily="{StaticResource LucideFont}" FontSize="14"
                                        Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center" Margin="0,0,7,0" />
                             <TextBox x:Name="SearchBox" Width="200" TextChanged="SearchBoxTextChanged"

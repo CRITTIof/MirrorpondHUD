@@ -1240,6 +1240,15 @@ public sealed class OverlaySurface : Border
         _contourWatch.Stop();
     }
 
+    /// <summary>武陵纸纹固定种子：纹样只生成一次并冻结，固定种子保证每次打开/重启都一致。</summary>
+    const int WulingPaperSeed = 0x57554C;   // "WUL"
+
+    /// <summary>武陵砖纹固定种子；约束不满足时按 +attempt 派生重采样，仍可复现。</summary>
+    const int WulingBrickSeed = 0x57554B;   // "WUK"
+
+    /// <summary>砖纹单格边长（DIP，0.5 密度时）；4×4 一格 tile = 120px。</summary>
+    const double BrickCellSize = 30;
+
     internal static DrawingBrush BuildDecorationBrush(string kind, Color color, double density)
     {
         double densityValue = Math.Max(0.0, Math.Min(2.0, density));
@@ -1283,20 +1292,19 @@ public sealed class OverlaySurface : Border
 
             case "Wuling":
                 {
-                    // 武陵纸纹：横向短纤维 + 两笔淡墨短划。装饰层本身只有 32% 不透明度，
-                    // 颜色又来自 Border 令牌，这里再分两档 alpha，保证只做纸感、不压正文。
-                    size = 36 * factor;
-                    var paper = new DrawingGroup();
-                    Color fiber = Fade(color, 0.45);
-                    Color ink = Fade(color, 0.85);
+                    // 武陵纸纹：固定种子随机短纤维 + 细点，tile 96px、20–30 个元素；
+                    // 位置/方向/长度/透明度都轻微扰动，避免出现规则网格式的“假纸”。
+                    size = 96 * factor;
+                    drawing = BuildWulingPaperDrawing(color, size);
+                    break;
+                }
 
-                    paper.Children.Add(Stroked(new LineGeometry(new Point(2, 7), new Point(20, 6.4)), fiber, 0.6));
-                    paper.Children.Add(Stroked(new LineGeometry(new Point(23, 13), new Point(34, 12.6)), fiber, 0.5));
-                    paper.Children.Add(Stroked(new LineGeometry(new Point(5, 24), new Point(17, 23.4)), fiber, 0.6));
-                    paper.Children.Add(Stroked(new LineGeometry(new Point(20, 30), new Point(33, 29.4)), fiber, 0.5));
-                    paper.Children.Add(Stroked(new LineGeometry(new Point(9, 17), new Point(15, 15.8)), ink, 1.6));
-                    paper.Children.Add(Stroked(new LineGeometry(new Point(25, 4), new Point(30, 3.1)), ink, 1.3));
-                    drawing = paper;
+            case "WulingBrick":
+                {
+                    // 武陵砖纹：4×4 方砖，部分砖只有一个角内凹（以该角为圆心、半径半格的
+                    // 四分之一圆缺口）；固定种子，内凹角格点保持 8 邻域不相邻。
+                    size = 4 * BrickCellSize * factor;
+                    drawing = BuildWulingBrickDrawing(color, size / 4);
                     break;
                 }
 
@@ -1329,6 +1337,216 @@ public sealed class OverlaySurface : Border
     {
         double alpha = Math.Max(0.0, Math.Min(1.0, factor));
         return Color.FromArgb((byte)Math.Round(color.A * alpha), color.R, color.G, color.B);
+    }
+
+    /// <summary>
+    /// 武陵纸纹：固定种子生成 20–30 根短纤维/细点，tile 内随机分布；跨 tile 边界的纤维
+    /// 在对侧复制一份，保证平铺后不出现 96px 一断的接缝。低 alpha，只做纸感。
+    /// </summary>
+    static DrawingGroup BuildWulingPaperDrawing(Color color, double size)
+    {
+        var rng = new Random(WulingPaperSeed);
+        var group = new DrawingGroup();
+        int count = 20 + rng.Next(11);
+
+        for (int i = 0; i < count; i++)
+        {
+            double x = rng.NextDouble() * size;
+            double y = rng.NextDouble() * size;
+            double alpha = 0.25 + rng.NextDouble() * 0.6;
+
+            if (rng.Next(4) == 0)
+            {
+                // 细点：纸张上的短纤维结节，比线更小更圆。
+                double radius = 0.45 + rng.NextDouble() * 0.45;
+                var dotBrush = new SolidColorBrush(Fade(color, alpha));
+                dotBrush.Freeze();
+                var dot = new GeometryDrawing(dotBrush, null, new EllipseGeometry(new Point(x, y), radius, radius));
+                dot.Freeze();
+                group.Children.Add(dot);
+                continue;
+            }
+
+            double angle = rng.NextDouble() * Math.PI * 2;
+            double length = 6 + rng.NextDouble() * 20;
+            double thickness = 0.45 + rng.NextDouble() * 0.5;
+            var start = new Point(x, y);
+            var end = new Point(x + Math.Cos(angle) * length, y + Math.Sin(angle) * length);
+            Color fiberColor = Fade(color, alpha);
+
+            for (int ox = -1; ox <= 1; ox++)
+            {
+                for (int oy = -1; oy <= 1; oy++)
+                {
+                    var a = new Point(start.X + ox * size, start.Y + oy * size);
+                    var b = new Point(end.X + ox * size, end.Y + oy * size);
+                    if (!SegmentTouchesTile(a, b, size)) continue;
+                    group.Children.Add(Stroked(new LineGeometry(a, b), fiberColor, thickness));
+                }
+            }
+        }
+
+        return group;
+    }
+
+    /// <summary>线段包围盒是否与 [0,size]² 相交（含 1px 余量）；用于判断纸纤维是否需要跨 tile 复制。</summary>
+    static bool SegmentTouchesTile(Point a, Point b, double size)
+    {
+        double minX = Math.Min(a.X, b.X);
+        double maxX = Math.Max(a.X, b.X);
+        double minY = Math.Min(a.Y, b.Y);
+        double maxY = Math.Max(a.Y, b.Y);
+        return maxX >= -1 && minX <= size + 1 && maxY >= -1 && minY <= size + 1;
+    }
+
+    /// <summary>
+    /// 武陵砖纹：4×4 方砖，普通砖 + 单角内凹砖（该角被半径半格的四分之一圆切掉）。
+    /// 内凹角格点 = (方块列/行 + 角位置)，任意两个格点不能在 8 邻域内相邻；候选角冲突就换角，
+    /// 整块校验失败则换盐重采样。固定种子，结果可复现。
+    /// </summary>
+    static DrawingGroup BuildWulingBrickDrawing(Color color, double cell)
+    {
+        const int side = 4;
+        int[] chosen = new int[side * side];
+
+        for (int attempt = 0; attempt < 8; attempt++)
+        {
+            var rng = new Random(WulingBrickSeed + attempt);
+            var candidate = new int[side * side];
+            var notches = new List<Point>(side * side);
+
+            int[] order = new int[side * side];
+            for (int i = 0; i < order.Length; i++) order[i] = i;
+            Shuffle(order, rng);
+
+            foreach (int index in order)
+            {
+                if (rng.NextDouble() > 0.62) continue;   // 大部分砖保持完整，图案更克制
+                int[] corners = { 0, 1, 2, 3 };
+                Shuffle(corners, rng);
+
+                int col = index % side;
+                int row = index / side;
+                foreach (int corner in corners)
+                {
+                    int px = col + (corner == 1 || corner == 2 ? 1 : 0);
+                    int py = row + (corner == 2 || corner == 3 ? 1 : 0);
+                    if (HasNearbyNotch(notches, px, py)) continue;
+                    candidate[index] = corner + 1;       // 1..4；0 = 普通砖
+                    notches.Add(new Point(px, py));
+                    break;
+                }
+            }
+
+            if (!NotchesValid(notches)) continue;
+            chosen = candidate;
+            break;
+        }
+
+        var group = new DrawingGroup();
+        Color fill = Fade(color, 0.55);
+        Color stroke = Fade(color, 0.95);
+        for (int row = 0; row < side; row++)
+        {
+            for (int col = 0; col < side; col++)
+            {
+                double x = col * cell;
+                double y = row * cell;
+                int corner = chosen[row * side + col];
+                Geometry geometry = corner > 0
+                    ? BuildBrickCell(x, y, cell, corner - 1)
+                    : new RectangleGeometry(new Rect(x, y, cell, cell));
+                group.Children.Add(Filled(geometry, fill, stroke, 1));
+            }
+        }
+
+        return group;
+    }
+
+    /// <summary>单块砖：普通方形或一个内凹角。corner：0=左上 / 1=右上 / 2=右下 / 3=左下。</summary>
+    static Geometry BuildBrickCell(double x, double y, double cell, int corner)
+    {
+        double r = cell / 2;
+        var geometry = new StreamGeometry();
+        using (StreamGeometryContext ctx = geometry.Open())
+        {
+            switch (corner)
+            {
+                case 0: // 左上：从左边中点凹到上边中点
+                    ctx.BeginFigure(new Point(x, y + r), true, true);
+                    ctx.ArcTo(new Point(x + r, y), new Size(r, r), 0, false, SweepDirection.Counterclockwise, true, false);
+                    ctx.LineTo(new Point(x + cell, y), true, false);
+                    ctx.LineTo(new Point(x + cell, y + cell), true, false);
+                    ctx.LineTo(new Point(x, y + cell), true, false);
+                    break;
+                case 1: // 右上
+                    ctx.BeginFigure(new Point(x, y), true, true);
+                    ctx.LineTo(new Point(x + r, y), true, false);
+                    ctx.ArcTo(new Point(x + cell, y + r), new Size(r, r), 0, false, SweepDirection.Counterclockwise, true, false);
+                    ctx.LineTo(new Point(x + cell, y + cell), true, false);
+                    ctx.LineTo(new Point(x, y + cell), true, false);
+                    break;
+                case 2: // 右下
+                    ctx.BeginFigure(new Point(x, y), true, true);
+                    ctx.LineTo(new Point(x + cell, y), true, false);
+                    ctx.LineTo(new Point(x + cell, y + r), true, false);
+                    ctx.ArcTo(new Point(x + r, y + cell), new Size(r, r), 0, false, SweepDirection.Counterclockwise, true, false);
+                    ctx.LineTo(new Point(x, y + cell), true, false);
+                    break;
+                default: // 左下
+                    ctx.BeginFigure(new Point(x, y), true, true);
+                    ctx.LineTo(new Point(x + cell, y), true, false);
+                    ctx.LineTo(new Point(x + cell, y + cell), true, false);
+                    ctx.LineTo(new Point(x + r, y + cell), true, false);
+                    ctx.ArcTo(new Point(x, y + r), new Size(r, r), 0, false, SweepDirection.Counterclockwise, true, false);
+                    break;
+            }
+        }
+        geometry.Freeze();
+        return geometry;
+    }
+
+    /// <summary>低 alpha 填充 + 细描边的几何图元：砖纹要“面很淡、线很细”。</summary>
+    static Drawing Filled(Geometry geometry, Color fill, Color stroke, double thickness)
+    {
+        var fillBrush = new SolidColorBrush(fill);
+        fillBrush.Freeze();
+        var pen = new Pen(new SolidColorBrush(stroke), thickness);
+        pen.Freeze();
+        var drawing = new GeometryDrawing(fillBrush, pen, geometry);
+        drawing.Freeze();
+        return drawing;
+    }
+
+    static void Shuffle(int[] values, Random rng)
+    {
+        for (int i = values.Length - 1; i > 0; i--)
+        {
+            int j = rng.Next(i + 1);
+            (values[i], values[j]) = (values[j], values[i]);
+        }
+    }
+
+    static bool HasNearbyNotch(List<Point> notches, int px, int py)
+    {
+        foreach (Point p in notches)
+        {
+            if (Math.Abs(p.X - px) <= 1 && Math.Abs(p.Y - py) <= 1) return true;
+        }
+        return false;
+    }
+
+    static bool NotchesValid(List<Point> notches)
+    {
+        for (int i = 0; i < notches.Count; i++)
+        {
+            for (int j = i + 1; j < notches.Count; j++)
+            {
+                if (Math.Abs(notches[i].X - notches[j].X) <= 1
+                    && Math.Abs(notches[i].Y - notches[j].Y) <= 1) return false;
+            }
+        }
+        return true;
     }
 
     static BitmapImage LoadImage(string path)
