@@ -73,7 +73,9 @@
     "shape": {
       "cornerRadius": 10,
       "padding": 14,
-      "shadow": false
+      "shadow": false,
+      "progressShape": "Auto",
+      "ringShape": "Auto"
     },
     "outline": {
       "enabled": false,
@@ -120,6 +122,8 @@
 | `typography.monoFont` | **新增** `Style.MonoFont` | 现在是 `CliPanelView` 里的常量 |
 | `shape.cornerRadius` / `shadow` | `Overlay.CornerRadius` / `Overlay.Shadow` | 现有字段，属于外观 |
 | `shape.padding` | `Style.Padding` | 现有字段 |
+| `shape.progressShape` | `Style.ProgressShape` | 可选；`Auto` / `Square` / `Round` / `Segmented`，大小写不敏感。缺省不覆盖；`Auto` = 沿用原行为（跟随终末地分段进度令牌） |
+| `shape.ringShape` | `Style.RingShape` | 可选；取值同上。缺省不覆盖；`Auto` = 沿用原行为（Round 线帽） |
 | `outline.*` | `Style.TextOutline` / `OutlineColor` / `OutlineThickness` | 现有字段 |
 | `cliPanel.*` | `Cli.*` | 2.4.5 新增的四个字段 |
 | `appearance.industrial.monoReadouts` | `Style.MonoReadouts` | 2.30.0；读数数字串用 `monoFont`，默认 false |

@@ -56,6 +56,10 @@ public sealed class ThemeShape
     public double? CornerRadius;
     public double? Padding;
     public bool? Shadow;
+    /// <summary>全局进度条端点形状：Auto / Square / Round / Segmented；缺省不覆盖。</summary>
+    public string ProgressShape;
+    /// <summary>全局圆环端点形状：Auto / Square / Round / Segmented；缺省不覆盖。</summary>
+    public string RingShape;
 }
 
 public sealed class ThemeOutline
@@ -195,6 +199,8 @@ public sealed class ThemeDocument
         if (Motion.Speed.HasValue) style.ContourSpeed = Motion.Speed.Value;
 
         if (Shape.Padding.HasValue) style.Padding = Shape.Padding.Value;
+        if (Shape.ProgressShape is not null) style.ProgressShape = Settings.NormalizeShape(Shape.ProgressShape);
+        if (Shape.RingShape is not null) style.RingShape = Settings.NormalizeShape(Shape.RingShape);
 
         OverlaySettings overlay = settings.Overlay ?? (settings.Overlay = new OverlaySettings());
         if (Shape.CornerRadius.HasValue) overlay.CornerRadius = Shape.CornerRadius.Value;
@@ -475,6 +481,8 @@ public static class ThemeFile
         shape["cornerRadius"] = overlay.CornerRadius;
         shape["padding"] = style.Padding;
         shape["shadow"] = overlay.Shadow;
+        shape["progressShape"] = Settings.NormalizeShape(style.ProgressShape);
+        shape["ringShape"] = Settings.NormalizeShape(style.RingShape);
 
         var outline = new Dictionary<string, object>();
         outline["enabled"] = style.TextOutline;
@@ -671,6 +679,24 @@ public static class ThemeFile
             doc.Shape.Padding = shape.Number("padding");
             shape.Range(doc.Shape.Padding, "padding", 0, 80);
             doc.Shape.Shadow = shape.Bool("shadow");
+
+            // 形状字段只接受四个规范值；写错就让导入失败并指出字段路径，
+            // 不能像 Auto 回落那样悄悄吞掉——主题作者的笔误要立刻看到。
+            string progressShape = shape.String("progressShape");
+            if (progressShape is not null)
+            {
+                doc.Shape.ProgressShape = CanonicalShape(progressShape);
+                if (doc.Shape.ProgressShape is null)
+                    shape.Fail("progressShape", "必须是 Auto / Square / Round / Segmented");
+            }
+
+            string ringShape = shape.String("ringShape");
+            if (ringShape is not null)
+            {
+                doc.Shape.RingShape = CanonicalShape(ringShape);
+                if (doc.Shape.RingShape is null)
+                    shape.Fail("ringShape", "必须是 Auto / Square / Round / Segmented");
+            }
         }
 
         var outline = appearance.Child("outline");
@@ -824,6 +850,23 @@ public static class ThemeFile
             case "card":
             case "follow":
             case "followcard": return "Card";
+            default: return null;
+        }
+    }
+
+    /// <summary>
+    /// 进度条 / 圆环形状的主题写法校验：只认四个规范值（大小写不敏感）。
+    /// 与 <see cref="Settings.NormalizeShape"/> 的差别是这里返回 null = 判非法，
+    /// 由调用方 Fail 并报出字段路径；NormalizeShape 则用于运行期兜底回落。
+    /// </summary>
+    static string CanonicalShape(string value)
+    {
+        switch ((value ?? "").Trim().ToLowerInvariant())
+        {
+            case "auto": return "Auto";
+            case "square": return "Square";
+            case "round": return "Round";
+            case "segmented": return "Segmented";
             default: return null;
         }
     }

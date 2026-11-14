@@ -1,7 +1,7 @@
 {
   "id": "builtin.data",
   "name": "数据仪表",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "apiVersion": 2,
   "contractsVersion": "2.46.8",
   "entryType": "MirrorpondHUD.Cards.DataCard",

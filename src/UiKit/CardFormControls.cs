@@ -349,11 +349,7 @@ public sealed class CardSelect : Grid, ICardFormControl
         _combo.Background = CardPalette.Brush(foreground, 0.06);
         _combo.BorderBrush = CardPalette.Brush(foreground, 0.22);
         _combo.BorderThickness = new Thickness(1);
-        var itemStyle = new Style(typeof(ComboBoxItem));
-        itemStyle.Setters.Add(new Setter(Control.ForegroundProperty, CardPalette.Brush(foreground, 0.92)));
-        itemStyle.Setters.Add(new Setter(Control.BackgroundProperty, Brushes.Transparent));
-        itemStyle.Setters.Add(new Setter(Control.PaddingProperty, new Thickness(7, 5, 7, 5)));
-        _combo.ItemContainerStyle = itemStyle;
+        _combo.ItemContainerStyle = BuildItemStyle(foreground, tokens.Accent);
         _combo.Template = BuildComboTemplate(
             CardPalette.Brush(foreground, 0.06),
             CardPalette.Brush(foreground, 0.22),
@@ -384,8 +380,9 @@ public sealed class CardSelect : Grid, ICardFormControl
             "<Popup x:Name=\"PART_Popup\" Placement=\"Bottom\" IsOpen=\"{TemplateBinding IsDropDownOpen}\" " +
             "StaysOpen=\"False\" AllowsTransparency=\"True\" Focusable=\"False\" PopupAnimation=\"Fade\">" +
             "<Border Background=\"" + panel + "\" BorderBrush=\"" + border + "\" BorderThickness=\"1\" " +
-            "CornerRadius=\"6\" MinWidth=\"{TemplateBinding ActualWidth}\" MaxHeight=\"260\">" +
-            "<ScrollViewer><ItemsPresenter/></ScrollViewer></Border></Popup>" +
+            "CornerRadius=\"6\" Padding=\"3\" SnapsToDevicePixels=\"True\" MinWidth=\"{TemplateBinding ActualWidth}\" MaxHeight=\"260\">" +
+            "<ScrollViewer VerticalScrollBarVisibility=\"Auto\" HorizontalScrollBarVisibility=\"Disabled\">" +
+            "<ItemsPresenter/></ScrollViewer></Border></Popup>" +
             "</Grid>" +
             "<ControlTemplate.Triggers>" +
             "<Trigger Property=\"IsKeyboardFocusWithin\" Value=\"True\"><Setter TargetName=\"Toggle\" Property=\"Focusable\" Value=\"True\"/></Trigger>" +
@@ -396,6 +393,51 @@ public sealed class CardSelect : Grid, ICardFormControl
         return CardTemplates.Get(
             $"CardForm.Combo|{CardTemplates.KeyOf(background)}|{CardTemplates.KeyOf(border)}|{CardTemplates.KeyOf(panel)}|{CardTemplates.KeyOf(foreground)}|{CardTemplates.KeyOf(accent)}",
             () => (ControlTemplate)XamlReader.Parse(xaml), "下拉框模板");
+    }
+
+    /// <summary>
+    /// 下拉项自绘：去掉系统 ComboBoxItem 的蓝色高亮，选中态用强调色淡底 + 强调色文字，
+    /// 悬停用前景色淡底；与弹层 Border / 卡片主题保持同一套令牌。
+    /// </summary>
+    static Style BuildItemStyle(Color foreground, Color accent)
+    {
+        const string templateXaml =
+            "<ControlTemplate TargetType=\"{x:Type ComboBoxItem}\" " +
+            "xmlns=\"http://schemas.microsoft.com/winfx/2006/xaml/presentation\" " +
+            "xmlns:x=\"http://schemas.microsoft.com/winfx/2006/xaml\">" +
+            "<Border x:Name=\"ItemHost\" Background=\"Transparent\" CornerRadius=\"4\" " +
+            "Padding=\"{TemplateBinding Padding}\" Margin=\"2,1\" SnapsToDevicePixels=\"True\">" +
+            "<ContentPresenter HorizontalAlignment=\"{TemplateBinding HorizontalContentAlignment}\" " +
+            "VerticalAlignment=\"Center\"/></Border>" +
+            "<ControlTemplate.Triggers>" +
+            "<Trigger Property=\"IsHighlighted\" Value=\"True\">" +
+            "<Setter TargetName=\"ItemHost\" Property=\"Background\" Value=\"%HOVER%\"/></Trigger>" +
+            "<Trigger Property=\"IsSelected\" Value=\"True\">" +
+            "<Setter TargetName=\"ItemHost\" Property=\"Background\" Value=\"%SELECTED%\"/>" +
+            "<Setter Property=\"Foreground\" Value=\"%SELECTEDTEXT%\"/></Trigger>" +
+            "<Trigger Property=\"IsEnabled\" Value=\"False\">" +
+            "<Setter Property=\"Opacity\" Value=\"0.45\"/></Trigger>" +
+            "</ControlTemplate.Triggers></ControlTemplate>";
+
+        string hover = CardTemplates.Hex(ThemeResolver.WithAlpha(foreground, 0.08));
+        string selected = CardTemplates.Hex(ThemeResolver.WithAlpha(accent, 0.20));
+        string selectedText = CardTemplates.Hex(accent);
+        ControlTemplate template = CardTemplates.Get(
+            $"CardForm.ComboItem|{hover}|{selected}|{selectedText}",
+            () => (ControlTemplate)XamlReader.Parse(templateXaml
+                .Replace("%HOVER%", hover)
+                .Replace("%SELECTED%", selected)
+                .Replace("%SELECTEDTEXT%", selectedText)),
+            "下拉项模板");
+
+        var style = new Style(typeof(ComboBoxItem));
+        style.Setters.Add(new Setter(Control.ForegroundProperty, CardPalette.Brush(foreground, 0.92)));
+        style.Setters.Add(new Setter(Control.BackgroundProperty, Brushes.Transparent));
+        style.Setters.Add(new Setter(Control.PaddingProperty, new Thickness(8, 5, 8, 5)));
+        style.Setters.Add(new Setter(Control.HorizontalContentAlignmentProperty, HorizontalAlignment.Stretch));
+        style.Setters.Add(new Setter(Control.FocusVisualStyleProperty, null));
+        style.Setters.Add(new Setter(Control.TemplateProperty, template));
+        return style;
     }
 }
 

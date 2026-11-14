@@ -1,10 +1,86 @@
 using System;
+using System.Reflection;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using MirrorpondHUD.Core;
 
 namespace MirrorpondHUD.Ui.Controls;
+
+/// <summary>
+/// 进度条 / 圆环的几何形态。数据仪表卡、账号卡、设置页共用这一套值，
+/// 避免每个消费者自己拼「直角 / 圆角 / 分段」三套实现。
+/// </summary>
+public enum CardMeterShape
+{
+    /// <summary>跟随全局令牌与旧开关：进度条看「终末地视觉 → 分段进度」，圆环沿用旧线帽。</summary>
+    Auto,
+    /// <summary>实心直角（方角端头 / 方角环）。</summary>
+    Square,
+    /// <summary>实心圆角（半圆端头 / 圆角环，旧观感）。</summary>
+    Round,
+    /// <summary>分段直角块 / 分段圆环（28 段，段间留缝）。</summary>
+    Segmented
+}
+
+/// <summary>
+/// 把字符串令牌解析成 <see cref="CardMeterShape"/>，并读取可选的全局样式字段。
+///
+/// 为什么用反射：<c>StyleSettings.ProgressShape</c> / <c>RingShape</c> 由设置任务单独
+/// 落库，UiKit 不能反向依赖一个尚未存在的字段；字段一旦随设置任务加入，下一次构建后
+/// 这里会自动读到，不需要再改 UiKit。字段缺失 / 读取失败都按 Auto 处理，不阻塞控件。
+/// </summary>
+internal static class CardMeterShapeParser
+{
+    static readonly FieldInfo ProgressShapeField = ShapeField("ProgressShape");
+    static readonly FieldInfo RingShapeField = ShapeField("RingShape");
+
+    static FieldInfo ShapeField(string name)
+    {
+        try { return typeof(StyleSettings).GetField(name, BindingFlags.Public | BindingFlags.Instance); }
+        catch (Exception ex)
+        {
+            Log.Warn($"查找样式字段 {name} 失败: {ex.Message}");
+            return null;
+        }
+    }
+
+    /// <summary>解析 "Auto" / "Square" / "Round" / "Segmented"；空串与未知值回落 Auto。</summary>
+    public static CardMeterShape Parse(string value)
+    {
+        switch ((value ?? "").Trim().ToLowerInvariant())
+        {
+            case "square":
+            case "直角":
+                return CardMeterShape.Square;
+            case "round":
+            case "圆角":
+                return CardMeterShape.Round;
+            case "segmented":
+            case "segment":
+            case "分段":
+                return CardMeterShape.Segmented;
+            default:
+                return CardMeterShape.Auto;
+        }
+    }
+
+    /// <summary>读全局令牌；设置任务还没加字段时返回 Auto（= 保持旧行为）。</summary>
+    public static CardMeterShape FromStyle(StyleSettings style, bool ring)
+    {
+        if (style is null) return CardMeterShape.Auto;
+
+        FieldInfo field = ring ? RingShapeField : ProgressShapeField;
+        if (field is null) return CardMeterShape.Auto;
+
+        try { return Parse(field.GetValue(style) as string); }
+        catch (Exception ex)
+        {
+            Log.Warn($"读取{(ring ? "圆环" : "进度条")}样式令牌失败: {ex.Message}");
+            return CardMeterShape.Auto;
+        }
+    }
+}
 
 /// <summary>
 /// 卡片进度条的唯一实现（2.47.0）。
@@ -27,6 +103,7 @@ public sealed class CardProgressBar : Grid
     bool? _forcedSegmented;
     double _barThickness = 3;
     bool _squareCap;
+    CardMeterShape _shape = CardMeterShape.Auto;
     double _value;
 
     public CardProgressBar()
@@ -75,6 +152,22 @@ public sealed class CardProgressBar : Grid
 
     /// <summary>true = 直角分段；false = 连续条（厚度由 <see cref="BarThickness"/> 决定）。</summary>
     public bool Segmented => _segmented;
+
+    /// <summary>
+    /// 几何形态。Auto（默认）= 沿用旧行为：跟随「分段进度」令牌与
+    /// <see cref="ForcedSegmented"/> / <see cref="SquareCap"/>；显式设置后覆盖这些旧开关。
+    /// </summary>
+    public CardMeterShape Shape
+    {
+        get => _shape;
+        set
+        {
+            if (_shape == value) return;
+            _shape = value;
+            ApplyMode();
+            ApplyGeometry();
+        }
+    }
 
     /// <summary>
     /// 强制分段开关；null（默认）= 跟随样式的「分段进度」令牌。
@@ -161,23 +254,47 @@ public sealed class CardProgressBar : Grid
         ApplyGeometry();
     }
 
-    /// <summary>把「默认令牌 / 强制值」解析成实际形态。强制值优先，且 ApplyStyle 之后设置也生效。</summary>
+    /// <summary>
+    /// 把「显式 Shape / 强制分段 / 全局令牌 / 终末地开关」解析成实际形态。
+    /// 优先级：显式 <see cref="Shape"/> &gt; <see cref="ForcedSegmented"/> &gt; 全局令牌 &gt; 旧开关。
+    /// </summary>
+    CardMeterShape ResolveShape()
+    {
+        if (_shape != CardMeterShape.Auto) return _shape;
+
+        if (_forcedSegmented.HasValue)
+            return _forcedSegmented.Value
+                ? CardMeterShape.Segmented
+                : (_squareCap ? CardMeterShape.Square : CardMeterShape.Round);
+
+        CardMeterShape token = CardMeterShapeParser.FromStyle(_style, ring: false);
+        if (token != CardMeterShape.Auto) return token;
+
+        if (_style is not null && EndfieldVisuals.SegmentProgress(_style))
+            return CardMeterShape.Segmented;
+
+        return _squareCap ? CardMeterShape.Square : CardMeterShape.Round;
+    }
+
+    /// <summary>把解析后的形态落到可视元素：分段只显示 <see cref="CardSegmentBar"/>，其余显示连续条。</summary>
     void ApplyMode()
     {
-        bool segmented = _forcedSegmented ?? (_style is null ? true : EndfieldVisuals.SegmentProgress(_style));
+        bool segmented = ResolveShape() == CardMeterShape.Segmented;
         _segmented = segmented;
         _segment.Visibility = segmented ? Visibility.Visible : Visibility.Collapsed;
         _legacy.Visibility = segmented ? Visibility.Collapsed : Visibility.Visible;
     }
 
-    /// <summary>连续态的厚度与端头：直角 = 圆角 0，圆角 = 半高。</summary>
+    /// <summary>连续态的厚度与端头：直角 = 圆角 0，圆角 = 半高；分段态固定 4。</summary>
     void ApplyGeometry()
     {
+        CardMeterShape shape = ResolveShape();
         double thickness = Math.Max(1, _barThickness);
         _track.Height = thickness;
         _fill.Height = thickness;
+        _segment.Height = 4;
 
-        double radius = _squareCap ? 0 : thickness / 2.0;
+        double radius = shape == CardMeterShape.Square ? 0 : thickness / 2.0;
         _track.CornerRadius = new CornerRadius(radius);
         _fill.CornerRadius = new CornerRadius(radius);
     }

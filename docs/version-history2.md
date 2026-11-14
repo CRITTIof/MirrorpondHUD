@@ -1003,3 +1003,63 @@ P2 87 项与 P3 62 项覆盖玻璃线程、媒体状态机、文本布局、插�
   纯逻辑测试 29/29；格式 / 空 catch 门禁通过。
 - 数据仪表四模式离屏渲染验收（`.tmp/shots/data-modes.png`）；歌词繁转简用《虚拟》原句断言。
 - 公招 `finishTs` 仍按秒级时间戳比较；若接口改毫秒会误判进行中，已在代码注释中标注为已知边界。
+
+---
+
+## 22. v2.49.2（控件复用表 / 三种形态 / 低调圆环 / 账号 6 游戏，未推送）
+
+### 控件速查表与复用规则
+
+- 新增 `docs/guides/ui-control-catalog.md`（219 行）：选型决策链 + 9 类“不要重复造” +
+  按类别列 85 个公开类型（文件:行 / 用途 / 关键成员 / 状态 / 结论）+ 未使用清单。
+- `AGENTS.md` §4.1 引用该表，明确：先查表 → 有可复用控件就复用 → 没有则评估做成 UiKit 控件 →
+  最后才写一次性代码；进度条/圆环/下拉/表单/对话框/Toast/列表/粒子层列为典型重复造轮子重灾区。
+- 审计口径更新：85 个公开类型，44 个被生产或自检引用，41 个暂无插件/宿主消费者
+  （其中 18 个已被 UiKit 内部复用、22 个仅自检、1 个未接线）；`CardInlineRing`/`CardMeterShape` 为本轮新增。
+
+### 三种进度条 / 三种圆环 / 低调圆环
+
+- `CardMeterShape { Auto, Square, Round, Segmented }`：
+  - `CardProgressBar.Shape`：Square 实心直角、Round 实心圆角、Segmented 28 段；Auto 保持旧
+    `EndfieldVisuals.SegmentProgress` 行为。旧 `ForcedSegmented`/`BarThickness`/`SquareCap` 保留。
+  - `CardProgressRing.Shape`：Square/Round 覆盖线帽，Segmented 为 28 段直角环（轨道也分段，2px 缝隙）；
+    Auto 沿用 `Cap` 旧观感。
+- 新增 `CardInlineRing`（低调圆环）：左项目、中间百分数/分数、右侧 34 DIP 小环；`FractionMode`、
+  `ValueText`、`Shape`、`RingSize`、`RingThickness`、`ApplyStyle`。修了 `CardProgressRing` 对显式
+  34 DIP 仍按最小 56 测量导致小环被裁成一段的问题：显式宽高优先，自动尺寸才保底 56。
+- `CardSelect` 弹层自绘：保留 `PopupAnimation=Fade`；选中 = accent 20% 底 + accent 文字，
+  悬停 = 前景 8% 底，去掉系统蓝色高亮；弹层加 padding 与自动竖滚。Account/Data 的原生 ComboBox 已换掉。
+- 全局设置：`StyleSettings.ProgressShape` / `RingShape`（Auto/Square/Round/Segmented，默认 Auto）；
+  设置窗“外观 → 卡片”新增两个下拉，主题 `appearance.shape.progressShape/ringShape` 可选同步。
+
+### 数据仪表 7 模式 + 数据项
+
+- RingSquare/RingRound/RingSegmented/BarSquare/BarRound/BarSegmented/CompactRing。
+- `DataExtras.Items`：CPU/内存/GPU/磁盘多选；未选不建控件、不取值；全不选回退全部。
+- CompactRing 用 `CardInlineRing`：CPU/GPU/磁盘百分数，内存用“已用/总量 GB”分数；GPU 不可用/预热显示「—」。
+- 环 1–2 项 100 DIP、3 项 92、4 项 78；分段环在 4 项 78 DIP 下仍可读（截图确认）。
+
+### 账号卡：6 游戏 + 数据项 + 低调圆环
+
+- 游戏：明日方舟 / 终末地 / 鸣潮 / 原神 / 崩坏：星穹铁道 / 绝区零；原生 ComboBox 改 `CardSelect`。
+- 数据项：`AccountExtras.Items` 逗号键，设置页按游戏生成复选组；全不选写 `-` 哨兵，
+  `AccountRows.Filter` 全不匹配时回落全部，避免空卡。
+- 数据样式：低调圆环 / 进度条；低调圆环用 `CardInlineRing`，左标签、右侧小环、分数 `181 / 199`。
+- 鸣潮（`Providers/KuroProvider.cs`）：库街区 `baseData`（token + source + devCode，POST 只读查询），
+  data 兼容字符串包裹 JSON，业务码 200/0，空数据判失败；字段：结晶波片/结晶单质/周本/活跃/角色/成就。
+- 米哈游（`Providers/MiHoYoProvider.cs`）：
+  - 原神 `dailyNote`（Cookie，无 DS）+ `index`（DS2）→ 树脂/每日委托/回满/昵称等级/角色数；
+  - 星铁/绝区零 `note`（Cookie，无 DS）→ 文档未列字段名，只按 `current_X`/`max_X` 配对并标注“字段未核实”，
+    不硬编码猜测字段；配不到直接失败可见。
+  - DS2 salt 按文档 4x，`x-rpc-app_version` 可配置（默认 2.56.1）；salt 轮换/签名失败会进状态行。
+- 风险：鸣潮未接 `widget/getData`（type/sizeType 未核实）；米哈游便笺字段/DS2 未用真实凭据实测；
+  Items 跨游戏共享单串，切回原游戏不会恢复旧勾选。
+
+### 版本与验证
+
+- 宿主 **2.49.2**；账号卡 **1.3.0**，数据仪表 **1.1.0**，歌词卡 1.2.0，`appVersion=2.49.2`。
+- `dotnet build -c Release` 0 警告 0 错误（9 张卡 manifest）；`--selftest --isolated` 退出 0；
+  纯逻辑测试 29/29；格式 / 空 catch 门禁通过。
+- 账号方舟真实截图：动态数据与 `CardInlineRing` 小环完整贴右；其余 5 个游戏只做离线样例自检，
+  未用真实凭据实测。数据仪表 7 模式离屏截图（`.tmp/shots/data-modes.png`）。
+- 设置页新增的全局形态下拉由 XAML/加载逻辑与自检覆盖，未单独截外观页。

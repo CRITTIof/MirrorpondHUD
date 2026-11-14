@@ -93,6 +93,8 @@ public partial class SettingsWindow
             LineHeightSlider.Value = s.Style.LineHeight;
             CornerSlider.Value = s.Overlay.CornerRadius;
             CornerStyleCombo.SelectedIndex = string.Equals(s.Style.CornerStyle, "Cut", StringComparison.OrdinalIgnoreCase) ? 1 : 0;
+            ProgressShapeCombo.SelectedIndex = ShapeIndex(s.Style.ProgressShape);
+            RingShapeCombo.SelectedIndex = ShapeIndex(s.Style.RingShape);
             EdgeBarCheck.IsChecked = s.Style.EdgeBar;
             EdgeBarWidthSlider.Value = s.Style.EdgeBarWidth;
             EdgeBarWidthValue.Text = s.Style.EdgeBarWidth.ToString("0", CultureInfo.InvariantCulture);
@@ -282,6 +284,25 @@ public partial class SettingsWindow
     {
         var item = AlignCombo.SelectedItem as ComboBoxItem;
         return Settings.NormalizeTextAlign(item is null ? "Left" : item.Tag as string);
+    }
+
+    /// <summary>进度条 / 圆环形状两个下拉共用：Auto=0 / Square=1 / Round=2 / Segmented=3。</summary>
+    static int ShapeIndex(string value)
+    {
+        switch (Settings.NormalizeShape(value))
+        {
+            case "Square": return 1;
+            case "Round": return 2;
+            case "Segmented": return 3;
+            default: return 0;
+        }
+    }
+
+    /// <summary>从下拉项 Tag 取规范值；没有选中项时按 Auto 处理（与 Normalize 回落一致）。</summary>
+    static string ShapeTag(ComboBox combo)
+    {
+        var item = combo is null ? null : combo.SelectedItem as ComboBoxItem;
+        return Settings.NormalizeShape(item is null ? null : item.Tag as string);
     }
 
     static int DecorationIndex(string value)
@@ -558,6 +579,8 @@ public partial class SettingsWindow
             s.Style.LineHeight = Math.Round(LineHeightSlider.Value);
             s.Overlay.CornerRadius = Math.Round(CornerSlider.Value);
             s.Style.CornerStyle = (CornerStyleCombo.SelectedItem as ComboBoxItem)?.Tag as string ?? "Round";
+            s.Style.ProgressShape = ShapeTag(ProgressShapeCombo);
+            s.Style.RingShape = ShapeTag(RingShapeCombo);
             s.Style.EdgeBar = EdgeBarCheck.IsChecked == true;
             s.Style.EdgeBarWidth = Math.Round(EdgeBarWidthSlider.Value);
             s.Style.EdgeBarColor = (EdgeBarColorBox.Text ?? "").Trim();

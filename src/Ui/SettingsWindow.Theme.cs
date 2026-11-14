@@ -449,6 +449,11 @@ public partial class SettingsWindow
 
     void CornerStyleChanged(object sender, SelectionChangedEventArgs e) => UiChanged();
 
+    /// <summary>全局进度条 / 圆环形状下拉：只改 Style 字符串，由卡片控件在下次绘制时读取。</summary>
+    void ProgressShapeChanged(object sender, SelectionChangedEventArgs e) => UiChanged();
+
+    void RingShapeChanged(object sender, SelectionChangedEventArgs e) => UiChanged();
+
     void PickEdgeBarColorClick(object sender, RoutedEventArgs e)
     {
         string picked = PickColor(EdgeBarColorBox.Text);

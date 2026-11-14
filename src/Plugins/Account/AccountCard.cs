@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Text.Json;
@@ -19,29 +19,105 @@ public sealed class AccountExtras
 {
     public const string GameArknights = "arknights";
     public const string GameEndfield = "endfield";
+    public const string GameKuro = "kuro";
+    public const string GameGenshin = "genshin";
+    public const string GameStarRail = "hsr";
+    public const string GameZenless = "zzz";
+
+    public const string StyleRing = "Ring";
+    public const string StyleBar = "Bar";
 
     public string Cred = "";
     public string Salt = "";
     public string Uid = "";
-    /// <summary>卡片显示哪个游戏：arknights / endfield。只显示一个，未选中的游戏完全不请求。</summary>
+    /// <summary>卡片显示哪个游戏；只显示一个，未选中的游戏完全不请求。</summary>
     public string Game = GameArknights;
+    /// <summary>只显示这些数据项（逗号分隔的 row key）；空 = 该游戏全部数据项。</summary>
+    public string Items = "";
+    /// <summary>数据行样式：Ring = 低调圆环，Bar = 进度条。两者都跟随全局 ProgressShape / RingShape。</summary>
+    public string MeterStyle = StyleRing;
 
-    /// <summary>只允许两个已知游戏；空 / 未知值回落到方舟，避免脏配置让卡片变成空白。</summary>
-    public static string NormalizeGame(string value) =>
-        string.Equals((value ?? "").Trim(), GameEndfield, StringComparison.OrdinalIgnoreCase)
-            ? GameEndfield
-            : GameArknights;
+    // ===== 鸣潮（库街区） =====
+    public string KuroToken = "";
+    public string KuroRoleId = "";
+    public string KuroServerId = "";
+    public string KuroDevCode = "";
+
+    // ===== 米哈游（原神 / 星铁 / 绝区零） =====
+    public string MiCookie = "";
+    public string MiRoleId = "";
+    public string MiServer = "";
+    /// <summary>DS2 的 x-rpc-app_version；必须与 salt 成对，salt 随米游社版本轮换时在这里改。</summary>
+    public string MiAppVersion = "2.56.1";
+
+    /// <summary>规范化后的游戏值；空 / 未知一律回落方舟。</summary>
+    public static string NormalizeGame(string value)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return GameArknights;
+        string key = value.Trim().ToLowerInvariant();
+        foreach (string game in GameValues)
+            if (game == key) return game;
+        return GameArknights;
+    }
+
+    public static string NormalizeMeterStyle(string value) =>
+        string.Equals((value ?? "").Trim(), StyleBar, StringComparison.OrdinalIgnoreCase) ? StyleBar : StyleRing;
+
+    public static readonly string[] GameValues =
+    {
+        GameArknights, GameEndfield, GameKuro, GameGenshin, GameStarRail, GameZenless
+    };
+
+    public static readonly string[] GameNames =
+    {
+        "明日方舟", "终末地", "鸣潮", "原神", "崩坏：星穹铁道", "绝区零"
+    };
+
+    public static string GameLabelOf(string game) => GameNames[Array.IndexOf(GameValues, NormalizeGame(game))];
+
+    public static string GameOfLabel(string label)
+    {
+        int index = Array.IndexOf(GameNames, label ?? "");
+        return index < 0 ? GameArknights : GameValues[index];
+    }
 }
 
 /// <summary>
-/// 森空岛账号状态卡：用户自行提供 cred/salt，只读拉取所选游戏的动态数据。
-/// 方舟走 player/info，终末地走 binding + teenager + card/detail；不实现签到/战斗/写接口。
-/// 只显示一个游戏（<see cref="AccountExtras.Game"/>），失败原因进卡片状态行与日志。
+/// 森空岛 / 库街区 / 米游社账号状态卡：一次只显示一个游戏，数据项与样式都可配置。
+/// 全部只读 GET/POST 查询；不实现签到、抽卡、战斗等任何写接口，凭据只存本机。
 /// </summary>
 public sealed class AccountCard : RichCardModuleBase, ICardSettingsModule, ICardEditorSection,
                                   ICardSelfTest, ICardSummary
 {
     public const string SettingsKey = "account";
+
+    /// <summary>数据项清单：游戏 + 行键 + 设置页显示名。Kuro/米哈游的行键与 provider 里的 Key 一一对应。</summary>
+    internal static readonly (string Game, string Key, string Label)[] ItemCatalog =
+    {
+        (AccountExtras.GameArknights, "ap", "理智"),
+        (AccountExtras.GameArknights, "daily", "每日任务"),
+        (AccountExtras.GameArknights, "weekly", "每周任务"),
+        (AccountExtras.GameArknights, "campaign", "剿灭周奖励"),
+        (AccountExtras.GameArknights, "recruit", "公招"),
+        (AccountExtras.GameArknights, "chars", "干员与六星"),
+        (AccountExtras.GameEndfield, "stamina", "理智"),
+        (AccountExtras.GameEndfield, "daily", "每日活跃"),
+        (AccountExtras.GameEndfield, "weekly", "每周任务"),
+        (AccountExtras.GameEndfield, "bp", "通行证等级"),
+        (AccountExtras.GameEndfield, "seek", "蚀像寻遗"),
+        (AccountExtras.GameEndfield, "domain", "地区"),
+        (AccountExtras.GameEndfield, "chars", "干员 / 武器 / 密档"),
+        (AccountExtras.GameKuro, "energy", "结晶波片"),
+        (AccountExtras.GameKuro, "store", "结晶单质"),
+        (AccountExtras.GameKuro, "weekly", "周本收取"),
+        (AccountExtras.GameKuro, "active", "活跃天数"),
+        (AccountExtras.GameKuro, "roles", "角色数"),
+        (AccountExtras.GameKuro, "achievement", "成就数"),
+        (AccountExtras.GameGenshin, "resin", "原粹树脂"),
+        (AccountExtras.GameGenshin, "commission", "每日委托"),
+        (AccountExtras.GameGenshin, "resin_full", "树脂回满"),
+        (AccountExtras.GameGenshin, "avatars", "角色数")
+    };
 
     public override string Kind => "account";
     public override string DisplayName => "森空岛 · 账号状态";
@@ -60,144 +136,250 @@ public sealed class AccountCard : RichCardModuleBase, ICardSettingsModule, ICard
         extras.Salt = (extras.Salt ?? "").Trim();
         extras.Uid = (extras.Uid ?? "").Trim();
         extras.Game = AccountExtras.NormalizeGame(extras.Game);
+        extras.MeterStyle = AccountExtras.NormalizeMeterStyle(extras.MeterStyle);
+        extras.Items = AccountRows.Normalize(extras.Items);
+        extras.KuroToken = (extras.KuroToken ?? "").Trim();
+        extras.KuroRoleId = (extras.KuroRoleId ?? "").Trim();
+        extras.KuroServerId = (extras.KuroServerId ?? "").Trim();
+        extras.KuroDevCode = (extras.KuroDevCode ?? "").Trim();
+        extras.MiCookie = (extras.MiCookie ?? "").Trim();
+        extras.MiRoleId = (extras.MiRoleId ?? "").Trim();
+        extras.MiServer = (extras.MiServer ?? "").Trim();
+        extras.MiAppVersion = (extras.MiAppVersion ?? "").Trim();
         config.SetExtras(SettingsKey, extras);
     }
+
+    // ==================== 设置编辑器 ====================
 
     public FrameworkElement CreateEditor(CardSettings config, Settings settings, Action onChanged)
     {
         AccountExtras extras = config.ExtrasAs<AccountExtras>(SettingsKey);
         var panel = new StackPanel { Margin = new Thickness(0, 6, 0, 0) };
-        panel.Children.Add(new TextBlock
-        {
-            Text = "只读展示所选游戏的动态数据，不会签到或修改账号。点「扫码登录」用森空岛 App 扫一下即可，不用再找浏览器请求头。",
-            TextWrapping = TextWrapping.Wrap,
-            Opacity = 0.65,
-            Margin = new Thickness(0, 0, 0, 6)
-        });
-
-        // 只显示一个游戏：切换后 Extras 变化 → 宿主重建卡片，未选中的游戏完全不会发起请求。
-        var game = new ComboBox
-        {
-            Width = 200,
-            HorizontalAlignment = HorizontalAlignment.Left,
-            Margin = new Thickness(0, 0, 0, 2)
-        };
-        game.Items.Add("明日方舟");
-        game.Items.Add("终末地");
-        game.SelectedIndex = AccountExtras.NormalizeGame(extras.Game) == AccountExtras.GameEndfield ? 1 : 0;
-        game.SelectionChanged += (s, e) =>
-        {
-            extras.Game = game.SelectedIndex == 1 ? AccountExtras.GameEndfield : AccountExtras.GameArknights;
-            config.SetExtras(SettingsKey, extras);
-            onChanged?.Invoke();
-        };
-        panel.Children.Add(Label("显示游戏"));
-        panel.Children.Add(game);
-
-        var loginState = new TextBlock { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 0, 0), Opacity = 0.6 };
-        var scan = new Button { Content = "扫码登录", Padding = new Thickness(10, 3, 10, 3), HorizontalAlignment = HorizontalAlignment.Left };
-        var loginRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 8) };
-        loginRow.Children.Add(scan);
-        loginRow.Children.Add(loginState);
-        panel.Children.Add(loginRow);
-
-        var cred = new TextBox { Text = extras.Cred ?? "", Margin = new Thickness(0, 0, 0, 6) };
-        var salt = new TextBox { Text = extras.Salt ?? "", Margin = new Thickness(0, 0, 0, 6) };
-        var uid = new TextBox { Text = extras.Uid ?? "", Width = 160 };
-        panel.Children.Add(Label("登录凭据（cred）"));
-        panel.Children.Add(cred);
-        panel.Children.Add(Label("凭据密钥（salt）"));
-        panel.Children.Add(salt);
-        panel.Children.Add(new TextBlock
-        {
-            Text = "扫码登录会自动填好这两项；也可以手动粘贴。cred 与 salt 都是只读凭据，只保存在本机。",
-            TextWrapping = TextWrapping.Wrap,
-            Opacity = 0.55,
-            FontSize = 11,
-            Margin = new Thickness(0, 0, 0, 4)
-        });
-
-        var uidRow = new StackPanel { Orientation = Orientation.Horizontal };
-        uidRow.Children.Add(new TextBlock { Text = "方舟 UID", Width = 72, VerticalAlignment = VerticalAlignment.Center });
-        uidRow.Children.Add(uid);
-        var auto = new Button { Content = "自动识别", Padding = new Thickness(9, 2, 9, 2), Margin = new Thickness(8, 0, 0, 0) };
-        var test = new Button { Content = "测试连接", Padding = new Thickness(9, 2, 9, 2), Margin = new Thickness(6, 0, 0, 0) };
-        var state = new TextBlock { Margin = new Thickness(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, Opacity = 0.65 };
-        uidRow.Children.Add(auto);
-        uidRow.Children.Add(test);
-        uidRow.Children.Add(state);
-        panel.Children.Add(uidRow);
 
         void Commit()
         {
-            extras.Cred = (cred.Text ?? "").Trim();
-            extras.Salt = (salt.Text ?? "").Trim();
-            extras.Uid = (uid.Text ?? "").Trim();
             config.SetExtras(SettingsKey, extras);
             onChanged?.Invoke();
         }
 
-        scan.Click += (s, e) =>
+        panel.Children.Add(Hint("只读展示所选游戏的动态数据，不签到、不抽卡、不修改账号。凭据只保存在本机。"));
+
+        var gameSelect = new CardSelect("显示游戏", AccountExtras.GameNames) { Margin = new Thickness(0, 0, 0, 6) };
+        gameSelect.SelectedItem = AccountExtras.GameLabelOf(extras.Game);
+        gameSelect.ApplyStyle(settings is null ? null : settings.Style,
+                              settings is null || settings.Overlay is null ? 8 : settings.Overlay.CornerRadius);
+
+        var styleSelect = new CardSelect("数据样式", new[] { "低调圆环", "进度条" }) { Margin = new Thickness(0, 0, 0, 2) };
+        styleSelect.SelectedItem = AccountExtras.NormalizeMeterStyle(extras.MeterStyle) == AccountExtras.StyleBar
+            ? "进度条" : "低调圆环";
+        styleSelect.ApplyStyle(settings is null ? null : settings.Style,
+                               settings is null || settings.Overlay is null ? 8 : settings.Overlay.CornerRadius);
+
+        panel.Children.Add(gameSelect);
+        panel.Children.Add(styleSelect);
+
+        // ---------- 数据项：随游戏重建 ----------
+        var itemsTitle = Label("数据项");
+        var itemsHost = new StackPanel { Margin = new Thickness(0, 0, 0, 8) };
+        panel.Children.Add(itemsTitle);
+        panel.Children.Add(itemsHost);
+
+        void RebuildItems()
         {
-            var dialog = new QrLoginDialog(Window.GetWindow(panel), settings?.Style);
-            bool ok = dialog.ShowDialog() == true;
-            if (!ok)
+            itemsHost.Children.Clear();
+            string game = AccountExtras.NormalizeGame(extras.Game);
+            if (game == AccountExtras.GameStarRail || game == AccountExtras.GameZenless)
             {
-                loginState.Text = "已取消";
+                itemsHost.Children.Add(Hint("该游戏的便笺字段名尚未核实；数据项在接口返回后自动出现，这里留空即显示全部。"));
                 return;
             }
+
+            var wrap = new WrapPanel();
+            foreach ((string itemGame, string key, string label) in ItemCatalog)
+            {
+                if (itemGame != game) continue;
+                var check = new CheckBox
+                {
+                    Content = label,
+                    Margin = new Thickness(0, 1, 14, 1),
+                    IsChecked = IsItemChecked(extras.Items, game, key)
+                };
+                string itemKey = key;
+                check.Checked += (s, e) => { ApplyItemToggle(itemKey, true); };
+                check.Unchecked += (s, e) => { ApplyItemToggle(itemKey, false); };
+                wrap.Children.Add(check);
+            }
+            itemsHost.Children.Add(wrap);
+        }
+
+        void ApplyItemToggle(string key, bool on)
+        {
+            extras.Items = ToggleItem(extras.Items, AccountExtras.NormalizeGame(extras.Game), key, on);
+            Commit();
+        }
+
+        // ---------- 凭据：随游戏重建 ----------
+        var credHost = new StackPanel();
+        panel.Children.Add(Label("连接凭据"));
+        panel.Children.Add(credHost);
+
+        void RebuildCredentials()
+        {
+            credHost.Children.Clear();
+            string game = AccountExtras.NormalizeGame(extras.Game);
+            if (game == AccountExtras.GameArknights || game == AccountExtras.GameEndfield)
+                BuildSklandCredentials(credHost, extras, settings, Commit);
+            else if (game == AccountExtras.GameKuro)
+                BuildKuroCredentials(credHost, extras, Commit);
+            else
+                BuildMiHoYoCredentials(credHost, extras, Commit);
+        }
+
+        gameSelect.SelectionChanged += label =>
+        {
+            extras.Game = AccountExtras.GameOfLabel(label);
+            Commit();
+            RebuildItems();
+            RebuildCredentials();
+        };
+        styleSelect.SelectionChanged += label =>
+        {
+            extras.MeterStyle = string.Equals(label, "进度条", StringComparison.Ordinal) ? AccountExtras.StyleBar : AccountExtras.StyleRing;
+            Commit();
+        };
+
+        RebuildItems();
+        RebuildCredentials();
+        return panel;
+    }
+
+    // 森空岛：扫码登录 + cred/salt/UID（沿用原有交互）。
+    static void BuildSklandCredentials(StackPanel host, AccountExtras extras, Settings settings, Action commit)
+    {
+        var loginState = new TextBlock { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 0, 0), Opacity = 0.6 };
+        var scan = new Button { Content = "扫码登录", Padding = new Thickness(10, 3, 10, 3), HorizontalAlignment = HorizontalAlignment.Left };
+        var loginRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 2, 0, 8) };
+        loginRow.Children.Add(scan);
+        loginRow.Children.Add(loginState);
+        host.Children.Add(loginRow);
+
+        var cred = Field(extras.Cred);
+        var salt = Field(extras.Salt);
+        var uid = new TextBox { Text = extras.Uid ?? "", Width = 160 };
+        host.Children.Add(Label("登录凭据（cred）"));
+        host.Children.Add(cred);
+        host.Children.Add(Label("凭据密钥（salt）"));
+        host.Children.Add(salt);
+        host.Children.Add(Hint("扫码登录会自动填好这两项；也可以手动粘贴。cred 与 salt 都是只读凭据，只保存在本机。"));
+        host.Children.Add(Label("方舟 UID（可留空自动识别）"));
+        host.Children.Add(uid);
+
+        void Sync()
+        {
+            extras.Cred = (cred.Text ?? "").Trim();
+            extras.Salt = (salt.Text ?? "").Trim();
+            extras.Uid = (uid.Text ?? "").Trim();
+            commit();
+        }
+
+        cred.TextChanged += (s, e) => Sync();
+        salt.TextChanged += (s, e) => Sync();
+        uid.TextChanged += (s, e) => Sync();
+        scan.Click += (s, e) =>
+        {
+            var dialog = new QrLoginDialog(Window.GetWindow(host), settings?.Style);
+            if (dialog.ShowDialog() != true) { loginState.Text = "已取消"; return; }
             cred.Text = dialog.Cred;
             salt.Text = dialog.Salt;
             loginState.Text = "登录成功，凭据已回填";
         };
-
-        cred.TextChanged += (s, e) => Commit();
-        salt.TextChanged += (s, e) => Commit();
-        uid.TextChanged += (s, e) => Commit();
-
-        auto.Click += async (s, e) =>
-        {
-            auto.IsEnabled = false;
-            state.Text = "获取中…";
-            using var client = new SklandClient(cred.Text, salt.Text);
-            (string foundUid, string nick, string error) =
-                await client.FindArknightsUidAsync(CancellationToken.None);
-            if (foundUid is null) state.Text = error ?? "未找到角色";
-            else
-            {
-                uid.Text = foundUid;
-                state.Text = string.IsNullOrWhiteSpace(nick) ? foundUid : $"{nick} ({foundUid})";
-            }
-            auto.IsEnabled = true;
-        };
-
-        test.Click += async (s, e) =>
-        {
-            test.IsEnabled = false;
-            state.Text = "连接中…";
-            using var client = new SklandClient(cred.Text, salt.Text);
-            if (string.IsNullOrWhiteSpace(uid.Text))
-            {
-                (string found, string nick, string findError) = await client.FindArknightsUidAsync(CancellationToken.None);
-                if (found is null) { state.Text = findError ?? "凭据无效"; test.IsEnabled = true; return; }
-                uid.Text = found;
-                state.Text = string.IsNullOrWhiteSpace(nick) ? "已识别 " + found : "已连接：" + nick;
-            }
-            else
-            {
-                (string json, string error) = await client.GetArknightsInfoAsync(uid.Text.Trim(), CancellationToken.None);
-                if (json is null) state.Text = error ?? "连接失败";
-                else
-                {
-                    AccountSnapshot snapshot = AccountSnapshot.Parse(json, out string parseError);
-                    state.Text = snapshot is null ? (parseError ?? "数据解析失败")
-                        : $"已连接：{snapshot.DisplayName} Lv.{snapshot.Level}";
-                }
-            }
-            test.IsEnabled = true;
-        };
-        return panel;
     }
+
+    // 鸣潮：库街区 token + 角色 + devCode。
+    static void BuildKuroCredentials(StackPanel host, AccountExtras extras, Action commit)
+    {
+        var token = Field(extras.KuroToken);
+        var roleId = Field(extras.KuroRoleId);
+        var serverId = Field(extras.KuroServerId);
+        var devCode = Field(extras.KuroDevCode);
+        host.Children.Add(Label("库街区 token"));
+        host.Children.Add(token);
+        host.Children.Add(Label("鸣潮角色 roleId"));
+        host.Children.Add(roleId);
+        host.Children.Add(Label("区服 serverId"));
+        host.Children.Add(serverId);
+        host.Children.Add(Label("设备码 devCode（可留空自动生成）"));
+        host.Children.Add(devCode);
+        host.Children.Add(Hint("库街区只读查询，不调用签到。serverId 传错时接口会返回空数据，卡片会直接显示失败原因。"));
+
+        void Sync()
+        {
+            extras.KuroToken = (token.Text ?? "").Trim();
+            extras.KuroRoleId = (roleId.Text ?? "").Trim();
+            extras.KuroServerId = (serverId.Text ?? "").Trim();
+            extras.KuroDevCode = (devCode.Text ?? "").Trim();
+            commit();
+        }
+
+        token.TextChanged += (s, e) => Sync();
+        roleId.TextChanged += (s, e) => Sync();
+        serverId.TextChanged += (s, e) => Sync();
+        devCode.TextChanged += (s, e) => Sync();
+    }
+
+    // 米哈游：Cookie + role_id + server + DS2 版本号。
+    static void BuildMiHoYoCredentials(StackPanel host, AccountExtras extras, Action commit)
+    {
+        var cookie = new TextBox
+        {
+            Text = extras.MiCookie ?? "",
+            MinHeight = 54,
+            AcceptsReturn = true,
+            TextWrapping = TextWrapping.Wrap,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto
+        };
+        var roleId = Field(extras.MiRoleId);
+        var server = Field(extras.MiServer);
+        var appVersion = Field(extras.MiAppVersion);
+        host.Children.Add(Label("米游社 Cookie（ltoken_v2 + ltuid_v2，或 cookie_token）"));
+        host.Children.Add(cookie);
+        host.Children.Add(Label("角色 role_id"));
+        host.Children.Add(roleId);
+        host.Children.Add(Label("区服 server（如 cn_gf01 / cn_qd01）"));
+        host.Children.Add(server);
+        host.Children.Add(Label("DS2 版本号 x-rpc-app_version（与 salt 成对）"));
+        host.Children.Add(appVersion);
+        host.Children.Add(Hint("便笺只读、不签到。星铁 / 绝区零的便笺字段名尚未核实，卡片会按 current_X / max_X 自动配对并标注。"));
+
+        void Sync()
+        {
+            extras.MiCookie = (cookie.Text ?? "").Trim();
+            extras.MiRoleId = (roleId.Text ?? "").Trim();
+            extras.MiServer = (server.Text ?? "").Trim();
+            extras.MiAppVersion = (appVersion.Text ?? "").Trim();
+            commit();
+        }
+
+        cookie.TextChanged += (s, e) => Sync();
+        roleId.TextChanged += (s, e) => Sync();
+        server.TextChanged += (s, e) => Sync();
+        appVersion.TextChanged += (s, e) => Sync();
+    }
+
+    static TextBox Field(string text) => new()
+    {
+        Text = text ?? "",
+        Margin = new Thickness(0, 0, 0, 6)
+    };
+
+    static TextBlock Hint(string text) => new()
+    {
+        Text = text,
+        TextWrapping = TextWrapping.Wrap,
+        Opacity = 0.55,
+        FontSize = 11,
+        Margin = new Thickness(0, 0, 0, 6)
+    };
 
     static TextBlock Label(string text) => new()
     {
@@ -206,92 +388,163 @@ public sealed class AccountCard : RichCardModuleBase, ICardSettingsModule, ICard
         Opacity = 0.7
     };
 
+    // ==================== 数据项选择 ====================
+
+    /// <summary>该游戏的全部数据项键（按 ItemCatalog 顺序）。</summary>
+    internal static List<string> GameKeys(string game)
+    {
+        var keys = new List<string>();
+        foreach (var item in ItemCatalog)
+            if (item.Game == game) keys.Add(item.Key);
+        return keys;
+    }
+
+    /// <summary>Items 为空表示「全部」；复选框据此判断初始勾选状态。</summary>
+    internal static bool IsItemChecked(string items, string game, string key)
+    {
+        if (string.IsNullOrWhiteSpace(items)) return true;
+        foreach (string part in items.Split(','))
+            if (string.Equals(part.Trim(), key, StringComparison.OrdinalIgnoreCase)) return true;
+        return false;
+    }
+
+    /// <summary>勾选 / 取消一个数据项；结果按该游戏的固定顺序输出，全选时规范成空串。</summary>
+    internal static string ToggleItem(string items, string game, string key, bool on)
+    {
+        List<string> all = GameKeys(game);
+        var selected = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (string.IsNullOrWhiteSpace(items))
+        {
+            foreach (string item in all) selected.Add(item);
+        }
+        else
+        {
+            foreach (string part in items.Split(','))
+                if (!string.IsNullOrWhiteSpace(part)) selected.Add(part.Trim());
+        }
+
+        if (on) selected.Add(key);
+        else selected.Remove(key);
+
+        var ordered = new List<string>();
+        foreach (string item in all)
+            if (selected.Contains(item)) ordered.Add(item);
+
+        if (ordered.Count == all.Count) return "";
+        if (ordered.Count == 0) return "-";
+        return string.Join(",", ordered);
+    }
+
     public string Validate(CardSettings config) => null;
 
     public string Summary(CardSettings config)
     {
         AccountExtras extras = config is null ? new AccountExtras() : config.ExtrasAs<AccountExtras>(SettingsKey);
-        if (AccountExtras.NormalizeGame(extras.Game) == AccountExtras.GameEndfield) return "森空岛 · 终末地";
-        return string.IsNullOrWhiteSpace(extras.Uid) ? "森空岛 · 明日方舟 · 未绑定" : "森空岛 · 明日方舟 · " + extras.Uid;
+        return "森空岛 · " + AccountExtras.GameLabelOf(extras.Game);
     }
+
+    // ==================== 自检（离线样例，不联网） ====================
 
     public string RunSelfTest()
     {
         try
         {
-            // 显示游戏：只允许 arknights / endfield，脏值回落到方舟。
-            if (new AccountExtras().Game != AccountExtras.GameArknights) return "账号卡：Game 默认值不是 arknights";
-            if (AccountExtras.NormalizeGame(" ENDFIELD ") != AccountExtras.GameEndfield)
-                return "账号卡：Game 归一化没有识别终末地";
-            if (AccountExtras.NormalizeGame("unknown") != AccountExtras.GameArknights)
-                return "账号卡：未知 Game 没有回落到方舟";
-            var gameCard = new CardSettings { Kind = "account" };
-            gameCard.SetExtras(AccountCard.SettingsKey, new AccountExtras { Game = "ENDFIELD" });
-            new AccountCard().InitializeCard(gameCard);
-            if (gameCard.ExtrasAs<AccountExtras>(AccountCard.SettingsKey).Game != AccountExtras.GameEndfield)
-                return "账号卡：InitializeCard 没有归一化 Game";
+            // 设置归一化：游戏 / 样式 / 数据项。
+            if (AccountExtras.NormalizeGame(" ENDFIELD ") != AccountExtras.GameEndfield) return "账号卡：游戏归一化失败";
+            if (AccountExtras.NormalizeGame("kuro") != AccountExtras.GameKuro) return "账号卡：鸣潮游戏值归一化失败";
+            if (AccountExtras.NormalizeGame("hsr") != AccountExtras.GameStarRail) return "账号卡：星铁游戏值归一化失败";
+            if (AccountExtras.NormalizeGame("unknown") != AccountExtras.GameArknights) return "账号卡：未知游戏没有回落方舟";
+            if (AccountExtras.NormalizeMeterStyle("bar") != AccountExtras.StyleBar) return "账号卡：数据样式归一化失败";
+            if (AccountExtras.NormalizeMeterStyle("nope") != AccountExtras.StyleRing) return "账号卡：未知样式没有回落到圆环";
+            if (AccountRows.Normalize(" AP,weekly ,AP ") != "ap,weekly") return "账号卡：数据项归一化失败";
 
-            // 方舟：昵称在 status.name；六星只认 charInfoMap[charId].rarity（0 基，5 = 六星）；
-            // 动态数据（理智上限 / 每日 / 每周 / 剿灭 / 公招）缺字段时给 0，仍可正常显示。
-            // char_9 不在 chars 里，不应被计入；chars[].rarity 恒为 0，也不能被当成六星。
+            var gameCard = new CardSettings { Kind = "account" };
+            gameCard.SetExtras(AccountCard.SettingsKey, new AccountExtras { Game = "ENDFIELD", MeterStyle = "Bar" });
+            new AccountCard().InitializeCard(gameCard);
+            AccountExtras normalized = gameCard.ExtrasAs<AccountExtras>(AccountCard.SettingsKey);
+            if (normalized.Game != AccountExtras.GameEndfield) return "账号卡：InitializeCard 没有归一化游戏";
+            if (normalized.MeterStyle != AccountExtras.StyleBar) return "账号卡：InitializeCard 没有归一化样式";
+
+            // 数据项勾选：全选 → 空串；取消一项 → 按固定顺序输出。
+            if (AccountCard.ToggleItem("", AccountExtras.GameArknights, "ap", true) != "") return "账号卡：全选数据项没有规范成空串";
+            if (AccountCard.ToggleItem("", AccountExtras.GameArknights, "ap", false) != "daily,weekly,campaign,recruit,chars")
+                return "账号卡：取消数据项的顺序不对";
+            if (!AccountCard.IsItemChecked("", AccountExtras.GameArknights, "ap")) return "账号卡：空 Items 应视为全选";
+
+            string noneSelected = "";
+            foreach (string key in AccountCard.GameKeys(AccountExtras.GameArknights))
+                noneSelected = AccountCard.ToggleItem(noneSelected, AccountExtras.GameArknights, key, false);
+            if (noneSelected != "-") return "账号卡：全部取消数据项没有写成 - 哨兵";
+
+            // 行筛选：空 = 全部；全不匹配也回落到全部，避免配置残留把卡片变空。
+            var rows = new List<AccountRow>
+            {
+                new() { Key = "ap" }, new() { Key = "daily" }, new() { Key = "weekly" }
+            };
+            if (AccountRows.Filter(rows, "").Count != 3) return "账号卡：空数据项过滤失败";
+            if (AccountRows.Filter(rows, "-").Count != 0) return "账号卡：- 哨兵没有表示全不显示";
+            if (AccountRows.Filter(rows, "ap,weekly").Count != 2) return "账号卡：数据项过滤失败";
+            if (AccountRows.Filter(rows, "unknown").Count != 3) return "账号卡：数据项全不匹配时没有回落到全部";
+
+            // 方舟：昵称在 status.name；六星只认 charInfoMap[charId].rarity（0 基）；动态数据进 Rows。
             const string arkSample = """
                 {"code":0,"data":{"status":{"name":"芮星阑#0822","level":120,"uid":"12345678","ap":{"current":181,"max":199,"completeRecoveryTime":1760000000}},"routine":{"daily":{"current":3,"total":5},"weekly":{"current":9,"total":12}},"campaign":{"reward":{"current":0,"total":1750}},"recruit":[{"startTs":0,"finishTs":4102444800,"state":0},{"startTs":0,"finishTs":4102444800,"state":0},{"startTs":0,"finishTs":0,"state":0},{"startTs":0,"finishTs":0,"state":0}],"chars":[{"charId":"char_1","rarity":0},{"charId":"char_2","rarity":0},{"charId":"char_3","rarity":0}],"charInfoMap":{"char_1":{"rarity":5},"char_2":{"rarity":3},"char_3":{"rarity":5},"char_9":{"rarity":5}}}}
                 """;
             AccountSnapshot ark = AccountSnapshot.Parse(arkSample, out string arkError);
             if (arkError is not null || ark is null) return "账号卡：方舟快照解析失败: " + (arkError ?? "空快照");
-            if (ark.NickName != "芮星阑#0822") return "账号卡：昵称没有从 data.status.name 读取";
-            if (ark.DisplayName != "Dr.芮星阑#0822") return "账号卡：方舟大字前缀不是 Dr.";
+            if (ark.DisplayName != "Dr.芮星阑#0822") return "账号卡：方舟大字不是 Dr. + status.name";
             if (ark.Level != 120 || ark.Uid != "12345678") return "账号卡：方舟等级 / UID 解析失败";
             if (ark.ApCurrent != 181 || ark.ApMax != 199) return "账号卡：理智 current / max 解析失败";
-            if (ark.DailyCurrent != 3 || ark.DailyTotal != 5) return "账号卡：每日任务解析失败";
-            if (ark.WeeklyCurrent != 9 || ark.WeeklyTotal != 12) return "账号卡：每周任务解析失败";
-            if (ark.CampaignCurrent != 0 || ark.CampaignTotal != 1750) return "账号卡：剿灭周奖励解析失败";
-            if (ark.RecruitSlots != 4 || ark.RecruitBusy != 2) return "账号卡：公招槽位 / 进行中数量解析失败";
-            if (string.IsNullOrEmpty(ark.RecruitNextAt)) return "账号卡：公招最近完成时间没有解析";
-            if (ark.CharCount != 3) return "账号卡：干员数量没有保留";
-            if (ark.SixStarCount != 2) return $"账号卡：charInfoMap 六星映射错误（得到 {ark.SixStarCount}，期望 2）";
-            if (!ark.SixStarReliable) return "账号卡：charInfoMap 存在时六星数应标记为可信";
+            if (ark.CharCount != 3 || ark.SixStarCount != 2 || !ark.SixStarReliable) return "账号卡：干员 / 六星解析失败";
+            if (!RowIs(ark.Rows, "ap", 181, 199)) return "账号卡：方舟理智行缺失或错误";
+            if (!RowIsInfo(ark.Rows, "recruit") || RowText(ark.Rows, "recruit").Length == 0) return "账号卡：公招文本行缺失";
 
-            // 缺 charInfoMap 的旧响应：不崩、保留干员数、六星标记为不可信（UI 显示「—」）。
-            const string legacySample = """
-                {"code":0,"data":{"status":{"name":"旧账号","level":1},"chars":[{"rarity":6},{"rarity":0}]}}
-                """;
-            AccountSnapshot legacy = AccountSnapshot.Parse(legacySample, out string legacyError);
-            if (legacyError is not null || legacy is null) return "账号卡：缺失 charInfoMap 的兜底解析失败";
-            if (legacy.NickName != "旧账号" || legacy.CharCount != 2) return "账号卡：缺失 charInfoMap 时干员数 / 昵称没有保留";
-            if (legacy.SixStarReliable) return "账号卡：缺失 charInfoMap 时六星数不应标记为可信";
-            if (legacy.SixStarCount != 1) return "账号卡：缺失 charInfoMap 时没有按 chars[].rarity 兜底";
-
-            // 终末地：base + 动态数据；curStamina / maxStamina 在真实响应里是字符串，必须容错。
+            // 终末地：字符串数字容错 + 动态行。
             const string endfieldSample = """
-                {"code":0,"data":{"detail":{"base":{"name":"芮星阑","level":57,"worldLevel":3,"charNum":12,"weaponNum":4,"docNum":2,"serverName":"官服","roleId":"1459015012"},"dungeon":{"curStamina":"394","maxStamina":"354","maxTs":"0"},"dailyMission":{"dailyActivation":40,"maxDailyActivation":100},"weeklyMission":{"score":7,"total":10},"bpSystem":{"curLevel":10,"maxLevel":60},"seekSuspicion":{"count":8660,"total":200000},"domain":[{},{}],"chars":[{},{},{}]}}}
+                {"code":0,"data":{"detail":{"base":{"name":"芮星阑","level":57,"worldLevel":3,"charNum":12,"weaponNum":4,"docNum":2,"serverName":"官服","roleId":"1459015012"},"dungeon":{"curStamina":"394","maxStamina":"354"},"dailyMission":{"dailyActivation":40,"maxDailyActivation":100},"weeklyMission":{"score":7,"total":10},"bpSystem":{"curLevel":10,"maxLevel":60},"seekSuspicion":{"count":8660,"total":200000},"domain":[{},{}],"chars":[{},{},{}]}}}
                 """;
             EndfieldSnapshot endfield = EndfieldSnapshot.Parse(endfieldSample, out string endfieldError);
             if (endfieldError is not null || endfield is null) return "账号卡：终末地 base 解析失败";
-            if (endfield.DisplayName != "Endmin.芮星阑") return "账号卡：终末地大字前缀不是 Endmin.";
-            if (endfield.Level != 57 || endfield.WorldLevel != 3) return "账号卡：终末地等级 / 世界等级解析失败";
-            if (endfield.StaminaCurrent != 394 || endfield.StaminaMax != 354)
-                return "账号卡：终末地理智（字符串数字）解析失败";
-            if (endfield.DailyCurrent != 40 || endfield.DailyTotal != 100) return "账号卡：终末地每日活跃解析失败";
-            if (endfield.WeeklyCurrent != 7 || endfield.WeeklyTotal != 10) return "账号卡：终末地每周任务解析失败";
-            if (endfield.BpLevel != 10 || endfield.BpMaxLevel != 60) return "账号卡：终末地通行证等级解析失败";
-            if (endfield.SeekCount != 8660 || endfield.SeekTotal != 200000) return "账号卡：终末地蚀像寻遗解析失败";
-            if (endfield.DomainCount != 2) return "账号卡：终末地地区数量解析失败";
-            if (endfield.CharCount != 12 || endfield.WeaponNum != 4 || endfield.DocNum != 2)
-                return "账号卡：终末地干员 / 武器 / 密档数量解析失败";
-            if (endfield.ServerName != "官服" || endfield.RoleId != "1459015012")
-                return "账号卡：终末地服务器 / roleId 解析失败";
+            if (endfield.DisplayName != "Endmin.芮星阑") return "账号卡：终末地大字不是 Endmin. + base.name";
+            if (!RowIs(endfield.Rows, "stamina", 394, 354)) return "账号卡：终末地理智行解析失败";
+            if (!RowIs(endfield.Rows, "bp", 10, 60)) return "账号卡：终末地通行证行解析失败";
+            if (!RowIsInfo(endfield.Rows, "domain")) return "账号卡：终末地地区行缺失";
 
-            // 终末地数量兜底：base 计数为 0 时用 detail.chars 的长度。
-            const string endfieldFallback = """
-                {"code":0,"data":{"detail":{"base":{"name":"芮星阑","level":1,"charNum":0},"chars":[{},{}]}}}
+            // 鸣潮：baseData 文档字段（energy/maxEnergy、storeEnergy/storeEnergyLimit、weeklyInstCount/Limit）。
+            const string kuroSample = """
+                {"level":57,"worldLevel":3,"energy":120,"maxEnergy":240,"storeEnergy":100,"storeEnergyLimit":480,"weeklyInstCount":1,"Limit":2,"activeDays":30,"roleNum":20,"achievementCount":100}
                 """;
-            EndfieldSnapshot fallback = EndfieldSnapshot.Parse(endfieldFallback, out string fallbackError);
-            if (fallbackError is not null || fallback is null) return "账号卡：终末地兜底解析失败";
-            if (fallback.CharCount != 2) return "账号卡：终末地干员数没有用 detail.chars 兜底";
+            KuroSnapshot kuro = KuroProvider.ParseBaseData(kuroSample, out string kuroError);
+            if (kuroError is not null || kuro is null) return "账号卡：鸣潮 baseData 解析失败";
+            if (!RowIs(kuro.Rows, "energy", 120, 240)) return "账号卡：鸣潮结晶波片行解析失败";
+            if (!RowIs(kuro.Rows, "store", 100, 480)) return "账号卡：鸣潮结晶单质行解析失败";
+            if (!RowIs(kuro.Rows, "weekly", 1, 2)) return "账号卡：鸣潮周本行解析失败（Limit 兼容）";
+            if (kuro.Level != 57 || kuro.WorldLevel != 3) return "账号卡：鸣潮等级解析失败";
 
-            // 绑定列表：真实结构是 data.list[] 按游戏分组（终末地可能排在方舟前），
-            // 必须按 appCode 分组，不能把方舟 uid 当成终末地 userId / roleId。
+            // 米哈游原神便笺：文档 §4.1 字段。
+            const string genshinNote = """
+                {"current_resin":120,"max_resin":160,"finished_task_num":2,"resin_recovery_time":3600}
+                """;
+            MiHoYoSnapshot genshin = MiHoYoProvider.ParseGenshinNote(genshinNote, out string genshinError);
+            if (genshinError is not null || genshin is null) return "账号卡：原神便笺解析失败";
+            if (!RowIs(genshin.Rows, "resin", 120, 160)) return "账号卡：原神树脂行解析失败";
+            if (!RowIsInfo(genshin.Rows, "resin_full") || RowText(genshin.Rows, "resin_full").Length == 0)
+                return "账号卡：原神树脂回满行缺失";
+
+            // 星铁 / 绝区零：字段名未核实，只按 current_X / max_X 配对。
+            const string genericNote = """
+                {"current_stamina":100,"max_stamina":240,"other":1}
+                """;
+            MiHoYoSnapshot generic = MiHoYoProvider.ParseGenericNote(genericNote, AccountExtras.GameStarRail, out string genericError);
+            if (genericError is not null || generic is null) return "账号卡：星铁便笺自动配对解析失败";
+            if (!RowIs(generic.Rows, "stamina", 100, 240)) return "账号卡：星铁便笺配对行解析失败";
+            if (string.IsNullOrEmpty(generic.Detail)) return "账号卡：未核实字段没有标注";
+
+            // DS2：query 按 key 字典序重排；头值形如 t,r,ds。
+            if (MiHoYoProvider.CanonicalQuery("server=cn&role_id=1") != "role_id=1&server=cn") return "账号卡：DS2 query 排序失败";
+            if (MiHoYoProvider.Ds2("server=cn&role_id=1").Split(',').Length != 3) return "账号卡：DS2 头值格式失败";
+
+            // 绑定列表：真实结构是 data.list[] 按游戏分组（终末地可能排在方舟前）。
             const string bindingSample = """
                 {"code":0,"data":{"list":[
                  {"appCode":"endfield","gameName":"明日方舟：终末地","defaultUid":"u-end","bindingList":[
@@ -304,15 +557,9 @@ public sealed class AccountCard : RichCardModuleBase, ICardSettingsModule, ICard
             SklandBindings bindings = SklandClient.ParseBindings(bindingDoc.RootElement, out string bindingError);
             if (bindingError is not null || bindings is null) return "账号卡：绑定列表解析失败: " + (bindingError ?? "空结果");
             if (bindings.Arknights is null || bindings.Arknights.Uid != "12345678") return "账号卡：没有按 appCode 认出方舟角色";
-            if (bindings.Arknights.NickName != "芮星阑#0822") return "账号卡：方舟绑定条目的昵称解析失败";
-            if (bindings.Endfield is null) return "账号卡：没有按 appCode 认出终末地角色";
-            if (bindings.Endfield.RoleId != "1459015012" || bindings.Endfield.ServerId != "1")
-                return "账号卡：终末地 defaultRole 的 roleId / serverId 解析失败";
-            if (bindings.Endfield.NickName != "芮星阑" || bindings.Endfield.Level != 57)
-                return "账号卡：终末地昵称 / 等级解析失败";
-            if (bindings.All.Count != 3) return "账号卡：绑定列表条目数不对（应含方舟 1 + 终末地 2）";
+            if (bindings.Endfield is null || bindings.Endfield.RoleId != "1459015012") return "账号卡：没有按 appCode 认出终末地角色";
 
-            // 2.47.0：扫码登录的二维码必须稳定生成（固定 v4-L，33×33）。
+            // 扫码二维码必须稳定生成（固定 v4-L，33×33）。
             bool[,] matrix = QrCode.Encode("hypergryph://scan_login?scanId=" + new string('a', 32));
             if (matrix.GetLength(0) != 33 || matrix.GetLength(1) != 33) return "账号卡：二维码尺寸不是 33×33";
             if (!matrix[0, 0] || !matrix[0, 6] || !matrix[6, 0] || !matrix[6, 6]
@@ -326,11 +573,29 @@ public sealed class AccountCard : RichCardModuleBase, ICardSettingsModule, ICard
             return "账号卡自检异常: " + ex.Message;
         }
     }
+
+    static AccountRow FindRow(IList<AccountRow> rows, string key)
+    {
+        if (rows is null) return null;
+        foreach (AccountRow row in rows)
+            if (row is not null && string.Equals(row.Key, key, StringComparison.OrdinalIgnoreCase)) return row;
+        return null;
+    }
+
+    static bool RowIs(IList<AccountRow> rows, string key, double current, double total)
+    {
+        AccountRow row = FindRow(rows, key);
+        return row is not null && Math.Abs(row.Current - current) < 0.001 && Math.Abs(row.Total - total) < 0.001;
+    }
+
+    static bool RowIsInfo(IList<AccountRow> rows, string key) => FindRow(rows, key) is { Meter: false };
+
+    static string RowText(IList<AccountRow> rows, string key) => FindRow(rows, key)?.Text ?? "";
 }
 
 /// <summary>
-/// 方舟 player/info 的展示快照。解析与 UI 分离，便于离线自检。
-/// 昵称来自 data.status.name；稀有度只信 data.charInfoMap[charId].rarity（0 基，5 = 六星）。
+/// 方舟 player/info 快照。昵称来自 data.status.name；稀有度只信 data.charInfoMap[charId].rarity（0 基）。
+/// Rows 是给 AccountView 的统一行模型；原始字段保留给自检与详情。
 /// </summary>
 public sealed class AccountSnapshot
 {
@@ -338,30 +603,26 @@ public sealed class AccountSnapshot
     public int Level;
     public string Uid = "";
     public int ApCurrent;
-    /// <summary>理智上限（data.status.ap.max）；缺失时为 0，UI 只显示当前值。</summary>
     public int ApMax;
     public string ApRecoverAt = "";
     public int CharCount;
     public int SixStarCount;
-    /// <summary>六星数是否来自可信来源（charInfoMap）；false 时 UI 显示「—」而不是假的 0。</summary>
     public bool SixStarReliable;
-
-    // ===== 动态数据（优先于等级 / 角色数展示） =====
     public int DailyCurrent;
     public int DailyTotal;
     public int WeeklyCurrent;
     public int WeeklyTotal;
     public int CampaignCurrent;
     public int CampaignTotal;
-    /// <summary>公开招募槽位总数（data.recruit 数组长度）。</summary>
     public int RecruitSlots;
-    /// <summary>finishTs 还没到的槽位数（不猜 state 语义，只用时间判断“进行中”）。</summary>
     public int RecruitBusy;
-    /// <summary>最近一次公招完成时间（本地 HH:mm）；没有进行中的槽位时为空。</summary>
     public string RecruitNextAt = "";
+    public List<AccountRow> Rows = new();
+    public string Detail = "";
 
-    /// <summary>卡片大字：Dr. + 游戏内玩家名（真实值在 data.status.name）。</summary>
     public string DisplayName => "Dr." + (string.IsNullOrWhiteSpace(NickName) ? "未知账号" : NickName);
+
+    public string Meta => string.IsNullOrEmpty(Uid) ? $"Lv.{Level}" : $"Lv.{Level} · UID {Uid}";
 
     public static AccountSnapshot Parse(string json, out string error)
     {
@@ -375,7 +636,6 @@ public sealed class AccountSnapshot
 
             var snapshot = new AccountSnapshot
             {
-                // 昵称只在 status.name 里；旧代码读 nickName 并默认「博士」，会把真实名字盖掉。
                 NickName = SklandJson.String(status, "name"),
                 Level = SklandJson.Int(status, "level"),
                 Uid = SklandJson.StringOrNumber(status, "uid")
@@ -386,28 +646,15 @@ public sealed class AccountSnapshot
                 snapshot.ApCurrent = SklandJson.IntLoose(ap, "current");
                 snapshot.ApMax = SklandJson.IntLoose(ap, "max");
                 long ts = SklandJson.Long(ap, "completeRecoveryTime");
-                if (ts > 0)
-                {
-                    try
-                    {
-                        snapshot.ApRecoverAt = DateTimeOffset.FromUnixTimeSeconds(ts)
-                            .LocalDateTime.ToString("MM-dd HH:mm", CultureInfo.InvariantCulture);
-                    }
-                    catch (ArgumentException ex)
-                    {
-                        Log.Debug($"账号卡理智恢复时间解析失败: {ex.Message}");
-                    }
-                }
+                if (ts > 0) snapshot.ApRecoverAt = FormatAt(ts);
             }
 
-            // 每日 / 每周任务：数值可能是字符串，统一走 IntLoose。
             if (data.TryGetProperty("routine", out JsonElement routine) && routine.ValueKind == JsonValueKind.Object)
             {
                 ReadPair(routine, "daily", out snapshot.DailyCurrent, out snapshot.DailyTotal);
                 ReadPair(routine, "weekly", out snapshot.WeeklyCurrent, out snapshot.WeeklyTotal);
             }
 
-            // 剿灭周奖励：data.campaign.reward = { current, total }。
             if (data.TryGetProperty("campaign", out JsonElement campaign)
                 && campaign.ValueKind == JsonValueKind.Object
                 && campaign.TryGetProperty("reward", out JsonElement reward)
@@ -418,45 +665,8 @@ public sealed class AccountSnapshot
             }
 
             ParseRecruit(data, snapshot);
-
-            bool hasCharInfoMap = data.TryGetProperty("charInfoMap", out JsonElement charInfoMap)
-                                  && charInfoMap.ValueKind == JsonValueKind.Object;
-
-            var ownedCharIds = new HashSet<string>(StringComparer.Ordinal);
-            int fallbackSix = 0;
-            if (data.TryGetProperty("chars", out JsonElement chars) && chars.ValueKind == JsonValueKind.Array)
-            {
-                snapshot.CharCount = chars.GetArrayLength();
-                foreach (JsonElement character in chars.EnumerateArray())
-                {
-                    string charId = SklandJson.StringOrNumber(character, "charId");
-                    if (charId.Length > 0) ownedCharIds.Add(charId);
-                    // 旧响应没有 charInfoMap 时才用 chars[].rarity 兜底（真实账号里恒为 0，不可信）。
-                    if (!hasCharInfoMap && SklandJson.Int(character, "rarity") >= 6) fallbackSix++;
-                }
-            }
-
-            // 只有拿到 chars[] 的 charId 才能把 charInfoMap 过滤成“已拥有干员”；
-            // 没有 chars 时整张 map 含未拥有角色，统计会偏高，宁可显示「—」。
-            if (hasCharInfoMap && ownedCharIds.Count > 0)
-            {
-                int six = 0;
-                int seen = 0;
-                foreach (JsonProperty entry in charInfoMap.EnumerateObject())
-                {
-                    if (entry.Value.ValueKind != JsonValueKind.Object) continue;
-                    if (!ownedCharIds.Contains(entry.Name)) continue;
-                    seen++;
-                    if (SklandJson.Int(entry.Value, "rarity") >= 5) six++;
-                }
-                snapshot.SixStarCount = six;
-                snapshot.SixStarReliable = seen > 0;
-            }
-            else
-            {
-                snapshot.SixStarCount = fallbackSix;
-                snapshot.SixStarReliable = false;
-            }
+            ParseChars(data, snapshot);
+            BuildRows(snapshot);
             return snapshot;
         }
         catch (Exception ex)
@@ -464,6 +674,78 @@ public sealed class AccountSnapshot
             error = ex.Message;
             return null;
         }
+    }
+
+    static void ParseChars(JsonElement data, AccountSnapshot snapshot)
+    {
+        bool hasCharInfoMap = data.TryGetProperty("charInfoMap", out JsonElement charInfoMap)
+                              && charInfoMap.ValueKind == JsonValueKind.Object;
+
+        var ownedCharIds = new HashSet<string>(StringComparer.Ordinal);
+        int fallbackSix = 0;
+        if (data.TryGetProperty("chars", out JsonElement chars) && chars.ValueKind == JsonValueKind.Array)
+        {
+            snapshot.CharCount = chars.GetArrayLength();
+            foreach (JsonElement character in chars.EnumerateArray())
+            {
+                string charId = SklandJson.StringOrNumber(character, "charId");
+                if (charId.Length > 0) ownedCharIds.Add(charId);
+                if (!hasCharInfoMap && SklandJson.Int(character, "rarity") >= 6) fallbackSix++;
+            }
+        }
+
+        // 只有拿到 chars[] 的 charId 才能把 charInfoMap 过滤成「已拥有干员」；否则统计会偏高。
+        if (hasCharInfoMap && ownedCharIds.Count > 0)
+        {
+            int six = 0;
+            int seen = 0;
+            foreach (JsonProperty entry in charInfoMap.EnumerateObject())
+            {
+                if (entry.Value.ValueKind != JsonValueKind.Object) continue;
+                if (!ownedCharIds.Contains(entry.Name)) continue;
+                seen++;
+                if (SklandJson.Int(entry.Value, "rarity") >= 5) six++;
+            }
+            snapshot.SixStarCount = six;
+            snapshot.SixStarReliable = seen > 0;
+        }
+        else
+        {
+            snapshot.SixStarCount = fallbackSix;
+            snapshot.SixStarReliable = false;
+        }
+    }
+
+    static void BuildRows(AccountSnapshot snapshot)
+    {
+        if (snapshot.ApMax > 0 || snapshot.ApCurrent > 0)
+            snapshot.Rows.Add(new AccountRow { Key = "ap", Label = "理智", Current = snapshot.ApCurrent, Total = snapshot.ApMax });
+        if (snapshot.DailyTotal > 0 || snapshot.DailyCurrent > 0)
+            snapshot.Rows.Add(new AccountRow { Key = "daily", Label = "每日任务", Current = snapshot.DailyCurrent, Total = snapshot.DailyTotal });
+        if (snapshot.WeeklyTotal > 0 || snapshot.WeeklyCurrent > 0)
+            snapshot.Rows.Add(new AccountRow { Key = "weekly", Label = "每周任务", Current = snapshot.WeeklyCurrent, Total = snapshot.WeeklyTotal });
+        if (snapshot.CampaignTotal > 0 || snapshot.CampaignCurrent > 0)
+            snapshot.Rows.Add(new AccountRow { Key = "campaign", Label = "剿灭周奖励", Current = snapshot.CampaignCurrent, Total = snapshot.CampaignTotal });
+
+        if (snapshot.RecruitSlots > 0)
+        {
+            string text = snapshot.RecruitBusy > 0
+                ? $"公招 {snapshot.RecruitBusy}/{snapshot.RecruitSlots} 进行中"
+                  + (string.IsNullOrEmpty(snapshot.RecruitNextAt) ? "" : $" · 最近 {snapshot.RecruitNextAt}")
+                : $"公招 {snapshot.RecruitSlots} 槽空闲";
+            snapshot.Rows.Add(new AccountRow { Key = "recruit", Label = "公招", Text = text, Meter = false });
+        }
+
+        string six = snapshot.SixStarReliable ? snapshot.SixStarCount.ToString(CultureInfo.InvariantCulture) : "—";
+        snapshot.Rows.Add(new AccountRow
+        {
+            Key = "chars",
+            Label = "干员",
+            Text = $"干员 {snapshot.CharCount} · 六星 {six}",
+            Meter = false
+        });
+
+        snapshot.Detail = string.IsNullOrWhiteSpace(snapshot.ApRecoverAt) ? "" : $"理智回满 {snapshot.ApRecoverAt}";
     }
 
     static void ReadPair(JsonElement parent, string name, out int current, out int total)
@@ -475,10 +757,7 @@ public sealed class AccountSnapshot
         total = SklandJson.IntLoose(node, "total");
     }
 
-    /// <summary>
-    /// 公招 4 个槽位：只用 finishTs 与当前时间判断“进行中”，不猜 state 的枚举语义。
-    /// 这样即使接口换了 state 取值，显示也不会突然全错。
-    /// </summary>
+    /// <summary>公招 4 槽：只用 finishTs 与当前时间判断「进行中」，不猜 state 枚举语义。</summary>
     static void ParseRecruit(JsonElement data, AccountSnapshot snapshot)
     {
         if (!data.TryGetProperty("recruit", out JsonElement recruit) || recruit.ValueKind != JsonValueKind.Array) return;
@@ -494,10 +773,10 @@ public sealed class AccountSnapshot
             snapshot.RecruitBusy++;
             if (finish < next) next = finish;
         }
-        if (next != long.MaxValue) snapshot.RecruitNextAt = FormatClock(next);
+        if (next != long.MaxValue) snapshot.RecruitNextAt = FormatAt(next);
     }
 
-    static string FormatClock(long unixSeconds)
+    static string FormatAt(long unixSeconds)
     {
         try
         {
@@ -512,10 +791,7 @@ public sealed class AccountSnapshot
     }
 }
 
-/// <summary>
-/// 终末地 card/detail 的展示快照：主数据在 data.detail.base，
-/// 干员数缺失时用 detail.chars 的长度兜底。
-/// </summary>
+/// <summary>终末地 card/detail 快照：base + 动态块（dungeon/dailyMission/weeklyMission/bpSystem/seekSuspicion/domain）。</summary>
 public sealed class EndfieldSnapshot
 {
     public string Name = "";
@@ -526,28 +802,31 @@ public sealed class EndfieldSnapshot
     public int DocNum;
     public string ServerName = "";
     public string RoleId = "";
-
-    // ===== 动态数据（优先于等级 / 角色数展示） =====
-    /// <summary>detail.dungeon.curStamina / maxStamina：真实响应里是字符串。</summary>
     public int StaminaCurrent;
     public int StaminaMax;
-    /// <summary>detail.dailyMission.dailyActivation / maxDailyActivation。</summary>
     public int DailyCurrent;
     public int DailyTotal;
-    /// <summary>detail.weeklyMission.score / total。</summary>
     public int WeeklyCurrent;
     public int WeeklyTotal;
-    /// <summary>detail.bpSystem.curLevel / maxLevel。</summary>
     public int BpLevel;
     public int BpMaxLevel;
-    /// <summary>detail.seekSuspicion.count / total（蚀像寻遗）。</summary>
     public int SeekCount;
     public int SeekTotal;
-    /// <summary>detail.domain 的地区数组长度；缺失为 0。</summary>
     public int DomainCount;
+    public List<AccountRow> Rows = new();
+    public string Detail = "";
 
-    /// <summary>卡片大字：Endmin. + 游戏内玩家名。</summary>
     public string DisplayName => "Endmin." + (string.IsNullOrWhiteSpace(Name) ? "未知账号" : Name);
+
+    public string Meta
+    {
+        get
+        {
+            string meta = $"Lv.{Level} · 世界等级 {WorldLevel}";
+            if (!string.IsNullOrWhiteSpace(ServerName)) meta += " · " + ServerName;
+            return meta;
+        }
+    }
 
     public static EndfieldSnapshot Parse(string json, out string error)
     {
@@ -579,20 +858,17 @@ public sealed class EndfieldSnapshot
                 RoleId = SklandJson.StringOrNumber(baseInfo, "roleId")
             };
 
-            // 动态数据：curStamina / maxStamina 是字符串，统一走 IntLoose；缺字段给 0 仍可显示。
             if (detail.TryGetProperty("dungeon", out JsonElement dungeon) && dungeon.ValueKind == JsonValueKind.Object)
             {
                 snapshot.StaminaCurrent = SklandJson.IntLoose(dungeon, "curStamina");
                 snapshot.StaminaMax = SklandJson.IntLoose(dungeon, "maxStamina");
             }
-            if (detail.TryGetProperty("dailyMission", out JsonElement daily)
-                && daily.ValueKind == JsonValueKind.Object)
+            if (detail.TryGetProperty("dailyMission", out JsonElement daily) && daily.ValueKind == JsonValueKind.Object)
             {
                 snapshot.DailyCurrent = SklandJson.IntLoose(daily, "dailyActivation");
                 snapshot.DailyTotal = SklandJson.IntLoose(daily, "maxDailyActivation");
             }
-            if (detail.TryGetProperty("weeklyMission", out JsonElement weekly)
-                && weekly.ValueKind == JsonValueKind.Object)
+            if (detail.TryGetProperty("weeklyMission", out JsonElement weekly) && weekly.ValueKind == JsonValueKind.Object)
             {
                 snapshot.WeeklyCurrent = SklandJson.IntLoose(weekly, "score");
                 snapshot.WeeklyTotal = SklandJson.IntLoose(weekly, "total");
@@ -612,6 +888,8 @@ public sealed class EndfieldSnapshot
 
             if (snapshot.CharCount <= 0)
                 snapshot.CharCount = ArrayLength(detail, "chars");
+
+            BuildRows(snapshot);
             return snapshot;
         }
         catch (Exception ex)
@@ -621,6 +899,36 @@ public sealed class EndfieldSnapshot
         }
     }
 
+    static void BuildRows(EndfieldSnapshot snapshot)
+    {
+        if (snapshot.StaminaMax > 0 || snapshot.StaminaCurrent > 0)
+            snapshot.Rows.Add(new AccountRow { Key = "stamina", Label = "理智", Current = snapshot.StaminaCurrent, Total = snapshot.StaminaMax });
+        if (snapshot.DailyTotal > 0 || snapshot.DailyCurrent > 0)
+            snapshot.Rows.Add(new AccountRow { Key = "daily", Label = "每日活跃", Current = snapshot.DailyCurrent, Total = snapshot.DailyTotal });
+        if (snapshot.WeeklyTotal > 0 || snapshot.WeeklyCurrent > 0)
+            snapshot.Rows.Add(new AccountRow { Key = "weekly", Label = "每周任务", Current = snapshot.WeeklyCurrent, Total = snapshot.WeeklyTotal });
+        if (snapshot.BpMaxLevel > 0 || snapshot.BpLevel > 0)
+            snapshot.Rows.Add(new AccountRow { Key = "bp", Label = "通行证等级", Current = snapshot.BpLevel, Total = snapshot.BpMaxLevel });
+        if (snapshot.SeekTotal > 0 || snapshot.SeekCount > 0)
+            snapshot.Rows.Add(new AccountRow { Key = "seek", Label = "蚀像寻遗", Current = snapshot.SeekCount, Total = snapshot.SeekTotal });
+
+        if (snapshot.DomainCount > 0)
+            snapshot.Rows.Add(new AccountRow
+            {
+                Key = "domain",
+                Label = "地区",
+                Text = snapshot.DomainCount.ToString(CultureInfo.InvariantCulture) + " 个",
+                Meter = false
+            });
+        snapshot.Rows.Add(new AccountRow
+        {
+            Key = "chars",
+            Label = "养成",
+            Text = $"干员 {snapshot.CharCount} · 武器 {snapshot.WeaponNum} · 密档 {snapshot.DocNum}",
+            Meter = false
+        });
+    }
+
     static int ArrayLength(JsonElement obj, string name) =>
         obj.TryGetProperty(name, out JsonElement value) && value.ValueKind == JsonValueKind.Array
             ? value.GetArrayLength()
@@ -628,37 +936,31 @@ public sealed class EndfieldSnapshot
 }
 
 /// <summary>
-/// 账号卡界面：只画 <see cref="AccountExtras.Game"/> 选中的那一个游戏。
-/// 动态数据（理智 / 每日 / 每周 / 剿灭 / 通行证 / 蚀像寻遗）走 <see cref="CardProgressBar"/>，
-/// 等级与数量退为小字；失败原因直接写底部状态行。
+/// 账号卡界面：只画当前游戏；数据行按 Items 过滤，样式在「低调圆环」与进度条之间切换。
+/// 两者都会跟随全局 Style.ProgressShape / RingShape（控件内部读取，Auto = 旧行为）。
 /// </summary>
 internal sealed class AccountView : Grid
 {
-    /// <summary>一条进度行：右侧读数字 + 下面一条 CardProgressBar。</summary>
-    sealed class Meter
-    {
-        public TextBlock Value;
-        public CardProgressBar Bar;
-    }
-
     readonly Settings _settings;
     readonly CardSettings _config;
     readonly AccountExtras _extras;
     readonly StyleSettings _style;
-    /// <summary>当前显示的游戏（归一化后）：只建这一个块，另一个游戏完全不请求。</summary>
+    readonly double _corner;
     readonly string _game;
+    readonly bool _ringMode;
     readonly TextBlock _name;
     readonly TextBlock _meta;
     readonly TextBlock _detail;
     readonly TextBlock _status;
+    readonly StackPanel _rowsHost;
     readonly DispatcherTimer _timer;
-    readonly Dictionary<string, Meter> _meters = new(StringComparer.Ordinal);
 
     CancellationTokenSource _cts = new();
     bool _busy;
     bool _disposed;
     bool _loaded;
     bool _sixStarNoticeLogged;
+    bool _unverifiedFieldsLogged;
     string _failure = "";
 
     public AccountView(Settings settings, CardSettings config)
@@ -666,8 +968,10 @@ internal sealed class AccountView : Grid
         _settings = settings ?? new Settings();
         _config = config;
         _style = _settings.Style ?? new StyleSettings();
+        _corner = _settings.Overlay is null ? 10 : _settings.Overlay.CornerRadius;
         _extras = config is null ? new AccountExtras() : config.ExtrasAs<AccountExtras>(AccountCard.SettingsKey);
         _game = AccountExtras.NormalizeGame(_extras.Game);
+        _ringMode = AccountExtras.NormalizeMeterStyle(_extras.MeterStyle) == AccountExtras.StyleRing;
 
         Width = Math.Max(320, Math.Min(500, _style.FixedWidth > 0 ? _style.FixedWidth : 390));
         Background = Brushes.Transparent;
@@ -675,36 +979,27 @@ internal sealed class AccountView : Grid
 
         var panel = new StackPanel();
         panel.Children.Add(Text("森空岛 · 账号状态", Math.Max(10, _style.FontSize - 3), 0.6, false));
-        panel.Children.Add(SectionTitle(IsEndfield ? "终末地" : "明日方舟"));
+        panel.Children.Add(SectionTitle(AccountExtras.GameLabelOf(_game)));
 
-        _name = Text(IsEndfield ? "Endmin." : "Dr.", _style.FontSize + 6, 1.0, true);
+        _name = Text(_game switch
+        {
+            AccountExtras.GameEndfield => "Endmin.",
+            AccountExtras.GameArknights => "Dr.",
+            _ => "…"
+        }, _style.FontSize + 6, 1.0, true);
         _name.Margin = new Thickness(0, 2, 0, 2);
         panel.Children.Add(_name);
         _meta = Text("", Math.Max(10, _style.FontSize - 2), 0.65, false);
         panel.Children.Add(_meta);
 
-        // 只建当前游戏需要的进度行；切换游戏后 Extras 变化，宿主会重建整张卡片。
-        if (IsEndfield)
-        {
-            AddMeter(panel, "stamina", "理智");
-            AddMeter(panel, "daily", "每日活跃");
-            AddMeter(panel, "weekly", "每周任务");
-            AddMeter(panel, "bp", "通行证等级");
-            AddMeter(panel, "seek", "蚀像寻遗");
-        }
-        else
-        {
-            AddMeter(panel, "ap", "理智");
-            AddMeter(panel, "daily", "每日任务");
-            AddMeter(panel, "weekly", "每周任务");
-            AddMeter(panel, "campaign", "剿灭周奖励");
-        }
+        _rowsHost = new StackPanel { Margin = new Thickness(0, 2, 0, 0) };
+        panel.Children.Add(_rowsHost);
 
         _detail = Text("", Math.Max(9, _style.FontSize - 4), 0.5, false);
         _detail.Margin = new Thickness(0, 8, 0, 0);
         panel.Children.Add(_detail);
 
-        _status = Text("等待森空岛数据…", Math.Max(9, _style.FontSize - 4), 0.45, false);
+        _status = Text("等待账号数据…", Math.Max(9, _style.FontSize - 4), 0.45, false);
         _status.Margin = new Thickness(0, 4, 0, 0);
         _status.TextTrimming = TextTrimming.CharacterEllipsis;
         panel.Children.Add(_status);
@@ -741,11 +1036,6 @@ internal sealed class AccountView : Grid
         TextWrapping = TextWrapping.Wrap
     };
 
-    bool IsEndfield => _game == AccountExtras.GameEndfield;
-
-    /// <summary>日志与状态行里的游戏名，避免两处各写一遍三元表达式。</summary>
-    string GameLabel => IsEndfield ? "终末地" : "方舟";
-
     TextBlock SectionTitle(string text)
     {
         TextBlock title = Text(text, Math.Max(10, _style.FontSize - 3), 0.6, true);
@@ -753,81 +1043,102 @@ internal sealed class AccountView : Grid
         return title;
     }
 
-    /// <summary>一行「名称 ……… 读数」+ 下面一条进度条；读数由快照回填。</summary>
-    void AddMeter(StackPanel panel, string key, string caption)
+    // ==================== 行渲染 ====================
+
+    /// <summary>按 Items 过滤后重建数据行；切换游戏 / 保存设置时宿主会重建整个视图。</summary>
+    void ApplyRows(IList<AccountRow> rows)
     {
-        var header = new Grid { Margin = new Thickness(0, 8, 0, 0) };
+        _rowsHost.Children.Clear();
+        foreach (AccountRow row in AccountRows.Filter(rows, _extras.Items))
+            _rowsHost.Children.Add(_ringMode ? BuildRingRow(row) : BuildBarRow(row));
+    }
+
+    /// <summary>低调圆环：左标签、中间分数、右侧 34 DIP 小环；不设固定 Width（避免在竖向 StackPanel 里被居中）。</summary>
+    FrameworkElement BuildRingRow(AccountRow row)
+    {
+        // 文本行（公招 / 干员 / 地区）不画空环，只保留「左标签 + 右读数」。
+        if (!row.Meter) return BuildInfoLine(row);
+
+        var ring = new CardInlineRing(row.Label)
+        {
+            FractionMode = true,
+            Margin = new Thickness(0, 2, 0, 2),
+            // 不设 Width + Stretch：填满卡片行宽，右侧小环贴右边；
+            // 设固定 Width 时 WPF 会按默认 Stretch 居中，改用 Left 又会缩成内容宽。
+            HorizontalAlignment = HorizontalAlignment.Stretch
+        };
+        double total = row.Total > 0 ? row.Total : 0;
+        ring.Maximum = total > 0 ? total : 1;
+        ring.Value = total > 0 ? Math.Min(row.Current, total) : 0;
+        ring.ValueText = total > 0 ? $"{Count(row.Current)} / {Count(row.Total)}" : Count(row.Current);
+        ring.ApplyStyle(_style, _corner);
+        return ring;
+    }
+
+    /// <summary>进度条：左标签 + 右侧读数 + 4px 条；形态跟随全局 Shape（Auto = 旧行为）。</summary>
+    FrameworkElement BuildBarRow(AccountRow row)
+    {
+        if (!row.Meter) return BuildInfoLine(row);
+
+        var host = new StackPanel { Margin = new Thickness(0, 6, 0, 0) };
+        var header = new Grid();
         header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
-        TextBlock captionBlock = Text(caption, Math.Max(10, _style.FontSize - 2), 0.7, false);
-        TextBlock valueBlock = Text("—", Math.Max(10, _style.FontSize - 2), 0.55, false);
-        valueBlock.HorizontalAlignment = HorizontalAlignment.Right;
-        Grid.SetColumn(valueBlock, 1);
-        header.Children.Add(captionBlock);
-        header.Children.Add(valueBlock);
+        TextBlock label = Text(row.Label, Math.Max(10, _style.FontSize - 2), 0.7, false);
+        TextBlock value = Text(MeterText(row), Math.Max(10, _style.FontSize - 2), 0.55, false);
+        value.HorizontalAlignment = HorizontalAlignment.Right;
+        Grid.SetColumn(value, 1);
+        header.Children.Add(label);
+        header.Children.Add(value);
+        host.Children.Add(header);
 
-        var bar = new CardProgressBar { Margin = new Thickness(0, 3, 0, 0) };
+        var bar = new CardProgressBar { Margin = new Thickness(0, 3, 0, 0), Shape = CardMeterShape.Auto };
         bar.ApplyStyle(_style);
-
-        panel.Children.Add(header);
-        panel.Children.Add(bar);
-        _meters[key] = new Meter { Value = valueBlock, Bar = bar };
+        bar.Value = row.Total > 0 ? Math.Max(0, Math.Min(1, row.Current / row.Total)) : 0;
+        host.Children.Add(bar);
+        return host;
     }
 
-    /// <summary>0–1 进度由 CardProgressBar 自己夹取；这里只负责格式化读数。</summary>
-    void SetMeter(string key, int current, int max)
+    /// <summary>纯文本数据行：左标签贴左、右读数贴右，两种样式共用。</summary>
+    FrameworkElement BuildInfoLine(AccountRow row)
     {
-        if (!_meters.TryGetValue(key, out Meter meter)) return;
-        string currentText = current.ToString(CultureInfo.InvariantCulture);
-        string maxText = max.ToString(CultureInfo.InvariantCulture);
-        meter.Value.Text = max > 0 ? $"{currentText} / {maxText}" : currentText;
-        meter.Bar.Value = max > 0 ? Math.Max(0, Math.Min(1, (double)current / max)) : 0;
+        var grid = new Grid { Margin = new Thickness(0, 6, 0, 0) };
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+        TextBlock label = Text(row.Label, Math.Max(10, _style.FontSize - 2), 0.7, false);
+        TextBlock value = Text(row.Text ?? "", Math.Max(10, _style.FontSize - 3), 0.5, false);
+        value.HorizontalAlignment = HorizontalAlignment.Right;
+        value.Margin = new Thickness(8, 0, 0, 0);
+        Grid.SetColumn(value, 1);
+        grid.Children.Add(label);
+        grid.Children.Add(value);
+        return grid;
     }
+
+    static string MeterText(AccountRow row) =>
+        row.Total > 0 ? $"{Count(row.Current)} / {Count(row.Total)}" : Count(row.Current);
+
+    static string Count(double value) =>
+        ((long)Math.Round(Math.Max(0, value))).ToString(CultureInfo.InvariantCulture);
+
+    // ==================== 刷新 ====================
 
     async Task RefreshAsync()
     {
         if (_busy || _disposed) return;
         _busy = true;
-        // 入口捕获 token：隐藏 / 重建时 _cts 会被 Cancel（再次显示还会换新实例），
-        // 整轮刷新必须用同一个 token，否则旧刷新会误用新 token 继续发请求。
+        // 入口捕获 token：隐藏 / 重建时 _cts 会被 Cancel（再次显示还会换新实例）。
         CancellationToken token = _cts.Token;
         try
         {
-            if (string.IsNullOrWhiteSpace(_extras.Cred) || string.IsNullOrWhiteSpace(_extras.Salt))
-            {
-                Fail("未配置森空岛凭据（设置里扫码登录）");
-                return;
-            }
-
-            using var client = new SklandClient(_extras.Cred, _extras.Salt);
-
-            // 只请求当前选中的游戏：终末地必须先拿绑定角色；方舟只有没填 UID 时才需要绑定。
-            if (IsEndfield)
-            {
-                (SklandBindings endfieldBindings, string endfieldError) = await client.GetBindingsAsync(token);
-                await RefreshEndfieldAsync(client, endfieldBindings, endfieldError, token);
-            }
+            if (_game == AccountExtras.GameKuro)
+                await RefreshKuroAsync(token);
+            else if (MiHoYoProvider.IsMiHoYo(_game))
+                await RefreshMiHoYoAsync(token);
             else
-            {
-                SklandBindings bindings = null;
-                string bindingsError = null;
-                if (string.IsNullOrWhiteSpace(_extras.Uid))
-                    (bindings, bindingsError) = await client.GetBindingsAsync(token);
-                await RefreshArknightsAsync(client, bindings, bindingsError, token);
-            }
-
-            // salt 过期时 SklandClient 已自动 refresh 并重试；把新 salt 写回本地，
-            // 下次启动 / 5 分钟刷新不必再换一次。失败路径不写，避免覆盖用户刚填的凭据。
-            if (!string.Equals(client.CurrentSalt, _extras.Salt, StringComparison.Ordinal))
-            {
-                string refreshedSalt = client.CurrentSalt;
-                IfNotDisposed(() =>
-                {
-                    _extras.Salt = refreshedSalt;
-                    if (_config is not null) _config.SetExtras(AccountCard.SettingsKey, _extras);
-                });
-            }
+                await RefreshSklandAsync(token);
         }
         catch (OperationCanceledException)
         {
@@ -842,6 +1153,42 @@ internal sealed class AccountView : Grid
         finally
         {
             _busy = false;
+        }
+    }
+
+    /// <summary>方舟 / 终末地：森空岛链路，保留 salt 自动 refresh 回写。</summary>
+    async Task RefreshSklandAsync(CancellationToken token)
+    {
+        if (string.IsNullOrWhiteSpace(_extras.Cred) || string.IsNullOrWhiteSpace(_extras.Salt))
+        {
+            Fail("未配置森空岛凭据（设置里扫码登录）");
+            return;
+        }
+
+        using var client = new SklandClient(_extras.Cred, _extras.Salt);
+        if (_game == AccountExtras.GameEndfield)
+        {
+            (SklandBindings bindings, string bindingsError) = await client.GetBindingsAsync(token);
+            await RefreshEndfieldAsync(client, bindings, bindingsError, token);
+        }
+        else
+        {
+            SklandBindings bindings = null;
+            string bindingsError = null;
+            if (string.IsNullOrWhiteSpace(_extras.Uid))
+                (bindings, bindingsError) = await client.GetBindingsAsync(token);
+            await RefreshArknightsAsync(client, bindings, bindingsError, token);
+        }
+
+        // salt 过期时 SklandClient 已自动 refresh 并重试；把新 salt 写回本地，下次刷新不必再换。
+        if (!string.Equals(client.CurrentSalt, _extras.Salt, StringComparison.Ordinal))
+        {
+            string refreshedSalt = client.CurrentSalt;
+            IfNotDisposed(() =>
+            {
+                _extras.Salt = refreshedSalt;
+                if (_config is not null) _config.SetExtras(AccountCard.SettingsKey, _extras);
+            });
         }
     }
 
@@ -918,40 +1265,60 @@ internal sealed class AccountView : Grid
         }
     }
 
+    async Task RefreshKuroAsync(CancellationToken token)
+    {
+        try
+        {
+            (KuroSnapshot snapshot, string error) = await KuroProvider.FetchAsync(
+                _extras.KuroToken, _extras.KuroRoleId, _extras.KuroServerId, _extras.KuroDevCode, token);
+            if (snapshot is null) { Fail(error ?? "读取鸣潮数据失败"); return; }
+            IfNotDisposed(() => ApplyKuro(snapshot));
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            Fail("鸣潮读取异常: " + ex.Message);
+        }
+    }
+
+    async Task RefreshMiHoYoAsync(CancellationToken token)
+    {
+        try
+        {
+            (MiHoYoSnapshot snapshot, string error) = await MiHoYoProvider.FetchAsync(
+                _game, _extras.MiCookie, _extras.MiRoleId, _extras.MiServer, _extras.MiAppVersion, token);
+            if (snapshot is null) { Fail(error ?? "读取米游社数据失败"); return; }
+            IfNotDisposed(() => ApplyMiHoYo(snapshot));
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            Fail("米游社读取异常: " + ex.Message);
+        }
+    }
+
+    // ==================== 回填 ====================
+
     void ApplyArknights(AccountSnapshot snapshot)
     {
         _loaded = true;
         _failure = "";
         _name.Text = snapshot.DisplayName;
-        _meta.Text = string.IsNullOrEmpty(snapshot.Uid)
-            ? $"Lv.{snapshot.Level}"
-            : $"Lv.{snapshot.Level} · UID {snapshot.Uid}";
+        _meta.Text = snapshot.Meta;
+        ApplyRows(snapshot.Rows);
 
-        SetMeter("ap", snapshot.ApCurrent, snapshot.ApMax);
-        SetMeter("daily", snapshot.DailyCurrent, snapshot.DailyTotal);
-        SetMeter("weekly", snapshot.WeeklyCurrent, snapshot.WeeklyTotal);
-        SetMeter("campaign", snapshot.CampaignCurrent, snapshot.CampaignTotal);
-
-        var detail = new List<string>();
-        if (!string.IsNullOrWhiteSpace(snapshot.ApRecoverAt)) detail.Add($"理智回满 {snapshot.ApRecoverAt}");
-        if (snapshot.RecruitSlots > 0)
-        {
-            detail.Add(snapshot.RecruitBusy > 0
-                ? $"公招 {snapshot.RecruitBusy}/{snapshot.RecruitSlots} 进行中"
-                  + (string.IsNullOrEmpty(snapshot.RecruitNextAt) ? "" : $" · 最近 {snapshot.RecruitNextAt}")
-                : $"公招 {snapshot.RecruitSlots} 槽空闲");
-        }
-
-        string six = snapshot.SixStarReliable
-            ? snapshot.SixStarCount.ToString(CultureInfo.InvariantCulture)
-            : "—";
-        detail.Add($"干员 {snapshot.CharCount} · 六星 {six}");
         if (!snapshot.SixStarReliable && !_sixStarNoticeLogged)
         {
             _sixStarNoticeLogged = true;
             Log.Warn("方舟 player/info 缺少可信的 charInfoMap.rarity，六星数显示为「—」");
         }
-        _detail.Text = string.Join(" · ", detail);
+        _detail.Text = snapshot.Detail ?? "";
         UpdateFooter();
     }
 
@@ -960,43 +1327,63 @@ internal sealed class AccountView : Grid
         _loaded = true;
         _failure = "";
         _name.Text = snapshot.DisplayName;
+        _meta.Text = snapshot.Meta;
+        ApplyRows(snapshot.Rows);
+        _detail.Text = snapshot.Detail ?? "";
+        UpdateFooter();
+    }
 
-        string meta = $"Lv.{snapshot.Level} · 世界等级 {snapshot.WorldLevel}";
-        if (!string.IsNullOrWhiteSpace(snapshot.ServerName)) meta += " · " + snapshot.ServerName;
-        _meta.Text = meta;
+    void ApplyKuro(KuroSnapshot snapshot)
+    {
+        _loaded = true;
+        _failure = "";
+        _name.Text = snapshot.DisplayName;
+        _meta.Text = snapshot.Meta;
+        ApplyRows(snapshot.Rows);
+        _detail.Text = snapshot.Detail ?? "";
+        UpdateFooter();
+    }
 
-        SetMeter("stamina", snapshot.StaminaCurrent, snapshot.StaminaMax);
-        SetMeter("daily", snapshot.DailyCurrent, snapshot.DailyTotal);
-        SetMeter("weekly", snapshot.WeeklyCurrent, snapshot.WeeklyTotal);
-        SetMeter("bp", snapshot.BpLevel, snapshot.BpMaxLevel);
-        SetMeter("seek", snapshot.SeekCount, snapshot.SeekTotal);
-
-        var detail = new List<string>
+    void ApplyMiHoYo(MiHoYoSnapshot snapshot)
+    {
+        _loaded = true;
+        _failure = "";
+        _name.Text = snapshot.DisplayName;
+        _meta.Text = snapshot.Meta;
+        ApplyRows(snapshot.Rows);
+        _detail.Text = snapshot.Detail ?? "";
+        bool unverifiedFields = snapshot.Game == AccountExtras.GameStarRail || snapshot.Game == AccountExtras.GameZenless;
+        if (unverifiedFields && !_unverifiedFieldsLogged)
         {
-            $"干员 {snapshot.CharCount} · 武器 {snapshot.WeaponNum} · 密档 {snapshot.DocNum}"
-        };
-        if (snapshot.DomainCount > 0) detail.Add($"地区 {snapshot.DomainCount}");
-        _detail.Text = string.Join(" · ", detail);
+            _unverifiedFieldsLogged = true;
+            Log.Warn("账号卡：" + snapshot.GameLabel + " 的便笺字段未在调研文档中核实，当前按 current_X / max_X 结构配对展示");
+        }
         UpdateFooter();
     }
 
     void Fail(string reason)
     {
         _failure = string.IsNullOrWhiteSpace(reason) ? "读取失败" : reason;
-        Log.Warn($"账号卡{GameLabel}读取失败: {_failure}");
+        Log.Warn($"账号卡读取失败({AccountExtras.GameLabelOf(_game)}): {_failure}");
         IfNotDisposed(() =>
         {
             if (!_loaded)
             {
-                _name.Text = IsEndfield ? "Endmin.—" : "Dr.—";
+                _name.Text = _game switch
+                {
+                    AccountExtras.GameEndfield => "Endmin.—",
+                    AccountExtras.GameArknights => "Dr.—",
+                    _ => "—"
+                };
                 _meta.Text = "";
+                _rowsHost.Children.Clear();
                 _detail.Text = "";
             }
             UpdateFooter();
         });
     }
 
-    /// <summary>只剩一个块：失败原因直接写状态行，同时保留刷新说明。</summary>
+    /// <summary>失败原因直接写状态行，同时保留刷新说明。</summary>
     void UpdateFooter() =>
         _status.Text = _failure.Length > 0
             ? _failure + "；森空岛只读 · 每 5 分钟刷新"

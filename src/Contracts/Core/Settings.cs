@@ -15,6 +15,12 @@ public sealed class Settings
     public const int CurrentSchemaVersion = 7;
     public int SchemaVersion = 0;
 
+    /// <summary>
+    /// 进度条 / 圆环形状的默认值。Auto = 沿用原有行为：进度条跟随终末地「分段进度」令牌，
+    /// 圆环沿用 Round 线帽；新增卡片控件只比较这个字符串，不再各自散落默认值。
+    /// </summary>
+    public const string DefaultShape = "Auto";
+
 
     /// <summary>叠层锚点：所有卡片从坐标 (X, Y) 开始，按顺序向下堆叠。</summary>
     public OverlaySettings Overlay = new();
@@ -58,6 +64,9 @@ public sealed class Settings
         Style.IconScale = ClampLogged("Style.IconScale", Style.IconScale, 0.5, 3);
         Style.CardAlign = NormalizeCardAlign(Style.CardAlign);
         Style.CornerStyle = NormalizeCornerStyle(Style.CornerStyle);
+        // 进度条 / 圆环形状：主题文件或手改 JSON 写错时回落到 Auto（= 原行为），绝不让控件画不出来。
+        Style.ProgressShape = NormalizeShape(Style.ProgressShape);
+        Style.RingShape = NormalizeShape(Style.RingShape);
         Style.EdgeBarWidth = ClampLogged("Style.EdgeBarWidth", Style.EdgeBarWidth, 1, 10);
         Style.EdgeBarColor = NormalizeColorToken(Style.EdgeBarColor, "");
         Style.ScrollbarStyle = string.Equals(Style.ScrollbarStyle, "Chat", StringComparison.OrdinalIgnoreCase) ? "Chat" : "Default";
@@ -208,6 +217,27 @@ public sealed class Settings
         string.Equals((value ?? "").Trim(), "Cut", StringComparison.OrdinalIgnoreCase)
         || string.Equals((value ?? "").Trim(), "切角", StringComparison.OrdinalIgnoreCase)
             ? "Cut" : "Round";
+
+    /// <summary>
+    /// 全局进度条 / 圆环形状四档：Auto / Square / Round / Segmented（大小写不敏感）。
+    /// 未知值一律回落 <see cref="DefaultShape"/>（Auto = 沿用原行为），
+    /// 这样主题文件写错或手改 settings.json 都只会退化成默认观感，不会渲染不出来。
+    /// 只接受四个英文规范值：设置页显示的中文（自动 / 直角 / 圆角 / 分段）只存在于 XAML 的 Tag 之外。
+    /// </summary>
+    public static string NormalizeShape(string value)
+    {
+        switch ((value ?? "").Trim().ToLowerInvariant())
+        {
+            case "square":
+                return "Square";
+            case "round":
+                return "Round";
+            case "segmented":
+                return "Segmented";
+            default:
+                return DefaultShape;
+        }
+    }
 
     public static string NormalizeCardAlign(string value)
     {
@@ -639,6 +669,17 @@ public sealed class StyleSettings
 
     /// <summary>2.46.3：角处理。Round = 原圆角；Cut = 45° 切角（共用 Overlay.CornerRadius 大小）。</summary>
     public string CornerStyle = "Round";
+
+    /// <summary>
+    /// 全局进度条端点形状：Auto / Square / Round / Segmented（大小写不敏感）。
+    /// Auto = 沿用原有行为：跟随终末地「分段进度」令牌，令牌开启时按分段画，否则按圆角画；
+    /// Square = 强制直角，Round = 强制圆角，Segmented = 强制分段（不被令牌覆盖）。
+    /// 卡片的 CardProgressBar 只读这个字符串，不自己解释别的取值。
+    /// </summary>
+    public string ProgressShape = Settings.DefaultShape;
+
+    /// <summary>全局圆环端点形状：Auto / Square / Round / Segmented。Auto = 沿用原 Round 线帽。</summary>
+    public string RingShape = Settings.DefaultShape;
 
     /// <summary>2.46.3：边缘条开关/粗细/颜色；颜色空 = 跟随 Accent。位置随卡片对齐自动左/右。</summary>
     public bool EdgeBar = false;

@@ -745,6 +745,22 @@ internal static class SelfTest
                               && Settings.NormalizeMotionProfile("standard") == "Industrial"
                               && Settings.NormalizeMotionProfile("brief") == "Cut"
                               && Settings.NormalizeMotionProfile("none") == "Off";
+
+            // 全局进度条 / 圆环形状：四档大小写不敏感，未知值（含 null）一律回落 Auto；
+            // Settings.Normalize 也必须归一化手改的 settings.json，不能只在设置页里管。
+            bool shapeNormalizeOk = Settings.NormalizeShape("auto") == "Auto"
+                                 && Settings.NormalizeShape("SQUARE") == "Square"
+                                 && Settings.NormalizeShape(" Round ") == "Round"
+                                 && Settings.NormalizeShape("segmented") == "Segmented"
+                                 && Settings.NormalizeShape("spiral") == "Auto"
+                                 && Settings.NormalizeShape(null) == "Auto"
+                                 && new StyleSettings().ProgressShape == Settings.DefaultShape
+                                 && new StyleSettings().RingShape == Settings.DefaultShape;
+            var shapeStyle = new StyleSettings { ProgressShape = "Segmented", RingShape = "bogus" };
+            new Settings { Style = shapeStyle }.Normalize();
+            bool shapeNormalizedOk = shapeStyle.ProgressShape == "Segmented"
+                                  && shapeStyle.RingShape == "Auto";
+            bool shapeOk = shapeNormalizeOk && shapeNormalizedOk;
             var loopStyle = new StyleSettings
             {
                 LoopPulseThickness = 99,
@@ -780,7 +796,7 @@ internal static class SelfTest
             themeOk = defaultOk && mutedOk && scrollOk && statusOk && cornerOk && contourOk && motionOk
                    && validateOk && normalizeOk && codeOk && fallbackOk && progressColorOk && endfieldOk
                    && settingsThemeOk && motionAliasOk && loopThicknessOk && previewOk && textEffectOk
-                   && richStyleOk;
+                   && richStyleOk && shapeOk;
         }
         catch (Exception ex)
         {
@@ -930,6 +946,8 @@ internal static class SelfTest
             ScrollbarHot = "#66101820",
             MonoFont = "Consolas",
             MonoReadouts = true,
+            ProgressShape = "Segmented",
+            RingShape = "Square",
 
             Decoration = "Grid",
             DecorationDensity = 0.35,
@@ -1056,6 +1074,8 @@ internal static class SelfTest
             && applied.Style.Scrollbar == source.Style.Scrollbar
             && applied.Style.ScrollbarHot == source.Style.ScrollbarHot
             && applied.Style.MonoFont == source.Style.MonoFont
+            && applied.Style.ProgressShape == source.Style.ProgressShape
+            && applied.Style.RingShape == source.Style.RingShape
             && applied.Overlay.CornerRadius == source.Overlay.CornerRadius
             && applied.Overlay.Shadow == source.Overlay.Shadow
             && applied.Cli.MaxWidth == source.Cli.MaxWidth
@@ -1083,6 +1103,13 @@ internal static class SelfTest
                 "{\"schema\":1,\"appearance\":{\"motion\":{\"textEffect\":\"sparkle\"}}}", out doc, out error)
                 && error is not null && error.Contains("textEffect");
             bool noAppearance = !ThemeFile.TryParse("{\"schema\":1}", out doc, out error);
+            // 形状字段只认四个规范值：写错必须拒绝并报出字段名，不能悄悄回落成 Auto。
+            bool badProgressShape = !ThemeFile.TryParse(
+                "{\"schema\":1,\"appearance\":{\"shape\":{\"progressShape\":\"spiral\"}}}", out doc, out error)
+                && error is not null && error.Contains("progressShape");
+            bool badRingShape = !ThemeFile.TryParse(
+                "{\"schema\":1,\"appearance\":{\"shape\":{\"ringShape\":\"spiral\"}}}", out doc, out error)
+                && error is not null && error.Contains("ringShape");
             bool malformed = !ThemeFile.TryParse("{oops", out doc, out error);
 
             // 坏文件不碰当前设置；好文件导入成功且源对象保持不变。
@@ -1108,7 +1135,8 @@ internal static class SelfTest
             try { File.Delete(temp); } catch { }
             try { File.Delete(big); } catch { }
 
-            themeRejectOk = future && badColor && badRange && badDecoration && badMotion && badTextEffect && noAppearance && malformed
+            themeRejectOk = future && badColor && badRange && badDecoration && badMotion && badTextEffect
+                         && badProgressShape && badRingShape && noAppearance && malformed
                          && rejectedOk && importedOk && bigOk;
         }
         catch (Exception ex)

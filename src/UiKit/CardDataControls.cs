@@ -518,6 +518,13 @@ public sealed class CardProgressRing : FrameworkElement, ICardFormControl
     bool _showValue = true;
     double _ringThickness = 6;
     PenLineCap _cap = PenLineCap.Round;
+    CardMeterShape _shape = CardMeterShape.Auto;
+
+    const int RingSegmentCount = 28;
+    const double RingSegmentGapPx = 2.0;
+    Geometry[] _segmentGeometry;
+    double _segmentRadius = -1;
+    double _segmentSweep = double.NaN;
 
     public CardProgressRing()
     {
@@ -549,6 +556,21 @@ public sealed class CardProgressRing : FrameworkElement, ICardFormControl
         }
     }
 
+    /// <summary>
+    /// 圆环几何形态：Auto（默认）= 沿用 <see cref="Cap"/> 的旧观感；
+    /// Square / Round 直接覆盖线帽；Segmented = 28 段直角环（轨道也分段）。
+    /// </summary>
+    public CardMeterShape Shape
+    {
+        get => _shape;
+        set
+        {
+            if (_shape == value) return;
+            _shape = value;
+            InvalidateVisual();
+        }
+    }
+
     public CardBadgeTone Tone { get => _tone; set { _tone = value; InvalidateVisual(); } }
 
     protected override AutomationPeer OnCreateAutomationPeer() => new FrameworkElementAutomationPeer(this);
@@ -562,9 +584,19 @@ public sealed class CardProgressRing : FrameworkElement, ICardFormControl
 
     protected override Size MeasureOverride(Size availableSize)
     {
-        double width = double.IsInfinity(availableSize.Width) ? 96 : Math.Min(availableSize.Width, 180);
-        double height = double.IsInfinity(availableSize.Height) ? 96 : Math.Min(availableSize.Height, 180);
-        return new Size(Math.Max(56, width), Math.Max(56, height));
+        // 显式 Width/Height 必须被尊重：CardInlineRing 的小环是 34 DIP，
+        // 若仍按“最小 56”测量，列宽/裁剪会把圆环切成一小段。
+        bool autoWidth = double.IsNaN(Width);
+        bool autoHeight = double.IsNaN(Height);
+        double width = autoWidth
+            ? (double.IsInfinity(availableSize.Width) ? 96 : Math.Min(availableSize.Width, 180))
+            : Width;
+        double height = autoHeight
+            ? (double.IsInfinity(availableSize.Height) ? 96 : Math.Min(availableSize.Height, 180))
+            : Height;
+        return new Size(
+            autoWidth ? Math.Max(56, width) : Math.Max(1, width),
+            autoHeight ? Math.Max(56, height) : Math.Max(1, height));
     }
 
     protected override void OnRender(DrawingContext dc)
@@ -583,30 +615,44 @@ public sealed class CardProgressRing : FrameworkElement, ICardFormControl
         double thickness = Math.Max(2, Math.Min(_ringThickness, Math.Min(w, h) * 0.16));
         double radius = Math.Max(1, (Math.Min(w, h) - thickness) / 2 - 3);
         var center = new Point(w / 2, h / 2);
-        var track = new Pen(CardPalette.Brush(tokens.Border), thickness)
-        {
-            StartLineCap = _cap,
-            EndLineCap = _cap
-        };
-        track.Freeze();
-        dc.DrawEllipse(null, track, center, radius, radius);
-
         double ratio = Ratio();
-        if (ratio > 0.002)
+        CardMeterShape shape = ResolveShape();
+
+        if (shape == CardMeterShape.Segmented)
         {
-            if (ratio >= 0.999)
+            // K-39 的同一原则：分段几何与颜色无关，按半径缓存；OnRender 只画。
+            DrawSegmentedRing(dc, center, radius, thickness,
+                CardPalette.Brush(tokens.Border), CardPalette.Brush(tone), ratio);
+        }
+        else
+        {
+            PenLineCap cap = shape == CardMeterShape.Square ? PenLineCap.Square
+                           : shape == CardMeterShape.Round ? PenLineCap.Round
+                           : _cap;
+            var track = new Pen(CardPalette.Brush(tokens.Border), thickness)
             {
-                var full = new Pen(CardPalette.Brush(tone), thickness)
+                StartLineCap = cap,
+                EndLineCap = cap
+            };
+            track.Freeze();
+            dc.DrawEllipse(null, track, center, radius, radius);
+
+            if (ratio > 0.002)
+            {
+                if (ratio >= 0.999)
                 {
-                    StartLineCap = _cap,
-                    EndLineCap = _cap
-                };
-                full.Freeze();
-                dc.DrawEllipse(null, full, center, radius, radius);
-            }
-            else
-            {
-                DrawArc(dc, center, radius, -90, 360 * ratio, thickness, CardPalette.Brush(tone), _cap);
+                    var full = new Pen(CardPalette.Brush(tone), thickness)
+                    {
+                        StartLineCap = cap,
+                        EndLineCap = cap
+                    };
+                    full.Freeze();
+                    dc.DrawEllipse(null, full, center, radius, radius);
+                }
+                else
+                {
+                    DrawArc(dc, center, radius, -90, 360 * ratio, thickness, CardPalette.Brush(tone), cap);
+                }
             }
         }
 
@@ -632,6 +678,75 @@ public sealed class CardProgressRing : FrameworkElement, ICardFormControl
         double span = _maximum - _minimum;
         if (Math.Abs(span) < 1e-9) return 0;
         return Math.Max(0, Math.Min(1, (_value - _minimum) / span));
+    }
+
+    /// <summary>Auto = 旧线帽；显式 Shape 覆盖；全局令牌由设置任务后续加入，缺字段时保持旧观感。</summary>
+    CardMeterShape ResolveShape()
+    {
+        if (_shape != CardMeterShape.Auto) return _shape;
+        return CardMeterShapeParser.FromStyle(_style, ring: true);
+    }
+
+    /// <summary>28 段直角环：轨道段与已填充段都按段绘制，段间留 2px 视觉间隙。</summary>
+    void DrawSegmentedRing(DrawingContext dc, Point center, double radius, double thickness,
+                           Brush trackBrush, Brush fillBrush, double ratio)
+    {
+        if (radius <= 1 || thickness <= 0) return;
+
+        double circumference = 2 * Math.PI * radius;
+        double step = 360.0 / RingSegmentCount;
+        double gap = Math.Min(step * 0.45, 360.0 * RingSegmentGapPx / Math.Max(1, circumference));
+        double sweep = Math.Max(0.4, step - gap);
+
+        if (_segmentGeometry is null ||
+            Math.Abs(_segmentRadius - radius) > 0.01 ||
+            Math.Abs(_segmentSweep - sweep) > 0.001)
+        {
+            _segmentRadius = radius;
+            _segmentSweep = sweep;
+            _segmentGeometry = new Geometry[RingSegmentCount];
+            for (int i = 0; i < RingSegmentCount; i++)
+            {
+                double start = -90 + i * step + gap / 2;
+                _segmentGeometry[i] = RingArc(center, radius, start, sweep);
+            }
+        }
+
+        var trackPen = new Pen(trackBrush, thickness)
+        {
+            StartLineCap = PenLineCap.Flat,
+            EndLineCap = PenLineCap.Flat
+        };
+        trackPen.Freeze();
+
+        var fillPen = new Pen(fillBrush, thickness)
+        {
+            StartLineCap = PenLineCap.Flat,
+            EndLineCap = PenLineCap.Flat
+        };
+        fillPen.Freeze();
+
+        int filled = (int)Math.Round(Math.Max(0, Math.Min(1, ratio)) * RingSegmentCount);
+        for (int i = 0; i < RingSegmentCount; i++)
+            dc.DrawGeometry(null, i < filled ? fillPen : trackPen, _segmentGeometry[i]);
+    }
+
+    static Geometry RingArc(Point center, double radius, double startDegrees, double sweepDegrees)
+    {
+        double start = startDegrees * Math.PI / 180.0;
+        double end = (startDegrees + sweepDegrees) * Math.PI / 180.0;
+        var p1 = new Point(center.X + radius * Math.Cos(start), center.Y + radius * Math.Sin(start));
+        var p2 = new Point(center.X + radius * Math.Cos(end), center.Y + radius * Math.Sin(end));
+
+        var geometry = new StreamGeometry();
+        using (StreamGeometryContext ctx = geometry.Open())
+        {
+            ctx.BeginFigure(p1, false, false);
+            ctx.ArcTo(p2, new Size(radius, radius), 0, sweepDegrees > 180,
+                      SweepDirection.Clockwise, true, false);
+        }
+        geometry.Freeze();
+        return geometry;
     }
 
     static void DrawArc(DrawingContext dc, Point center, double radius, double startDegrees, double sweepDegrees,

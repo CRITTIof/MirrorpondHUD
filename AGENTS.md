@@ -1,4 +1,4 @@
-﻿# AGENTS.md — AI 编码代理工作指南
+# AGENTS.md — AI 编码代理工作指南
 
 ## 1. 项目
 
@@ -36,7 +36,7 @@ run.bat / build.bat / publish.bat                        :: 运行 / 构建 / �
 | 其余 `src/**` | `MirrorpondHUD`（WinExe） | App、Ui、Core、Cards 加载器、Metrics |
 | `src/Contracts/**` | Contracts | Settings、Json、Log、ConfigStore 契约、ICard* 接口 |
 | `src/UiKit/**` | UiKit | 主题化控件 + Media + HudDialog |
-| `src/Plugins/<Name>/**` | 各自 `MirrorpondHUD.Cards.<Name>.csproj` | 8 张内置卡本身就是运行时 DLL 插件 |
+| `src/Plugins/<Name>/**` | 各自 `MirrorpondHUD.Cards.<Name>.csproj` | 9 张内置卡本身就是运行时 DLL 插件 |
 | `tests/**` | 测试 | 不编进宿主 |
 
 - Contracts 不得反向引用宿主/UiKit/插件。
@@ -56,6 +56,15 @@ run.bat / build.bat / publish.bat                        :: 运行 / 构建 / �
 3. XAML 的 `x:Class`、`x:Name`、事件方法名、资源键。
 4. 用 `using (...)` 的既有释放时机；不要批量合并/删除空 catch（见 §5）。
 5. 插件 ABI：Contracts/UiKit 公共成员形状变化必须评估 `apiVersion` 与 `contractsVersion`。
+
+## 4.1 先查控件速查表（防止重复造轮子）
+
+添加功能前先查 [`docs/guides/ui-control-catalog.md`](docs/guides/ui-control-catalog.md)：
+
+1. 表里有可复用控件 → 优先复用，不另写一次性实现；
+2. 没有可复用控件 → 先评估“把本次功能做成 UiKit 控件”是否可行；
+3. 做成控件时同步更新速查表与 `docs/guides/dll-card-plugin-guide.md`；
+4. 典型不要重复造：进度条、圆环、下拉、表单、对话框、Toast、列表、粒子层。
 
 ## 5. 失败必须可见（最高纪律）
 
@@ -117,7 +126,7 @@ run.bat / build.bat / publish.bat                        :: 运行 / 构建 / �
 | 版本记录 | `docs/version-history2.md`（每次提交都追加；`version-history.md` 已过大，不再新增） |
 | 大版本行为 | `docs/version-history2.md` + 主题/插件文档 |
 
-- 版本号唯一来源：`Directory.Build.props` 的 `<Version>`；8 个 manifest 由 `tools/write-manifests.ps1` 构建生成：卡片 `version` 独立维护（1.0.0 起），`appVersion` 由构建写入当前宿主版本，不要手改这两个字段。
+- 版本号唯一来源：`Directory.Build.props` 的 `<Version>`；9 个 manifest 由 `tools/write-manifests.ps1` 构建生成：卡片 `version` 独立维护（1.0.0 起），`appVersion` 由构建写入当前宿主版本，不要手改这两个字段。
 
 ## 9. 提交纪律
 

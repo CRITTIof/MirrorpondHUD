@@ -397,7 +397,7 @@ control.ApplyStyle(context.Settings.Style, context.Settings.Overlay.CornerRadius
 | `CardMediaView` + `MediaSettings` | `Bind(settings)`、`Play/Pause`、`ShowPoster`、`HandleHotkey`、`ApplyStyle` | 图片 / 动图 / 视频 |
 | `CardTable` | `AddColumn` / `AddRow` / `ItemsSource` / `SortBy` / `SelectedItem` / `SelectionMode` / `ItemActivated` / `SetEmptyText` | 虚拟化表格 |
 | `CardBadge` / `CardTag` / `CardMetricTile` | `Text` / `Tone` / `Value` / `Trend` / `ApplyStyle` | 徽标 / 标签 / 指标块 |
-| `CardGauge` / `CardProgressRing` | `Value`、`Label`、`Unit`、`ValueFormat`、`Cap`、`ApplyStyle` | 仪表 / 圆环（`Cap` 选直角/圆角） |
+| `CardGauge` / `CardProgressRing` | `Value`、`Label`、`Unit`、`ValueFormat`、`Cap`、`Shape`、`ApplyStyle` | 仪表 / 圆环（`Shape` 选直角/圆角/分段，见 §数据展示控件） |
 | `CardSparkline` / `CardLineChart` / `CardBarChart` | `SetValues` / `Series` / `Labels` / `ApplyStyle` | 趋势 / 折线 / 柱状 |
 | `CardTree` / `CardTimeline` | `AddRoot` / `Add` / `SelectedItem` / `ItemActivated` / `ApplyStyle` | 树 / 时间线 |
 | `CardModal` / `CardDialog` | `Show(host)` / `ShowAsync(host)` / `Close` / `ApplyStyle` | 卡片内模态 |
@@ -495,8 +495,25 @@ view.Bind(media);
 | `CardTag` | `new CardTag(text, tone)`、`Removable`、`Removed` | 胶囊标签；可带“×”移除 |
 | `CardMetricTile` | `Title` / `Value` / `Unit` / `Delta` / `Caption` / `Icon` / `Trend` / `Tone` | 监控 KPI 块：大数值 + 趋势 |
 | `CardGauge` | `Value` / `Minimum` / `Maximum` / `Label` / `Unit` / `ValueFormat` | 240° 单值仪表 |
-| `CardProgressRing` | `Value` / `Label` / `ShowValue` / `RingThickness` / `ValueFormat` / `Cap` | 圆环进度 / 配额 / 完成度；`Cap=Flat` 直角、`Round` 圆角 |
-| `CardProgressBar` | `Value`（0–1）/ `ForcedSegmented` / `BarThickness` / `SquareCap` / `ApplyStyle` | 分段 / 实心连续进度条 |
+| `CardProgressRing` | `Value` / `Label` / `ShowValue` / `RingThickness` / `ValueFormat` / `Cap` / `Shape` | 圆环进度 / 配额 / 完成度；`Shape` 见下 |
+| `CardProgressBar` | `Value`（0–1）/ `Shape` / `ForcedSegmented` / `BarThickness` / `SquareCap` / `ApplyStyle` | 单条进度：`Shape` 见下；旧属性保留兼容 |
+| `CardInlineRing` | `Label` / `Value` / `Minimum` / `Maximum` / `ValueText` / `FractionMode` / `Shape` / `Tone` / `RingSize` / `RingThickness` / `ApplyStyle` | 低调圆环：左侧项目名 + 百分数/分数 + 右侧 30–36 DIP 小圆环，适合账号数据行 |
+
+进度条 / 圆环的几何形态统一用 `CardMeterShape`（`MirrorpondHUD.Ui.Controls`）：
+
+```csharp
+public enum CardMeterShape { Auto, Square, Round, Segmented }
+```
+
+- `Auto`（默认）：沿用旧行为——进度条跟随「终末地视觉 → 分段进度」，圆环沿用 `Cap`（默认 `Round`）。
+- `Square`：实心直角条 / 直角环（`PenLineCap.Square`）。
+- `Round`：实心圆角条 / 圆角环（半圆端头）。
+- `Segmented`：28 段直角块 / 28 段直角环（段间留缝，轨道也分段）。
+
+`CardProgressBar.Shape` 优先级：显式 `Shape` → `ForcedSegmented` → 全局 `ProgressShape` 令牌 → 旧「分段进度」开关；
+`CardProgressRing.Shape` 的 `Auto` 回落到 `Cap`，`Square`/`Round` 覆盖线帽，`Segmented` 忽略线帽。
+`CardInlineRing.Shape` 直接转发给内层 `CardProgressRing`；`FractionMode=true` 显示 `181/199`，
+`ValueText` 赋非空字符串可固定显示文本，赋 null/空串恢复自动文本。
 
 表格示例（`CardTableItem` 按列下标放 Cells；也可以用 `ItemsSource` + 自定义列 `Value`）：
 
@@ -531,6 +548,21 @@ gauge.ApplyStyle(style, cornerRadius);
 
 var ring = new CardProgressRing { Value = 76, Label = "完成" };
 ring.ApplyStyle(style, cornerRadius);
+
+// 三种形态可随卡片任意选：Auto / Square / Round / Segmented。
+var segmentedRing = new CardProgressRing
+{
+    Value = 76, Label = "分段", Shape = CardMeterShape.Segmented
+};
+segmentedRing.ApplyStyle(style, cornerRadius);
+
+// 低调圆环：左侧项目名，右侧 34 DIP 小圆环；分数模式显示 181/199。
+var sanity = new CardInlineRing("理智")
+{
+    Value = 181, Maximum = 199, FractionMode = true,
+    Shape = CardMeterShape.Square
+};
+sanity.ApplyStyle(style, cornerRadius);
 ```
 
 说明：
