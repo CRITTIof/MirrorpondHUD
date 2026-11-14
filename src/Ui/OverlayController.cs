@@ -319,7 +319,7 @@ public sealed class OverlayController : IDisposable
         slot.Host = new CardHost(this, config);
 
         var window = new OverlayWindow(dialog);
-        // 带按钮 / 输入框的卡片（AI 对话、按钮演示）自己声明需要鼠标，宿主据此关掉这张卡的点击穿透。
+        // 带按钮 / 输入框的卡片（AI 对话、命令行）自己声明需要鼠标，宿主据此关掉这张卡的点击穿透。
         window.Interactive = slot.Rich is not null && slot.Rich.NeedsMouseInput;
         slot.Window = window;
 

@@ -1,4 +1,4 @@
-﻿# 运行时扩展卡片（`plugins/cards/*.dll`）
+# 运行时扩展卡片（`plugins/cards/*.dll`）
 
 > 状态：2.16.0 把内置卡片也变成插件：6 张内置卡全部拆成独立 DLL（`src/Plugins/*`，manifest id `builtin.*`），
 > 宿主不再内置任何 `ICardModule`（启动日志：内置 0 / 运行时插件 6），只保留加载器 / 注册表 / 契约 / 共享控件；
@@ -505,7 +505,7 @@ P5 未做。显式引用 UiKit 的临时插件加载验证通过（未固化为�
 - 注册与发现：`src/Cards/CardRegistry.cs`
 - 契约程序集：`src/Contracts/MirrorpondHUD.Contracts.csproj`；契约源码 `src/Contracts/Cards/`（含 `CardHostServices.cs`）、
   `src/Contracts/Core/`、`src/Contracts/Ui/`、`src/Contracts/Metrics/`、`src/Contracts/Text/`
-- 内置卡片插件（2.16.0 起）：`src/Plugins/{InfoText,Buttons,Command,Chat,Media,DropStation}/`（各含 manifest / plugin.csproj）
+- 内置卡片插件（2.16.0 起）：`src/Plugins/{InfoText,Data,Command,Chat,Media,DropStation,Lyrics,Account,AudioVisualizer}/`（各含 manifest / plugin.csproj）
 - 内置插件复制与加载：`MirrorpondHUD.csproj`（`BundledCardPluginFile` / `CopyBundledCardPlugins`）、
   `src/Cards/CardPluginLoader.cs`（启动扫描 / 影子复制 / manifest 校验）
 - 宿主服务契约：`src/Contracts/Cards/CardHostServices.cs`；宿主实现 `src/Ui/CardShellService.cs`

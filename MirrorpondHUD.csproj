@@ -61,7 +61,6 @@
   -->
   <ItemGroup>
     <ProjectReference Include="src\Plugins\InfoText\MirrorpondHUD.Cards.InfoText.csproj" ReferenceOutputAssembly="false" />
-    <ProjectReference Include="src\Plugins\Buttons\MirrorpondHUD.Cards.Buttons.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="src\Plugins\Command\MirrorpondHUD.Cards.Command.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="src\Plugins\Chat\MirrorpondHUD.Cards.Chat.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="src\Plugins\Media\MirrorpondHUD.Cards.Media.csproj" ReferenceOutputAssembly="false" />
@@ -75,9 +74,6 @@
   <ItemGroup>
     <BundledCardPluginFile Include="src\Plugins\InfoText\bin\$(Configuration)\MirrorpondHUD.Cards.InfoText.dll">
       <PluginId>builtin.infotext</PluginId>
-    </BundledCardPluginFile>
-    <BundledCardPluginFile Include="src\Plugins\Buttons\bin\$(Configuration)\MirrorpondHUD.Cards.Buttons.dll">
-      <PluginId>builtin.buttons</PluginId>
     </BundledCardPluginFile>
     <BundledCardPluginFile Include="src\Plugins\Command\bin\$(Configuration)\MirrorpondHUD.Cards.Command.dll">
       <PluginId>builtin.command</PluginId>

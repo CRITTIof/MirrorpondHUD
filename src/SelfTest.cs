@@ -1925,7 +1925,7 @@ internal static class SelfTest
         return atomicOk;
     }
 
-    /// <summary>卡片契约与注册表：6 个内置 Kind 齐全、未知 Kind 占位、默认卡片；异常收尾与原单 try 一致。</summary>
+    /// <summary>卡片契约与注册表：内置 Kind 齐全、未知 Kind 占位、默认卡片；异常收尾与原单 try 一致。</summary>
     static bool RunCardRegistryChecks()
     {
         bool cardOk = false;
@@ -1953,8 +1953,8 @@ internal static class SelfTest
                         && string.Equals(typeof(CardRegistry).Assembly.GetName().Name, "MirrorpondHUD", StringComparison.Ordinal)
                         && ConfigStore.SettingsNormalizer is not null;
 
-        // 注册表：6 个内置卡片插件必须全部注册；Kind 唯一且元数据完整。
-        string[] requiredKinds = { "infotext", "command", "media", "chat", "dropstation", "buttons" };
+        // 注册表：内置卡片插件必须全部注册；Kind 唯一且元数据完整。
+        string[] requiredKinds = { "infotext", "command", "media", "chat", "dropstation" };
         IList<ICardModule> modules = CardRegistry.Modules;
         var kinds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var missing = new List<string>();
@@ -1980,7 +1980,7 @@ internal static class SelfTest
                           && !missingModule.IsInteractive
                           && missingText.IndexOf("插件不可用", StringComparison.Ordinal) >= 0;
 
-        // 版本纪律：6 个内置 manifest 的 version 必须与宿主程序集版本一致。
+        // 版本纪律：9 个内置 manifest 的 version 必须与宿主程序集版本一致。
         // 以前 CardPluginLoader 只把 manifest.version 写日志、不校验，漏改是静默的。
         // 用户插件与内置版本本来就不要求一致，所以只检查 builtin.* 目录。
         bool manifestOk = CheckBundledManifestVersions();
@@ -2000,7 +2000,7 @@ internal static class SelfTest
             string expected = host is null ? "" : host.ToString(3);
             if (expected.Length == 0) return false;
 
-            bool builtinOk = CheckManifestVersions(root, expected, 8);
+            bool builtinOk = CheckManifestVersions(root, expected, 9);
             if (!builtinOk) return false;
 
             // 反例：用户插件目录里放一个版本不一致的 manifest，不能影响内置检查。
@@ -2283,7 +2283,7 @@ internal static class SelfTest
         Fix(sb, "图标字体", results.IconFontOk ? "OK（Lucide 码位 / 查询 / CardIcon 渲染）" : "FAIL");
         Fix(sb, "渲染上下文", results.ContextHostOk ? "OK（富内容创建上下文透传 ICardHost）" : "FAIL");
         Fix(sb, "Key 加密", results.SecretOk ? "OK（DPAPI 往返；明文不落盘）" : "FAIL");
-        Fix(sb, "卡片注册", results.CardOk ? "OK（8 个内置 Kind 齐全；卡片版本独立；契约在 Contracts；未知 Kind 占位）" : "FAIL");
+        Fix(sb, "卡片注册", results.CardOk ? "OK（9 个内置 Kind 齐全；卡片版本独立；契约在 Contracts；未知 Kind 占位）" : "FAIL");
         Fix(sb, "Shell / 拖出", results.ShellOk ? "OK（图标缓存一致；空输入安全）" : "FAIL");
     }
 

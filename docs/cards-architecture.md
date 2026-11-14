@@ -11,7 +11,7 @@
 | 插件契约 | `src/Contracts/Cards/` | `ICardModule` / `IRichCardModule` / `CardModuleBase` / `RichCardModuleBase` / 设置区块契约 / `ICardHost` / `CardHostServices.cs`（通用宿主服务） |
 | 通用配置 / 工具 | `src/Contracts/Core/` | `Settings`（通用配置）、`Json` / `Log` / `AsyncProcess`（public 供插件使用）、`SecretStore`（DPAPI，插件与宿主共用） |
 | 共享控件 | `src/UiKit/` | `CardButton` / `CardList` / `CardStatus` / `CardHeader` / `CardInput` / `CardTextBox` / `CardDropOverlay` / `CliUi` / 表单控件 `CardFormControls.cs` / 图标字体 `CardIcon` + `LucideIcons`（Lucide ISC）/ 数据展示控件 `CardDataControls.cs`（2.17.0）/ 图表 / 树 / 时间线 `CardChartControls.cs` + `CardTreeTimeline.cs`（2.18.0）/ 浮层与交互 `CardOverlayControls.cs`（2.19.0）/ 媒体控件 `Media/CardMediaView.cs` + `Media/MediaSettings.cs` |
-| 内置卡片 | `src/Plugins/{InfoText,Data,Buttons,Command,Chat,Media,DropStation,Lyrics,Account}/` | 9 张内置卡，各含 `plugin.csproj` + `manifest.json`（id `builtin.*`、`apiVersion=2`），编成 `MirrorpondHUD.Cards.*.dll` |
+| 内置卡片 | `src/Plugins/{InfoText,Data,Command,Chat,Media,DropStation,Lyrics,Account,AudioVisualizer}/` | 9 张内置卡，各含 `plugin.csproj` + `manifest.json`（id `builtin.*`、`apiVersion=2`），编成 `MirrorpondHUD.Cards.*.dll` |
 | 宿主 | `src/App.xaml.cs`、`src/Cards/`、`src/Ui/`、`src/Core/`、`src/Metrics/`、`src/Text/` | 加载器 / 注册表 / 配置模型、叠层窗口与设置页、采样 / 模板等宿主服务；不含具体卡片 |
 | 发布 | `MirrorpondHUD.csproj` | 构建 9 个插件工程并复制到 `<exe>/plugins/cards/builtin.*/`；single-file publish 同样复制 |
 
@@ -43,7 +43,6 @@
 | `src/Core/CardStateStore.cs` | 每卡状态文件：`<settings.json 目录>\cards\<Id>\`，临时文件 + 替换的原子写，卡片 Id / 文件名都做路径校验 |
 | `src/Ui/GlassBackdrops.cs` | 毛玻璃实现选择：`GlassPolicy`（纯决策）+ `IGlassBackdrop` + 系统亚克力 / 桌面亚克力两块底板（v2.8.1） |
 | `src/UiKit/CliUi.cs` | CLI 面板公共件：面板骨架 `CliPanelView`、内部小面板 `CliEntryPanel`、卡片风格滑块 `CliScrollBars`、取色 `CardPalette` |
-| `src/Plugins/Buttons/ButtonsCard.cs` | 按钮演示卡：验证 `CardButton` / `CardTextBox` 这套卡片控件 |
 | `src/Plugins/DropStation/DropStationCard.cs` | 文件中转站：拖入列表、引用 / 复制、状态持久化、设置区块（v2.11.0）；用 `ICardHost.Shell` 做剪贴板 / 图标 / 拖出 |
 | `src/Contracts/Core/SecretStore.cs` | 敏感字符串加密：Windows DPAPI（当前用户），settings.json 里只落 `dpapi:…`；2.16.0 起插件与宿主共用 |
 | `src/UiKit/CardButton.cs` | 卡片里的按钮：三种语气 + 三态模板，颜色跟随卡片外观 |
@@ -232,7 +231,7 @@ public interface ICardDefaultProvider
 InfoText 提供 3 张（系统信息 / 时钟 / 按键），Command 与 Media 各提供 1 张。
 没有模块提供默认卡时返回空列表，**不会**伪造「插件不可用」占位卡；宿主里的
 `CardDefaults` 与插件里的 `InfoTextDefaults` 已删除，模板只保留在 InfoText 的预设表里。
-没实现本接口的模块（Chat / 中转站 / 按钮演示）不进入默认配置，仍可从「添加卡片」手动添加。
+没实现本接口的模块（Chat / 中转站 / 音频可视化）不进入默认配置，仍可从「添加卡片」手动添加。
 
 > 中转站本身的调研与设计（数据模型、引用 / 复制 / 移动、拖出、锁定语义、分阶段）见
 > [file-transfer-station.md](file-transfer-station.md)。
@@ -425,8 +424,9 @@ ffmpeg 路线把视频解成逐帧原始像素，什么格式都能放（代价�
   键盘焦点三态；`SetActive(bool)` 用于「多选 / 当前模式」这类选中态。
 - `CardTextBox`：单行 / 多行输入，底色是前景色的 7%，光标、选区、边框都跟着卡片文字色。
 
-`ButtonsCard`（按钮演示）就是最小验证：三种语气的按钮 + 一个禁用按钮 + 输入框回显，
-用来确认点击、键盘、禁用态和样式跟随都成立。
+最小验证看现有的富内容卡片：`CommandCard`（`src/Plugins/Command/`）用 `CardButton` 做工具切换、
+`CardTextBox` 做输入，`DropStationCard` 用 `CardButton` 做批量操作 —— 点击、键盘、禁用态与样式跟随都由这些控件负责，
+卡片本身不再手写按钮模板。
 
 ### AI 对话卡片
 

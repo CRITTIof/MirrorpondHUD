@@ -1233,3 +1233,23 @@ P2 87 项与 P3 62 项覆盖玻璃线程、媒体状态机、文本布局、插�
 - 主题 round-trip/parse/import 通过；设置页外观下拉应出现「终末地 / 明日方舟 · 硬边 / 武陵」。
 - 风险：arknights 卡片强调色采用文档 §9.2 HUD 青 `#18D1FF`，与设置页 `#0098DC` 有轻微差异；
   warning 只能取一个槽位，选 `#FFB340`；设置页 recipe 切回终末地可能保留分组标题样式的既有瑕疵未修。
+
+---
+
+## 28. v2.49.8（删除实验性按钮演示卡，10→9，未推送）
+
+### 清理
+
+- 删除 `src/Plugins/Buttons/**`（ButtonsCard / csproj / manifest）；宿主 csproj 去掉 ProjectReference 与
+  BundledCardPluginFile，构建生成 **9 张卡**。
+- `SelfTest` 插件/卡片计数同步为 9；`README.md` 改“九张卡片”，删除“按钮演示”行与顶部卡片列表项。
+- `docs/cards-architecture.md`、`runtime-card-extensions.md`、`dll-card-plugin-guide.md`、
+  `ui-control-catalog.md`、`theme-motion.md` 清掉把 Buttons 当内置卡的说明；
+  保留 UiKit `CardButton` / `CardTextBox` 控件文档（控件本身不删）。
+- `OverlayController` 注释从“按钮演示”改为实际需要鼠标的 AI 对话/输入类卡片。
+
+### 验证
+
+- `dotnet build -c Release` 0 警告 0 错误（9 张卡 manifest）；`--selftest --isolated` 退出 0；
+  纯逻辑测试 29/29；`grep builtin.buttons` / “按钮演示”无残留。
+- 版本 2.49.8；音频卡仍是 1.0.0，账号 1.5.0，歌词 1.3.0，数据 1.2.0。

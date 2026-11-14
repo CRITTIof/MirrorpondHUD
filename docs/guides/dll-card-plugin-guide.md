@@ -22,7 +22,7 @@
 
 ## 0. 内置卡片就是插件（2.16.0+）
 
-从 2.16.0 起，宿主程序集里**没有**任何具体卡片实现：信息与文本 / 数据仪表 / 命令行 / 媒体 / 歌词 / 森空岛账号 / AI 对话 / 文件中转站 / 按钮演示
+从 2.16.0 起，宿主程序集里**没有**任何具体卡片实现：信息与文本 / 数据仪表 / 命令行 / 媒体 / 歌词 / 森空岛账号 / AI 对话 / 文件中转站 / 音频可视化
 9 张内置卡都在 `src/Plugins/<Name>/` 里，各自编成 `MirrorpondHUD.Cards.<Name>.dll` + `manifest.json`
 （id `builtin.*`，`apiVersion=2`）。宿主构建 / 发布时把它们复制到 `<exe>/plugins/cards/builtin.*/`，
 启动时和用户插件一起由 `CardPluginLoader.LoadAll()` 加载；干净环境的启动日志是
