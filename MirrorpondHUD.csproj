@@ -69,6 +69,7 @@
     <ProjectReference Include="src\Plugins\Lyrics\MirrorpondHUD.Cards.Lyrics.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="src\Plugins\Account\MirrorpondHUD.Cards.Account.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="src\Plugins\Data\MirrorpondHUD.Cards.Data.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="src\Plugins\AudioVisualizer\MirrorpondHUD.Cards.AudioVisualizer.csproj" ReferenceOutputAssembly="false" />
   </ItemGroup>
 
   <ItemGroup>
@@ -98,6 +99,9 @@
     </BundledCardPluginFile>
     <BundledCardPluginFile Include="src\Plugins\Data\bin\$(Configuration)\MirrorpondHUD.Cards.Data.dll">
       <PluginId>builtin.data</PluginId>
+    </BundledCardPluginFile>
+    <BundledCardPluginFile Include="src\Plugins\AudioVisualizer\bin\$(Configuration)\MirrorpondHUD.Cards.AudioVisualizer.dll">
+      <PluginId>builtin.audiovisualizer</PluginId>
     </BundledCardPluginFile>
   </ItemGroup>
 

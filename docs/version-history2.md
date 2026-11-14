@@ -1144,3 +1144,37 @@ P2 87 项与 P3 62 项覆盖玻璃线程、媒体状态机、文本布局、插�
   `dotnet format --verify-no-changes` 通过。
 - 未验证：真实 SESSDATA 字幕下载（无登录态）、SMTC 实际标题匹配、搜索 412、b23 短链跳转；
   代码路径按调研文档实现，失败会显示真实原因。
+
+---
+
+## 25. v2.49.5（音频可视化卡：WASAPI 回环 + FFT + 三模式，未推送）
+
+### 新增卡片
+
+- UiKit 新增 `src/UiKit/Audio/`：`WasapiInterop`（`[ComImport]` 接口/结构体，全部 internal）、
+  `AudioFormatConverter`、`SpectrumAnalyzer`、`AudioVisualizerSettings`、`AudioCaptureService`、
+  `AudioVisualizerView`；插件 `src/Plugins/AudioVisualizer/` 提供卡片与设置页。
+- 真实系统音频：render 端点 + 共享模式 + `LOOPBACK|EVENTCALLBACK`；专用 STA 线程创建/使用/释放 COM；
+  100ms 超时轮询 + 静音注入，1.5s 无数据转“等待音频播放…”；静音、独占、无设备、格式不支持、
+  热插拔/默认设备切换均有独立状态与日志；不静默退回 Demo。
+- 三种模式：柱状（48 柱、峰值帽、镜像、圆角）、波形（中线/镜像副线）、环形（固定 8°/s）。
+- 精简设置 11 字段：Mode / Source / BarCount / Gap / MinFreq / MaxFreq / Sensitivity / Smoothing /
+  Mirror / PeakCaps / Round；布局、背景、透明度、彩虹、旋转、填充等示例字段不复制。
+- 首帧修复：离屏截图不触发 `Loaded`/`CompositionTarget.Rendering`，`OnRender` 现在自给首帧
+  （Demo 立即合成、System 读服务快照或显示状态），显式 320×120 尺寸，状态带不压柱子。
+- `AudioVisualizerView` 颜色全部走 `ThemeResolver`/`StyleSettings`，无硬编码色值；卡片保持
+  `NeedsMouseInput=false`，不挡桌面。
+
+### 验证
+
+- `dotnet build -c Release` 0 警告 0 错误（10 张卡 manifest）；`--selftest --isolated` 退出 0；
+  纯逻辑测试 29/29；格式 / 空 catch 门禁通过。
+- `--screenshot-cards`：Demo 图有柱状/峰值帽/“演示信号 · 非系统音频”；System 图居中“等待系统音频…”，
+  无假频谱（`docs/review/.work/audio-demo.png` / `audio-system.png`）。
+- 真实回环：临时单卡 + 播放 440Hz 正弦，桌面截图显示 48 柱频谱；已恢复用户 `settings.json`。
+- 未验证：独占/热插拔/默认设备切换真机、不同采样格式设备、系统静音对回环的影响；
+  这些边界均有可见状态，不声称已全部实测。
+
+### 版本
+
+- 宿主 **2.49.5**；音频可视化卡 **1.0.0**，`appVersion=2.49.5`；`contractsVersion=2.49.5`。
