@@ -43,7 +43,7 @@
 
 `40 + 26 + 18 + 1 = 85`。
 
-**零生产引用（插件 + 宿主口径）= 41**。审计报告（2.44.2）记 37 个，数据仪表落地后 `CardProgressRing` / `CardBadgeTone` 转为生产使用 → 严格 35；本次复核 41 = 35 + 本轮新增 2（`CardInlineRing`、`CardMeterShape`）+ 严格计入"仅自检 / 仅内部"4 个。**🟡 和 🔵 不表示控件有问题**——它们正是"别重复造"清单的主体。
+**零生产引用（插件 + 宿主口径）= 40**。审计报告（2.44.2）记 37 个，数据仪表落地后 `CardProgressRing` / `CardBadgeTone` 转为生产使用 → 严格 35；本轮 `CardInlineRing` 已由 Data/Account 接线 → 再减 1，`CardMeterShape` 作为内部配套枚举仍计入"仅内部"。**🟡 和 🔵 不表示控件有问题**——它们正是"别重复造"清单的主体。
 
 **结论列**：`优先复用` = 首选；`保留` = 场景明确、按需使用；`候选废弃` = 有更强替代或长期无消费者。
 
@@ -100,7 +100,7 @@
 | `CardProgressBar` | `CardProgressBar.cs:95` | 进度条唯一实现：连续（3px 半圆端头）或分段（28 段） | `Value`(0–1)、`Shape`、`ForcedSegmented`、`BarThickness`、`SquareCap`、`TrackBrush`、`FillBrush`、`ApplyStyle` | 🟢 | **首选**（含形态令牌） |
 | `CardMeterShape` | `CardProgressBar.cs:14` | 进度类几何形态：`Auto`/`Square`/`Round`/`Segmented` | 配合 `CardMeterShapeParser.Parse/FromStyle` | 🔵 | 新增控件统一用它 |
 | `CardProgressRing` | `CardDataControls.cs:509` | 大圆环：环 + 居中数值 | `Value`、`Minimum`、`Maximum`、`Label`、`ShowValue`、`RingThickness`、`Cap`、`Shape`、`Tone` | 🟢 | 优先复用（展示型，环内要放数值） |
-| `CardInlineRing` | `CardInlineRing.cs:23` | 行内小圆环：左标签 + 中数值 + 右 34px 环 | `Label`、`Value`、`FractionMode`、`ValueText`、`Shape`、`RingSize`、`RingThickness`、`PercentFormat`、`FractionFormat` | ⚪ | 优先复用（本轮新增，等待接线） |
+| `CardInlineRing` | `CardInlineRing.cs:23` | 紧凑圆环（行内）：左标签 + 中数值 + 右 34 DIP 环；`Shape` 支持 Square/Round/Segmented | `Label`、`Value`、`FractionMode`、`ValueText`、`Shape`、`RingSize`（30–44）、`RingThickness`（2–5）、`PercentFormat`、`FractionFormat` | ⚪ | 优先复用（Data/Account 已接线） |
 | `CardTable` | `CardDataControls.cs:838` | 多列表格：排序/选中/空态/外部数据源 | `Columns`、`Rows`、`ItemsSource`、`SortBy`、`SelectedItem`、`ItemActivated`、`SortChanged`、`EmptyText` | 🟡 | 优先复用 |
 | `CardTableColumn` | `CardDataControls.cs:777` | 列定义：表头/宽度/取值/排序键/对齐 | `Header`、`Width`、`Value`、`SortKey`、`Alignment`、`Sortable` | 🔵 | 配合 `CardTable.AddColumn` |
 | `CardTableItem` | `CardDataControls.cs:802` | 最简行（按列下标放 Cells） | `Cells`、`Tag`、`Cell`、`SetCell` | 🔵 | 配合 `AddRow` |
@@ -195,15 +195,15 @@
 | --- | --- | --- |
 | `CardMeterShape` | `CardProgressBar.cs:14` | `Auto`/`Square`/`Round`/`Segmented`；`Auto` 回落到全局令牌，再回落到旧观感 |
 | `CardProgressBar.Shape` | `CardProgressBar.cs:160` | 显式指定优先；`ForcedSegmented`、`SquareCap` 保留旧调用方式 |
-| `CardProgressRing.Shape` | `CardDataControls.cs:563` | 圆环同形态；`Cap` 仍可单独覆盖线帽 |
-| `CardInlineRing` | `CardInlineRing.cs:23` | 行内小环，34px 默认，单行布局，不画环内数值 |
+| `CardProgressRing.Shape` | `CardDataControls.cs:569` | 圆环同形态；`Cap` 仍可单独覆盖线帽 |
+| `CardInlineRing` | `CardInlineRing.cs:23` | 紧凑圆环，34 DIP 默认，单行布局，不画环内数值；分段数在 34 DIP 下自适应为约 19 段 |
 | `StyleSettings.ProgressShape` | `src/Contracts/Core/Settings.cs:679` | 全局令牌（字符串，走 `NormalizeShape`） |
 
 **维护提醒**：`CardMeterShapeParser.FromStyle` 用反射按字段名读 `ProgressShape`/`RingShape`，字段改名会静默回落 `Auto`。改这两个令牌名时同步改解析器（`CardProgressBar.cs:33-83`）。
 
 ## 13. 未使用 / 仅自检清单（最该被"复用"的一批）
 
-**⚪ 完全未使用（1）**：`CardInlineRing` —— 本轮新增，等待账号卡/数据仪表接线。
+**⚪ 完全未使用（0）**：`CardInlineRing` 已由 Data 仪表 / Account 账号卡接线，不再列入。
 
 **🟡 仅自检（22 个控件 + 4 个 `*SelfTest`）**：`CardBadge`、`CardTag`、`CardMetricTile`、`CardMetricTrend`、`CardGauge`、`CardTable`、`CardSparkline`、`CardLineChart`、`CardChartSeries`、`CardBarChart`、`CardTree`、`CardTreeItem`、`CardTimeline`、`CardTimelineTone`、`CardModal`、`CardDialog`、`CardDialogButtons`、`CardPopover`、`CardTooltip`、`CardContextMenu`、`CardToast`、`CardToastTone`。
 

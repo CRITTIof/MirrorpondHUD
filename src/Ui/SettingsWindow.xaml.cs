@@ -117,6 +117,8 @@ public partial class SettingsWindow : Window
         HookEvents();
         BindNumberBoxes();
         BuildThemeList();
+        // 必须先建镜像行，LoadUi 才能把「原来没有 UI」的颜色令牌回填进去（task-17）。
+        BuildColorMirrors();
         LoadUi(live);
         NavList.SelectedIndex = Math.Max(0, Tabs.SelectedIndex);
         HookSettingsMotion();

@@ -10,7 +10,7 @@ using MirrorpondHUD.Core;
 namespace MirrorpondHUD.Ui.Controls;
 
 /// <summary>
-/// 低调圆环（2.49.2）：一行里“左侧项目名 + 中间百分数 / 分数 + 右侧小圆环”。
+/// 紧凑圆环（2.49.2）：一行里“左侧项目名 + 中间百分数 / 分数 + 右侧小圆环”。
 ///
 /// 为什么单独做成控件：账号卡 / 数据仪表卡都要在数据行右侧放一个 30–36 DIP 的小圆环，
 /// 但 <see cref="CardProgressRing"/> 是“环 + 居中大数值”的展示型控件，塞进列表行会把行高
@@ -40,6 +40,7 @@ public sealed class CardInlineRing : Grid, ICardFormControl
     public CardInlineRing(string label = null)
     {
         SnapsToDevicePixels = true;
+        UseLayoutRounding = true;
         MinHeight = 30;
 
         ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -58,7 +59,10 @@ public sealed class CardInlineRing : Grid, ICardFormControl
         {
             VerticalAlignment = VerticalAlignment.Center,
             HorizontalAlignment = HorizontalAlignment.Right,
-            Margin = new Thickness(0, 0, 8, 0)
+            Margin = new Thickness(0, 0, 8, 0),
+            TextWrapping = TextWrapping.NoWrap,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            MaxWidth = 170
         };
         SetColumn(_value, 1);
         Children.Add(_value);
@@ -71,6 +75,7 @@ public sealed class CardInlineRing : Grid, ICardFormControl
             Width = _ringSize,
             Height = _ringSize,
             RingThickness = _ringThickness,
+            UseLayoutRounding = true,
             VerticalAlignment = VerticalAlignment.Center,
             HorizontalAlignment = HorizontalAlignment.Right
         };
@@ -159,13 +164,13 @@ public sealed class CardInlineRing : Grid, ICardFormControl
         set { _tone = value; _ring.Tone = value; }
     }
 
-    /// <summary>圆环直径（DIP），建议 30–36；超出范围会自动夹紧。</summary>
+    /// <summary>圆环直径（DIP），建议 30–36；34 以下分段环可辨识度会明显下降，因此下限 30。</summary>
     public double RingSize
     {
         get => _ringSize;
         set
         {
-            double next = Math.Max(24, Math.Min(48, value));
+            double next = Math.Max(30, Math.Min(44, value));
             if (Math.Abs(_ringSize - next) < 0.01) return;
             _ringSize = next;
             _ring.Width = next;
@@ -173,13 +178,13 @@ public sealed class CardInlineRing : Grid, ICardFormControl
         }
     }
 
-    /// <summary>圆环线宽（DIP），默认 3；超出范围会自动夹紧。</summary>
+    /// <summary>圆环线宽（DIP），默认 3；34 DIP 下建议 2.5–3.5，夹在 2–5。</summary>
     public double RingThickness
     {
         get => _ringThickness;
         set
         {
-            double next = Math.Max(1.5, Math.Min(8, value));
+            double next = Math.Max(2, Math.Min(5, value));
             if (Math.Abs(_ringThickness - next) < 0.01) return;
             _ringThickness = next;
             _ring.RingThickness = next;
@@ -202,6 +207,12 @@ public sealed class CardInlineRing : Grid, ICardFormControl
 
     /// <summary>内层圆环，需要更细的控制（Cap / 自定义 ValueFormat）时可直接访问。</summary>
     public CardProgressRing InnerRing => _ring;
+
+    /// <summary>自检用：数值 TextBlock（验证长分数不被 MaxWidth 截断；不参与插件 API）。</summary>
+    internal TextBlock ValueElement => _value;
+
+    /// <summary>自检用：标签 TextBlock（验证窄行时星列先让位）。</summary>
+    internal TextBlock LabelElement => _label;
 
     /// <summary>一次设置数值与显示文本；text 为 null / 空串时按当前模式自动生成。</summary>
     public void SetValue(double value, string text = null)
@@ -228,6 +239,9 @@ public sealed class CardInlineRing : Grid, ICardFormControl
         _value.FontFamily = mono;
         _value.FontSize = size;
         _value.Foreground = CardPalette.Brush(foreground, 0.94);
+        // 150–180：要容纳“12.6/31.9 GB”这类长分数；仍然封顶 + TextTrimming，
+        // 极端长文本由左侧标签星列先让位，再截断数值，避免把卡片撑宽。
+        _value.MaxWidth = Math.Max(150, Math.Min(180, size * 12.0));
         Typography.SetNumeralAlignment(_value, FontNumeralAlignment.Tabular);
 
         _ring.Width = _ringSize;

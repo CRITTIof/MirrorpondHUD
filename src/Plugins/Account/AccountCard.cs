@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Text.Json;
@@ -27,6 +27,14 @@ public sealed class AccountExtras
     public const string StyleRing = "Ring";
     public const string StyleBar = "Bar";
 
+    // 两级显示模型：第一级形态、第二级边角。
+    public const string KindBar = "Bar";
+    public const string KindRing = "Ring";
+    public const string KindCompact = "Compact";
+    public const string ShapeSquare = "Square";
+    public const string ShapeRound = "Round";
+    public const string ShapeSegmented = "Segmented";
+
     public string Cred = "";
     public string Salt = "";
     public string Uid = "";
@@ -34,8 +42,19 @@ public sealed class AccountExtras
     public string Game = GameArknights;
     /// <summary>只显示这些数据项（逗号分隔的 row key）；空 = 该游戏全部数据项。</summary>
     public string Items = "";
-    /// <summary>数据行样式：Ring = 低调圆环，Bar = 进度条。两者都跟随全局 ProgressShape / RingShape。</summary>
-    public string MeterStyle = StyleRing;
+    /// <summary>
+    /// 第一级显示形态：Bar = 进度条，Ring = 圆环，Compact = 紧凑圆环。
+    /// 默认必须是空串：旧配置的 JSON 里没有这个键，字段初始值会在反序列化后残留，
+    /// 让 MigrateLegacyStyle 误以为「已是新模型」而跳过旧 MeterStyle 迁移。
+    /// </summary>
+    public string DisplayKind = "";
+    /// <summary>
+    /// 第二级边角形态：Square = 直角，Round = 圆角，Segmented = 分段。
+    /// 同样默认空串，迁移 / 归一时再补 Segmented，避免旧配置被当成显式选择。
+    /// </summary>
+    public string DisplayShape = "";
+    /// <summary>旧字段（Ring / Bar），只用于迁移到 DisplayKind / DisplayShape；新配置写空串。</summary>
+    public string MeterStyle = "";
 
     // ===== 鸣潮（库街区） =====
     public string KuroToken = "";
@@ -49,6 +68,8 @@ public sealed class AccountExtras
     public string MiServer = "";
     /// <summary>DS2 的 x-rpc-app_version；必须与 salt 成对，salt 随米游社版本轮换时在这里改。</summary>
     public string MiAppVersion = "2.56.1";
+    /// <summary>最近一次加密失败的字段名（逗号分隔，只有字段名，不含凭据）；卡片与设置页据此提示。</summary>
+    public string SecretError = "";
 
     /// <summary>规范化后的游戏值；空 / 未知一律回落方舟。</summary>
     public static string NormalizeGame(string value)
@@ -60,8 +81,41 @@ public sealed class AccountExtras
         return GameArknights;
     }
 
+    /// <summary>旧字段归一化：只认 Bar，其余一律 Ring（迁移时用，保持历史行为）。</summary>
     public static string NormalizeMeterStyle(string value) =>
         string.Equals((value ?? "").Trim(), StyleBar, StringComparison.OrdinalIgnoreCase) ? StyleBar : StyleRing;
+
+    /// <summary>第一级归一化：Bar / Ring / Compact；空或未知一律回落 Compact（旧默认观感）。</summary>
+    public static string NormalizeDisplayKind(string value)
+    {
+        string key = (value ?? "").Trim().ToLowerInvariant();
+        if (key == "bar") return KindBar;
+        if (key == "ring") return KindRing;
+        return KindCompact;
+    }
+
+    /// <summary>第二级归一化：Square / Round / Segmented；空或未知一律回落 Segmented。</summary>
+    public static string NormalizeDisplayShape(string value)
+    {
+        string key = (value ?? "").Trim().ToLowerInvariant();
+        if (key == "square") return ShapeSquare;
+        if (key == "round") return ShapeRound;
+        return ShapeSegmented;
+    }
+
+    /// <summary>
+    /// 旧 MeterStyle 迁移到两级模型：Bar → Bar，Ring → Compact（旧 Ring 画的就是紧凑圆环）。
+    /// 只在 DisplayKind 缺失时迁移（有 DisplayKind 说明已是新模型），迁移后清空旧字段；
+    /// 旧配置没有边角信息，统一按分段处理。
+    /// </summary>
+    public static void MigrateLegacyStyle(AccountExtras extras)
+    {
+        if (extras is null || !string.IsNullOrWhiteSpace(extras.DisplayKind)) return;
+        string legacy = NormalizeMeterStyle(extras.MeterStyle);
+        extras.DisplayKind = legacy == StyleBar ? KindBar : KindCompact;
+        if (string.IsNullOrWhiteSpace(extras.DisplayShape)) extras.DisplayShape = ShapeSegmented;
+        extras.MeterStyle = "";
+    }
 
     public static readonly string[] GameValues =
     {
@@ -80,6 +134,38 @@ public sealed class AccountExtras
         int index = Array.IndexOf(GameNames, label ?? "");
         return index < 0 ? GameArknights : GameValues[index];
     }
+
+    // ===== 两级显示设置的中文标签 / 值互换 =====
+    public static readonly string[] KindLabels = { "进度条", "圆环", "紧凑圆环" };
+    public static readonly string[] ShapeLabels = { "直角", "圆角", "分段" };
+
+    public static string KindLabelOf(string kind) => NormalizeDisplayKind(kind) switch
+    {
+        KindBar => "进度条",
+        KindRing => "圆环",
+        _ => "紧凑圆环"
+    };
+
+    public static string KindOfLabel(string label) => label switch
+    {
+        "进度条" => KindBar,
+        "圆环" => KindRing,
+        _ => KindCompact
+    };
+
+    public static string ShapeLabelOf(string shape) => NormalizeDisplayShape(shape) switch
+    {
+        ShapeSquare => "直角",
+        ShapeRound => "圆角",
+        _ => "分段"
+    };
+
+    public static string ShapeOfLabel(string label) => label switch
+    {
+        "直角" => ShapeSquare,
+        "圆角" => ShapeRound,
+        _ => ShapeSegmented
+    };
 }
 
 /// <summary>
@@ -136,7 +222,12 @@ public sealed class AccountCard : RichCardModuleBase, ICardSettingsModule, ICard
         extras.Salt = (extras.Salt ?? "").Trim();
         extras.Uid = (extras.Uid ?? "").Trim();
         extras.Game = AccountExtras.NormalizeGame(extras.Game);
-        extras.MeterStyle = AccountExtras.NormalizeMeterStyle(extras.MeterStyle);
+        extras.MeterStyle = (extras.MeterStyle ?? "").Trim();
+        extras.DisplayKind = (extras.DisplayKind ?? "").Trim();
+        extras.DisplayShape = (extras.DisplayShape ?? "").Trim();
+        AccountExtras.MigrateLegacyStyle(extras);
+        extras.DisplayKind = AccountExtras.NormalizeDisplayKind(extras.DisplayKind);
+        extras.DisplayShape = AccountExtras.NormalizeDisplayShape(extras.DisplayShape);
         extras.Items = AccountRows.Normalize(extras.Items);
         extras.KuroToken = (extras.KuroToken ?? "").Trim();
         extras.KuroRoleId = (extras.KuroRoleId ?? "").Trim();
@@ -146,6 +237,9 @@ public sealed class AccountCard : RichCardModuleBase, ICardSettingsModule, ICard
         extras.MiRoleId = (extras.MiRoleId ?? "").Trim();
         extras.MiServer = (extras.MiServer ?? "").Trim();
         extras.MiAppVersion = (extras.MiAppVersion ?? "").Trim();
+        extras.SecretError = (extras.SecretError ?? "").Trim();
+        // 旧明文配置在这里一次性迁移成 DPAPI 保护串；加密失败会清空字段并留下可见记录（绝不写明文）。
+        AccountSecrets.Migrate(extras);
         config.SetExtras(SettingsKey, extras);
     }
 
@@ -169,14 +263,21 @@ public sealed class AccountCard : RichCardModuleBase, ICardSettingsModule, ICard
         gameSelect.ApplyStyle(settings is null ? null : settings.Style,
                               settings is null || settings.Overlay is null ? 8 : settings.Overlay.CornerRadius);
 
-        var styleSelect = new CardSelect("数据样式", new[] { "低调圆环", "进度条" }) { Margin = new Thickness(0, 0, 0, 2) };
-        styleSelect.SelectedItem = AccountExtras.NormalizeMeterStyle(extras.MeterStyle) == AccountExtras.StyleBar
-            ? "进度条" : "低调圆环";
-        styleSelect.ApplyStyle(settings is null ? null : settings.Style,
+        var kindSelect = new CardSelect("显示样式", AccountExtras.KindLabels) { Margin = new Thickness(0, 0, 0, 6) };
+        kindSelect.SelectedItem = AccountExtras.KindLabelOf(extras.DisplayKind);
+        kindSelect.ApplyStyle(settings is null ? null : settings.Style,
+                              settings is null || settings.Overlay is null ? 8 : settings.Overlay.CornerRadius);
+
+        var shapeSelect = new CardSelect("圆环形态", AccountExtras.ShapeLabels) { Margin = new Thickness(0, 0, 0, 2) };
+        shapeSelect.SelectedItem = AccountExtras.ShapeLabelOf(extras.DisplayShape);
+        shapeSelect.Label = AccountExtras.NormalizeDisplayKind(extras.DisplayKind) == AccountExtras.KindBar
+            ? "进度条形态" : "圆环形态";
+        shapeSelect.ApplyStyle(settings is null ? null : settings.Style,
                                settings is null || settings.Overlay is null ? 8 : settings.Overlay.CornerRadius);
 
         panel.Children.Add(gameSelect);
-        panel.Children.Add(styleSelect);
+        panel.Children.Add(kindSelect);
+        panel.Children.Add(shapeSelect);
 
         // ---------- 数据项：随游戏重建 ----------
         var itemsTitle = Label("数据项");
@@ -226,6 +327,8 @@ public sealed class AccountCard : RichCardModuleBase, ICardSettingsModule, ICard
         void RebuildCredentials()
         {
             credHost.Children.Clear();
+            if (!string.IsNullOrWhiteSpace(extras.SecretError))
+                credHost.Children.Add(Hint("上次加密失败已清空的字段：" + extras.SecretError + "（明文不会保存，请重新填写）"));
             string game = AccountExtras.NormalizeGame(extras.Game);
             if (game == AccountExtras.GameArknights || game == AccountExtras.GameEndfield)
                 BuildSklandCredentials(credHost, extras, settings, Commit);
@@ -242,9 +345,16 @@ public sealed class AccountCard : RichCardModuleBase, ICardSettingsModule, ICard
             RebuildItems();
             RebuildCredentials();
         };
-        styleSelect.SelectionChanged += label =>
+        kindSelect.SelectionChanged += label =>
         {
-            extras.MeterStyle = string.Equals(label, "进度条", StringComparison.Ordinal) ? AccountExtras.StyleBar : AccountExtras.StyleRing;
+            extras.DisplayKind = AccountExtras.KindOfLabel(label);
+            // 二级联动：进度条用「进度条形态」，圆环 / 紧凑圆环用「圆环形态」。
+            shapeSelect.Label = extras.DisplayKind == AccountExtras.KindBar ? "进度条形态" : "圆环形态";
+            Commit();
+        };
+        shapeSelect.SelectionChanged += label =>
+        {
+            extras.DisplayShape = AccountExtras.ShapeOfLabel(label);
             Commit();
         };
 
@@ -253,7 +363,7 @@ public sealed class AccountCard : RichCardModuleBase, ICardSettingsModule, ICard
         return panel;
     }
 
-    // 森空岛：扫码登录 + cred/salt/UID（沿用原有交互）。
+    // 森空岛：扫码登录 + cred/salt/UID。cred/salt 只接受新明文，保存前 DPAPI 加密，输入框不回显。
     static void BuildSklandCredentials(StackPanel host, AccountExtras extras, Settings settings, Action commit)
     {
         var loginState = new TextBlock { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 0, 0), Opacity = 0.6 };
@@ -263,47 +373,53 @@ public sealed class AccountCard : RichCardModuleBase, ICardSettingsModule, ICard
         loginRow.Children.Add(loginState);
         host.Children.Add(loginRow);
 
-        var cred = Field(extras.Cred);
-        var salt = Field(extras.Salt);
+        var cred = SecretEditor(host, "登录凭据 cred", () => extras.Cred,
+            stored => { extras.Cred = stored; AccountSecrets.ClearFailure(extras, AccountSecrets.CredField); }, commit);
+        var salt = SecretEditor(host, "凭据密钥 salt", () => extras.Salt,
+            stored => { extras.Salt = stored; AccountSecrets.ClearFailure(extras, AccountSecrets.SaltField); }, commit);
+
         var uid = new TextBox { Text = extras.Uid ?? "", Width = 160 };
-        host.Children.Add(Label("登录凭据（cred）"));
-        host.Children.Add(cred);
-        host.Children.Add(Label("凭据密钥（salt）"));
-        host.Children.Add(salt);
-        host.Children.Add(Hint("扫码登录会自动填好这两项；也可以手动粘贴。cred 与 salt 都是只读凭据，只保存在本机。"));
         host.Children.Add(Label("方舟 UID（可留空自动识别）"));
         host.Children.Add(uid);
-
-        void Sync()
+        host.Children.Add(Hint("cred / salt 输入框不回显已保存值：输入新值并离开输入框后才会加密保存。"));
+        uid.TextChanged += (s, e) =>
         {
-            extras.Cred = (cred.Text ?? "").Trim();
-            extras.Salt = (salt.Text ?? "").Trim();
             extras.Uid = (uid.Text ?? "").Trim();
             commit();
-        }
+        };
 
-        cred.TextChanged += (s, e) => Sync();
-        salt.TextChanged += (s, e) => Sync();
-        uid.TextChanged += (s, e) => Sync();
         scan.Click += (s, e) =>
         {
             var dialog = new QrLoginDialog(Window.GetWindow(host), settings?.Style);
             if (dialog.ShowDialog() != true) { loginState.Text = "已取消"; return; }
-            cred.Text = dialog.Cred;
-            salt.Text = dialog.Salt;
-            loginState.Text = "登录成功，凭据已回填";
+            string credStored = AccountSecrets.ProtectPlain(dialog.Cred);
+            string saltStored = AccountSecrets.ProtectPlain(dialog.Salt);
+            if (credStored.Length == 0 || saltStored.Length == 0)
+            {
+                loginState.Text = "凭据加密失败，未保存（见日志）";
+                Log.Error("账号卡：扫码登录凭据加密失败，未保存（未写明文）");
+                return;
+            }
+            extras.Cred = credStored;
+            extras.Salt = saltStored;
+            AccountSecrets.ClearFailure(extras, AccountSecrets.CredField);
+            AccountSecrets.ClearFailure(extras, AccountSecrets.SaltField);
+            cred.Refresh();
+            salt.Refresh();
+            commit();
+            loginState.Text = "登录成功，凭据已加密保存";
         };
     }
 
-    // 鸣潮：库街区 token + 角色 + devCode。
+    // 鸣潮：库街区 token（DPAPI）+ 角色 / devCode（非敏感，正常回显）。
     static void BuildKuroCredentials(StackPanel host, AccountExtras extras, Action commit)
     {
-        var token = Field(extras.KuroToken);
+        SecretEditor(host, "库街区 token", () => extras.KuroToken,
+            stored => { extras.KuroToken = stored; AccountSecrets.ClearFailure(extras, AccountSecrets.KuroTokenField); }, commit);
+
         var roleId = Field(extras.KuroRoleId);
         var serverId = Field(extras.KuroServerId);
         var devCode = Field(extras.KuroDevCode);
-        host.Children.Add(Label("库街区 token"));
-        host.Children.Add(token);
         host.Children.Add(Label("鸣潮角色 roleId"));
         host.Children.Add(roleId);
         host.Children.Add(Label("区服 serverId"));
@@ -314,35 +430,27 @@ public sealed class AccountCard : RichCardModuleBase, ICardSettingsModule, ICard
 
         void Sync()
         {
-            extras.KuroToken = (token.Text ?? "").Trim();
             extras.KuroRoleId = (roleId.Text ?? "").Trim();
             extras.KuroServerId = (serverId.Text ?? "").Trim();
             extras.KuroDevCode = (devCode.Text ?? "").Trim();
             commit();
         }
 
-        token.TextChanged += (s, e) => Sync();
         roleId.TextChanged += (s, e) => Sync();
         serverId.TextChanged += (s, e) => Sync();
         devCode.TextChanged += (s, e) => Sync();
     }
 
-    // 米哈游：Cookie + role_id + server + DS2 版本号。
+    // 米哈游：Cookie（DPAPI，多行）+ role_id / server / DS2 版本号。
     static void BuildMiHoYoCredentials(StackPanel host, AccountExtras extras, Action commit)
     {
-        var cookie = new TextBox
-        {
-            Text = extras.MiCookie ?? "",
-            MinHeight = 54,
-            AcceptsReturn = true,
-            TextWrapping = TextWrapping.Wrap,
-            VerticalScrollBarVisibility = ScrollBarVisibility.Auto
-        };
+        SecretEditor(host, "米游社 Cookie（ltoken_v2 + ltuid_v2，或 cookie_token）", () => extras.MiCookie,
+            stored => { extras.MiCookie = stored; AccountSecrets.ClearFailure(extras, AccountSecrets.MiCookieField); },
+            commit, multiline: true);
+
         var roleId = Field(extras.MiRoleId);
         var server = Field(extras.MiServer);
         var appVersion = Field(extras.MiAppVersion);
-        host.Children.Add(Label("米游社 Cookie（ltoken_v2 + ltuid_v2，或 cookie_token）"));
-        host.Children.Add(cookie);
         host.Children.Add(Label("角色 role_id"));
         host.Children.Add(roleId);
         host.Children.Add(Label("区服 server（如 cn_gf01 / cn_qd01）"));
@@ -353,17 +461,63 @@ public sealed class AccountCard : RichCardModuleBase, ICardSettingsModule, ICard
 
         void Sync()
         {
-            extras.MiCookie = (cookie.Text ?? "").Trim();
             extras.MiRoleId = (roleId.Text ?? "").Trim();
             extras.MiServer = (server.Text ?? "").Trim();
             extras.MiAppVersion = (appVersion.Text ?? "").Trim();
             commit();
         }
 
-        cookie.TextChanged += (s, e) => Sync();
         roleId.TextChanged += (s, e) => Sync();
         server.TextChanged += (s, e) => Sync();
         appVersion.TextChanged += (s, e) => Sync();
+    }
+
+    /// <summary>
+    /// 凭据输入框：永不回显已保存值；只有用户输入新明文并离开输入框时才加密保存。
+    /// 加密失败只提示、不落盘（绝不把明文写回 Extras）。
+    /// </summary>
+    static (TextBox Box, TextBlock State, Action Refresh) SecretEditor(
+        StackPanel host, string label, Func<string> getStored, Action<string> saveStored, Action commit,
+        bool multiline = false)
+    {
+        host.Children.Add(Label(label));
+        var box = new TextBox
+        {
+            Margin = new Thickness(0, 0, 0, 2),
+            ToolTip = "已保存的凭据不会回显；输入新值并离开输入框后加密保存。"
+        };
+        if (multiline)
+        {
+            box.MinHeight = 54;
+            box.AcceptsReturn = true;
+            box.TextWrapping = TextWrapping.Wrap;
+            box.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
+        }
+        var state = Hint("");
+        host.Children.Add(box);
+        host.Children.Add(state);
+
+        void Refresh() => state.Text = AccountSecrets.SaveStateHint(getStored(), label);
+
+        box.LostFocus += (s, e) =>
+        {
+            string text = (box.Text ?? "").Trim();
+            if (text.Length == 0) return;
+            string stored = AccountSecrets.ProtectPlain(text);
+            if (stored.Length == 0)
+            {
+                state.Text = label + "加密失败，未保存（明文不会写盘，详见日志）";
+                Log.Error("账号卡：" + label + "加密失败，新值未保存（未写明文）");
+                return;
+            }
+            saveStored(stored);
+            box.Text = "";
+            Refresh();
+            commit();
+        };
+
+        Refresh();
+        return (box, state, Refresh);
     }
 
     static TextBox Field(string text) => new()
@@ -454,16 +608,133 @@ public sealed class AccountCard : RichCardModuleBase, ICardSettingsModule, ICard
             if (AccountExtras.NormalizeGame("kuro") != AccountExtras.GameKuro) return "账号卡：鸣潮游戏值归一化失败";
             if (AccountExtras.NormalizeGame("hsr") != AccountExtras.GameStarRail) return "账号卡：星铁游戏值归一化失败";
             if (AccountExtras.NormalizeGame("unknown") != AccountExtras.GameArknights) return "账号卡：未知游戏没有回落方舟";
-            if (AccountExtras.NormalizeMeterStyle("bar") != AccountExtras.StyleBar) return "账号卡：数据样式归一化失败";
-            if (AccountExtras.NormalizeMeterStyle("nope") != AccountExtras.StyleRing) return "账号卡：未知样式没有回落到圆环";
+            // 两级显示模型：新值归一化、非法回落、旧 MeterStyle 迁移。
+            if (AccountExtras.NormalizeDisplayKind("bar") != AccountExtras.KindBar) return "账号卡：显示形态归一化失败（Bar）";
+            if (AccountExtras.NormalizeDisplayKind("RING") != AccountExtras.KindRing) return "账号卡：显示形态归一化失败（Ring）";
+            if (AccountExtras.NormalizeDisplayKind("nope") != AccountExtras.KindCompact) return "账号卡：未知显示形态没有回落到紧凑圆环";
+            if (AccountExtras.NormalizeDisplayShape("round") != AccountExtras.ShapeRound) return "账号卡：边角形态归一化失败（圆角）";
+            if (AccountExtras.NormalizeDisplayShape("nope") != AccountExtras.ShapeSegmented) return "账号卡：未知边角形态没有回落到分段";
+            if (AccountExtras.KindLabelOf(AccountExtras.KindCompact) != "紧凑圆环") return "账号卡：紧凑圆环标签映射失败";
+            if (AccountExtras.KindOfLabel("紧凑圆环") != AccountExtras.KindCompact) return "账号卡：紧凑圆环标签反查失败";
+            if (AccountExtras.ShapeLabelOf(AccountExtras.ShapeSquare) != "直角") return "账号卡：直角标签映射失败";
+            if (AccountExtras.ShapeOfLabel("分段") != AccountExtras.ShapeSegmented) return "账号卡：分段标签反查失败";
+
+            var legacyBar = new AccountExtras { MeterStyle = "Bar", DisplayKind = "", DisplayShape = "" };
+            AccountExtras.MigrateLegacyStyle(legacyBar);
+            if (legacyBar.DisplayKind != AccountExtras.KindBar || legacyBar.DisplayShape != AccountExtras.ShapeSegmented)
+                return "账号卡：旧 Bar 没有迁移到 进度条 + 分段";
+            if (legacyBar.MeterStyle.Length != 0) return "账号卡：迁移后旧 MeterStyle 没有清空";
+
+            var legacyRing = new AccountExtras { MeterStyle = "Ring", DisplayKind = "", DisplayShape = "" };
+            AccountExtras.MigrateLegacyStyle(legacyRing);
+            if (legacyRing.DisplayKind != AccountExtras.KindCompact)
+                return "账号卡：旧 Ring 没有迁移到紧凑圆环";
+
+            var newModel = new AccountExtras
+            {
+                DisplayKind = AccountExtras.KindRing,
+                DisplayShape = AccountExtras.ShapeRound,
+                MeterStyle = "Bar"
+            };
+            AccountExtras.MigrateLegacyStyle(newModel);
+            if (newModel.DisplayKind != AccountExtras.KindRing || newModel.DisplayShape != AccountExtras.ShapeRound)
+                return "账号卡：已是新模型时旧 MeterStyle 覆盖了新设置";
             if (AccountRows.Normalize(" AP,weekly ,AP ") != "ap,weekly") return "账号卡：数据项归一化失败";
+
+            // 凭据 DPAPI：往返 / 幂等 / 明文迁移一次 / 明文拒绝 / 失败路径清空且日志不含明文。
+            if (!SecretStore.TryProtect("selftest-secret-123", out string protectedSecret))
+                return "账号卡：DPAPI 加密失败（自检环境不可用）";
+            if (!SecretStore.IsProtected(protectedSecret)) return "账号卡：DPAPI 密文缺少保护前缀";
+            if (!SecretStore.TryUnprotect(protectedSecret, out string secretRoundTrip)
+                || secretRoundTrip != "selftest-secret-123")
+                return "账号卡：DPAPI 往返失败";
+            if (AccountSecrets.ProtectPlain(protectedSecret) != protectedSecret)
+                return "账号卡：保护串被二次加密（应幂等）";
+
+            AccountSecret resolved = AccountSecrets.ResolveSecret(protectedSecret, "测试凭据");
+            if (!resolved.Usable || resolved.Plain != "selftest-secret-123")
+                return "账号卡：provider 拿不到解密后的凭据";
+            AccountSecret broken = AccountSecrets.ResolveSecret("dpapi:not-base64", "测试凭据");
+            if (broken.Usable || broken.Error.Length == 0) return "账号卡：解密失败没有变成不可用状态";
+            if (broken.Error.Contains("dpapi:not-base64")) return "账号卡：解密失败信息含密文";
+            AccountSecret plainRejected = AccountSecrets.ResolveSecret("selftest-plain-value", "测试凭据");
+            if (plainRejected.Usable) return "账号卡：明文凭据仍可用于请求";
+            if (plainRejected.Error.Contains("selftest-plain-value")) return "账号卡：明文拒绝信息含凭据内容";
+
+            var secretCard = new CardSettings { Kind = "account" };
+            secretCard.SetExtras(AccountCard.SettingsKey, new AccountExtras
+            {
+                Cred = "selftest-cred-42",
+                Salt = "selftest-salt-42",
+                KuroToken = "selftest-kuro-42",
+                MiCookie = "selftest-mi-42"
+            });
+            new AccountCard().InitializeCard(secretCard);
+            AccountExtras migratedSecrets = secretCard.ExtrasAs<AccountExtras>(AccountCard.SettingsKey);
+            if (!SecretStore.IsProtected(migratedSecrets.Cred) || !SecretStore.IsProtected(migratedSecrets.Salt)
+                || !SecretStore.IsProtected(migratedSecrets.KuroToken) || !SecretStore.IsProtected(migratedSecrets.MiCookie))
+                return "账号卡：明文凭据没有迁移成 DPAPI 保护串";
+            if (!SecretStore.TryUnprotect(migratedSecrets.Cred, out string migratedCred)
+                || migratedCred != "selftest-cred-42")
+                return "账号卡：迁移后的凭据解不出原值";
+            string credFingerprint = migratedSecrets.Cred;
+            new AccountCard().InitializeCard(secretCard);
+            if (secretCard.ExtrasAs<AccountExtras>(AccountCard.SettingsKey).Cred != credFingerprint)
+                return "账号卡：保护串被二次加密（迁移不幂等）";
+
+            bool simulateBefore = AccountSecrets.SimulateFailureForTest;
+            try
+            {
+                AccountSecrets.SimulateFailureForTest = true;
+                var failExtras = new AccountExtras { Cred = "SELFTEST-PLAINTEXT-MUST-NOT-LEAK" };
+                SecretMigrationReport failReport = AccountSecrets.Migrate(failExtras);
+                if (failExtras.Cred.Length != 0) return "账号卡：加密失败时没有清空明文凭据";
+                if (failReport.Failed != 1 || !failReport.Summary.Contains("Cred"))
+                    return "账号卡：加密失败报告没有字段名";
+                if (failReport.Summary.Contains("SELFTEST-PLAINTEXT-MUST-NOT-LEAK"))
+                    return "账号卡：迁移日志含明文";
+                if (failExtras.SecretError.IndexOf("Cred", StringComparison.Ordinal) < 0)
+                    return "账号卡：加密失败没有留在 SecretError 里";
+            }
+            finally
+            {
+                AccountSecrets.SimulateFailureForTest = simulateBefore;
+            }
 
             var gameCard = new CardSettings { Kind = "account" };
             gameCard.SetExtras(AccountCard.SettingsKey, new AccountExtras { Game = "ENDFIELD", MeterStyle = "Bar" });
             new AccountCard().InitializeCard(gameCard);
             AccountExtras normalized = gameCard.ExtrasAs<AccountExtras>(AccountCard.SettingsKey);
             if (normalized.Game != AccountExtras.GameEndfield) return "账号卡：InitializeCard 没有归一化游戏";
-            if (normalized.MeterStyle != AccountExtras.StyleBar) return "账号卡：InitializeCard 没有归一化样式";
+            if (normalized.DisplayKind != AccountExtras.KindBar || normalized.DisplayShape != AccountExtras.ShapeSegmented)
+                return "账号卡：InitializeCard 没有迁移旧 MeterStyle";
+
+            // 迁移缺陷回归：旧配置的 Extras 只有 MeterStyle，JSON 里没有 DisplayKind / DisplayShape 键。
+            // 新字段必须默认空串，否则反序列化后字段初始值残留，MigrateLegacyStyle 会误判「已是新模型」。
+            const string legacyExtrasJson = """
+                {"Kind":"account","Extras":{"account":{"MeterStyle":"Bar"}}}
+                """;
+            CardSettings legacyCard = Json.Deserialize<CardSettings>(legacyExtrasJson);
+            if (legacyCard is null) return "账号卡：旧配置反序列化失败";
+            AccountExtras rawLegacy = legacyCard.ExtrasAs<AccountExtras>(AccountCard.SettingsKey);
+            if (rawLegacy.DisplayKind.Length != 0 || rawLegacy.DisplayShape.Length != 0)
+                return "账号卡：旧配置反序列化后新字段不应有默认值（会跳过迁移）";
+            new AccountCard().InitializeCard(legacyCard);
+            AccountExtras migratedLegacy = legacyCard.ExtrasAs<AccountExtras>(AccountCard.SettingsKey);
+            if (migratedLegacy.DisplayKind != AccountExtras.KindBar
+                || migratedLegacy.DisplayShape != AccountExtras.ShapeSegmented)
+                return "账号卡：旧 MeterStyle=Bar 没有迁移到 Bar + Segmented";
+
+            var presetCard = new CardSettings { Kind = "account" };
+            presetCard.SetExtras(AccountCard.SettingsKey, new AccountExtras
+            {
+                DisplayKind = AccountExtras.KindCompact,
+                DisplayShape = AccountExtras.ShapeSquare
+            });
+            new AccountCard().InitializeCard(presetCard);
+            AccountExtras preset = presetCard.ExtrasAs<AccountExtras>(AccountCard.SettingsKey);
+            if (preset.DisplayKind != AccountExtras.KindCompact || preset.DisplayShape != AccountExtras.ShapeSquare)
+                return "账号卡：新显示模型没有保留显式选择（紧凑圆环 / 直角）";
 
             // 数据项勾选：全选 → 空串；取消一项 → 按固定顺序输出。
             if (AccountCard.ToggleItem("", AccountExtras.GameArknights, "ap", true) != "") return "账号卡：全选数据项没有规范成空串";
@@ -936,7 +1207,8 @@ public sealed class EndfieldSnapshot
 }
 
 /// <summary>
-/// 账号卡界面：只画当前游戏；数据行按 Items 过滤，样式在「低调圆环」与进度条之间切换。
+/// 账号卡界面：只画当前游戏；数据行按 Items 过滤，按两级显示模型渲染
+/// （进度条 / 圆环 / 紧凑圆环 × 直角 / 圆角 / 分段），显式选择优先于全局 Style 形状。
 /// 两者都会跟随全局 Style.ProgressShape / RingShape（控件内部读取，Auto = 旧行为）。
 /// </summary>
 internal sealed class AccountView : Grid
@@ -947,7 +1219,8 @@ internal sealed class AccountView : Grid
     readonly StyleSettings _style;
     readonly double _corner;
     readonly string _game;
-    readonly bool _ringMode;
+    readonly string _displayKind;
+    readonly CardMeterShape _shape;
     readonly TextBlock _name;
     readonly TextBlock _meta;
     readonly TextBlock _detail;
@@ -971,7 +1244,13 @@ internal sealed class AccountView : Grid
         _corner = _settings.Overlay is null ? 10 : _settings.Overlay.CornerRadius;
         _extras = config is null ? new AccountExtras() : config.ExtrasAs<AccountExtras>(AccountCard.SettingsKey);
         _game = AccountExtras.NormalizeGame(_extras.Game);
-        _ringMode = AccountExtras.NormalizeMeterStyle(_extras.MeterStyle) == AccountExtras.StyleRing;
+        _displayKind = AccountExtras.NormalizeDisplayKind(_extras.DisplayKind);
+        _shape = AccountExtras.NormalizeDisplayShape(_extras.DisplayShape) switch
+        {
+            AccountExtras.ShapeSquare => CardMeterShape.Square,
+            AccountExtras.ShapeRound => CardMeterShape.Round,
+            _ => CardMeterShape.Segmented
+        };
 
         Width = Math.Max(320, Math.Min(500, _style.FixedWidth > 0 ? _style.FixedWidth : 390));
         Background = Brushes.Transparent;
@@ -1050,11 +1329,19 @@ internal sealed class AccountView : Grid
     {
         _rowsHost.Children.Clear();
         foreach (AccountRow row in AccountRows.Filter(rows, _extras.Items))
-            _rowsHost.Children.Add(_ringMode ? BuildRingRow(row) : BuildBarRow(row));
+        {
+            FrameworkElement element = _displayKind switch
+            {
+                AccountExtras.KindBar => BuildBarRow(row),
+                AccountExtras.KindRing => BuildFullRingRow(row),
+                _ => BuildCompactRow(row)
+            };
+            _rowsHost.Children.Add(element);
+        }
     }
 
-    /// <summary>低调圆环：左标签、中间分数、右侧 34 DIP 小环；不设固定 Width（避免在竖向 StackPanel 里被居中）。</summary>
-    FrameworkElement BuildRingRow(AccountRow row)
+    /// <summary>紧凑圆环：左标签、中间分数、右侧 34 DIP 小环；不设固定 Width，用 Stretch 让环贴右。</summary>
+    FrameworkElement BuildCompactRow(AccountRow row)
     {
         // 文本行（公招 / 干员 / 地区）不画空环，只保留「左标签 + 右读数」。
         if (!row.Meter) return BuildInfoLine(row);
@@ -1062,6 +1349,7 @@ internal sealed class AccountView : Grid
         var ring = new CardInlineRing(row.Label)
         {
             FractionMode = true,
+            Shape = _shape,
             Margin = new Thickness(0, 2, 0, 2),
             // 不设 Width + Stretch：填满卡片行宽，右侧小环贴右边；
             // 设固定 Width 时 WPF 会按默认 Stretch 居中，改用 Left 又会缩成内容宽。
@@ -1075,7 +1363,42 @@ internal sealed class AccountView : Grid
         return ring;
     }
 
-    /// <summary>进度条：左标签 + 右侧读数 + 4px 条；形态跟随全局 Shape（Auto = 旧行为）。</summary>
+    /// <summary>圆环：上方「标签 + 分数」，下面一个环内显示百分比的 CardProgressRing。</summary>
+    FrameworkElement BuildFullRingRow(AccountRow row)
+    {
+        if (!row.Meter) return BuildInfoLine(row);
+
+        var host = new StackPanel { Margin = new Thickness(0, 8, 0, 0) };
+        var header = new Grid();
+        header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        TextBlock label = Text(row.Label, Math.Max(10, _style.FontSize - 2), 0.7, false);
+        TextBlock value = Text(MeterText(row), Math.Max(10, _style.FontSize - 2), 0.55, false);
+        value.HorizontalAlignment = HorizontalAlignment.Right;
+        Grid.SetColumn(value, 1);
+        header.Children.Add(label);
+        header.Children.Add(value);
+        host.Children.Add(header);
+
+        var ring = new CardProgressRing
+        {
+            ShowValue = true,
+            ValueFormat = "0'%'",
+            Shape = _shape,
+            Width = 88,
+            Height = 88,
+            Margin = new Thickness(0, 4, 0, 0),
+            HorizontalAlignment = HorizontalAlignment.Left
+        };
+        ring.Minimum = 0;
+        ring.Maximum = 100;
+        ring.Value = row.Total > 0 ? Math.Max(0, Math.Min(100, row.Current / row.Total * 100)) : 0;
+        ring.ApplyStyle(_style, _corner);
+        host.Children.Add(ring);
+        return host;
+    }
+
+    /// <summary>进度条：左标签 + 右侧读数 + 4px 条；形态用设置里的显式选择（优先于全局 Shape）。</summary>
     FrameworkElement BuildBarRow(AccountRow row)
     {
         if (!row.Meter) return BuildInfoLine(row);
@@ -1093,7 +1416,7 @@ internal sealed class AccountView : Grid
         header.Children.Add(value);
         host.Children.Add(header);
 
-        var bar = new CardProgressBar { Margin = new Thickness(0, 3, 0, 0), Shape = CardMeterShape.Auto };
+        var bar = new CardProgressBar { Margin = new Thickness(0, 3, 0, 0), Shape = _shape };
         bar.ApplyStyle(_style);
         bar.Value = row.Total > 0 ? Math.Max(0, Math.Min(1, row.Current / row.Total)) : 0;
         host.Children.Add(bar);
@@ -1156,16 +1479,20 @@ internal sealed class AccountView : Grid
         }
     }
 
-    /// <summary>方舟 / 终末地：森空岛链路，保留 salt 自动 refresh 回写。</summary>
+    /// <summary>方舟 / 终末地：森空岛链路；凭据统一解密后再用，salt 自动 refresh 回写前重新加密。</summary>
     async Task RefreshSklandAsync(CancellationToken token)
     {
-        if (string.IsNullOrWhiteSpace(_extras.Cred) || string.IsNullOrWhiteSpace(_extras.Salt))
+        AccountSecret cred = AccountSecrets.ResolveSecret(_extras.Cred, "森空岛 cred");
+        AccountSecret salt = AccountSecrets.ResolveSecret(_extras.Salt, "森空岛 salt");
+        if (!cred.Usable || !salt.Usable)
         {
-            Fail("未配置森空岛凭据（设置里扫码登录）");
+            Fail(cred.State == AccountSecretState.Missing || salt.State == AccountSecretState.Missing
+                ? "未配置森空岛凭据（设置里扫码登录）"
+                : FirstUnusable(cred, salt));
             return;
         }
 
-        using var client = new SklandClient(_extras.Cred, _extras.Salt);
+        using var client = new SklandClient(cred.Plain, salt.Plain);
         if (_game == AccountExtras.GameEndfield)
         {
             (SklandBindings bindings, string bindingsError) = await client.GetBindingsAsync(token);
@@ -1180,16 +1507,30 @@ internal sealed class AccountView : Grid
             await RefreshArknightsAsync(client, bindings, bindingsError, token);
         }
 
-        // salt 过期时 SklandClient 已自动 refresh 并重试；把新 salt 写回本地，下次刷新不必再换。
-        if (!string.Equals(client.CurrentSalt, _extras.Salt, StringComparison.Ordinal))
+        // salt 过期时 SklandClient 已自动 refresh 并重试；新 salt 必须重新 DPAPI 加密后再写回本地。
+        if (!string.Equals(client.CurrentSalt, salt.Plain, StringComparison.Ordinal))
         {
             string refreshedSalt = client.CurrentSalt;
+            string stored = AccountSecrets.ProtectPlain(refreshedSalt);
+            if (stored.Length == 0)
+            {
+                Log.Warn("账号卡：刷新后的 salt 加密失败，保留旧值（不会写明文）");
+                return;
+            }
             IfNotDisposed(() =>
             {
-                _extras.Salt = refreshedSalt;
+                _extras.Salt = stored;
                 if (_config is not null) _config.SetExtras(AccountCard.SettingsKey, _extras);
             });
         }
+    }
+
+    /// <summary>取第一个不可用凭据的原因（错误文案只含字段名，不含凭据内容）。</summary>
+    static string FirstUnusable(params AccountSecret[] secrets)
+    {
+        foreach (AccountSecret secret in secrets)
+            if (!secret.Usable) return secret.Error;
+        return "凭据不可用";
     }
 
     async Task RefreshArknightsAsync(
@@ -1269,8 +1610,15 @@ internal sealed class AccountView : Grid
     {
         try
         {
+            AccountSecret kuroToken = AccountSecrets.ResolveSecret(_extras.KuroToken, "库街区 token");
+            if (!kuroToken.Usable)
+            {
+                Fail(kuroToken.State == AccountSecretState.Missing ? "未填写库街区 token" : kuroToken.Error);
+                return;
+            }
+
             (KuroSnapshot snapshot, string error) = await KuroProvider.FetchAsync(
-                _extras.KuroToken, _extras.KuroRoleId, _extras.KuroServerId, _extras.KuroDevCode, token);
+                kuroToken.Plain, _extras.KuroRoleId, _extras.KuroServerId, _extras.KuroDevCode, token);
             if (snapshot is null) { Fail(error ?? "读取鸣潮数据失败"); return; }
             IfNotDisposed(() => ApplyKuro(snapshot));
         }
@@ -1288,8 +1636,15 @@ internal sealed class AccountView : Grid
     {
         try
         {
+            AccountSecret cookie = AccountSecrets.ResolveSecret(_extras.MiCookie, "米游社 Cookie");
+            if (!cookie.Usable)
+            {
+                Fail(cookie.State == AccountSecretState.Missing ? "未填写米游社 Cookie" : cookie.Error);
+                return;
+            }
+
             (MiHoYoSnapshot snapshot, string error) = await MiHoYoProvider.FetchAsync(
-                _game, _extras.MiCookie, _extras.MiRoleId, _extras.MiServer, _extras.MiAppVersion, token);
+                _game, cookie.Plain, _extras.MiRoleId, _extras.MiServer, _extras.MiAppVersion, token);
             if (snapshot is null) { Fail(error ?? "读取米游社数据失败"); return; }
             IfNotDisposed(() => ApplyMiHoYo(snapshot));
         }

@@ -4,7 +4,7 @@ using System.Collections.Generic;
 namespace MirrorpondHUD.Cards;
 
 /// <summary>
-/// 账号卡的一行数据。Meter = true 时画进度（进度条或低调圆环），false 时只显示一段文本。
+/// 账号卡的一行数据。Meter = true 时画进度（进度条 / 圆环 / 紧凑圆环），false 时只显示一段文本。
 /// 各游戏的快照都产出这个结构，AccountView 只负责滤镜与渲染，不再认识具体游戏。
 /// </summary>
 public sealed class AccountRow

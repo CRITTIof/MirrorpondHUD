@@ -1152,13 +1152,37 @@ internal static class SelfTest
         bool themeCatalogOk = false;
         try
         {
-            // P4：示例主题以 EmbeddedResource 编进程序集，发布版不再依赖 docs 目录。
-            // 2.30.0 新增终末地墨 / 纸两套，至少 5 份。
+            // P4：主题以 EmbeddedResource 编进程序集，发布版不再依赖 docs 目录。
+            // P2 主题收敛：删除终末地墨 / 纸两套，改为唯一的 endfield（终末地）+ 3 份示例，共 4 份。
             var catalog = ThemeCatalog.Load();
-            themeCatalogOk = catalog.Count >= 5
+            themeCatalogOk = catalog.Count >= 4
                           && catalog.TrueForAll(p => p.Document is not null && !string.IsNullOrWhiteSpace(p.Name));
             if (!themeCatalogOk)
                 Log.Warn($"内置主题数量不足或解析失败: {catalog.Count}");
+
+            // P2 主题收敛：新主题必须可解析且身份唯一，旧两套主题 / 外观包不能残留在内置目录里。
+            bool endfieldTheme = catalog.Exists(p => string.Equals(p.Id, "endfield", StringComparison.OrdinalIgnoreCase)
+                                                     && string.Equals(p.Name, "终末地", StringComparison.Ordinal)
+                                                     && p.Document is not null);
+            bool legacyThemesGone = !catalog.Exists(p => IsLegacyEndfieldId(p.Id));
+            if (!endfieldTheme)
+                Log.Warn("内置主题缺少可解析的 endfield（终末地）");
+            if (!legacyThemesGone)
+                Log.Warn("内置主题仍残留 endfield-ink / endfield-paper");
+
+            // 外观包同样收敛为唯一 endfield：旧 id 必须归一化到它，Find 不能返回悬空包。
+            var appearances = AppearanceCatalog.Load();
+            bool appearanceOk = appearances.Count == 1
+                             && string.Equals(appearances[0].Id, AppearanceCatalog.DefaultId, StringComparison.OrdinalIgnoreCase)
+                             && string.Equals(appearances[0].Name, "终末地", StringComparison.Ordinal)
+                             && AppearanceCatalog.NormalizeId("endfield-ink") == AppearanceCatalog.DefaultId
+                             && AppearanceCatalog.NormalizeId("endfield-paper") == AppearanceCatalog.DefaultId
+                             && AppearanceCatalog.NormalizeId("") == ""
+                             && AppearanceCatalog.Find("endfield-ink") is not null;
+            if (!appearanceOk)
+                Log.Warn($"内置外观包不符合 P2 主题收敛预期: {appearances.Count} 个");
+
+            themeCatalogOk = themeCatalogOk && endfieldTheme && legacyThemesGone && appearanceOk;
 
             // X-10：SettingsTheme 的每个键都必须在 Theme.xaml 里存在，否则切明暗会丢色。
             bool paletteOk = true;
@@ -1180,6 +1204,11 @@ internal static class SelfTest
         }
         return themeCatalogOk;
     }
+
+    /// <summary>已删除的两套旧终末地 id；自检用它断言内置主题 / 外观包不再出现。</summary>
+    static bool IsLegacyEndfieldId(string id) =>
+        string.Equals(id, "endfield-ink", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(id, "endfield-paper", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>设置副本（#7）：克隆失败必须返回 false + null，不能用默认值顶替。</summary>
     static bool RunCloneGuardChecks()

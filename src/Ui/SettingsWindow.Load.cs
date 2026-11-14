@@ -190,6 +190,7 @@ public partial class SettingsWindow
             ValidateColorBox(SuccessColorBox, true);
             ValidateColorBox(WarningColorBox, true);
             ValidateColorBox(ProgressColorBox, true);
+            LoadColorFields();
             ValidateHotkeyBox(HotkeyToggleBox);
             ValidateHotkeyBox(HotkeySettingsBox);
             ValidateHotkeyBox(HotkeyLockBox);
@@ -693,6 +694,7 @@ public partial class SettingsWindow
             foreach (KeyValuePair<string, TextBox> pair in _cardHotkeyBoxes)
                 s.Hotkeys.SetCardAction(pair.Key, (pair.Value.Text ?? "").Trim());
 
+            ReadColorFields(s);
             s.Normalize();
             CardModel.Normalize(s);
             return s;
@@ -700,6 +702,158 @@ public partial class SettingsWindow
         finally
         {
             _readingUi = false;
+        }
+    }
+
+    // ==================== 配色方案（颜色镜像组） ====================
+    // 设计取舍：绝不为「配色组」在设置树里另存一份值——那会变成两份真相，还得决定先读谁。
+    // · 有原控件的颜色：镜像行只是视图。改镜像 → 写回原控件 → 原控件原有的事件链照常跑；
+    //   保存时 ReadUi 只读原控件，所以不可能出现「后读的新组把原控件刚改的值覆盖掉」。
+    // · 原来没有 UI 的令牌（强调 / 危险 / 弱化 / 边框 / 面板 / 滚动条）：镜像行就是唯一入口，
+    //   ReadUi 从这里取值；LoadUi / 恢复默认 / 套主题时从这里回填。
+
+    /// <summary>「配色方案」组的一行映射。</summary>
+    sealed class ColorField
+    {
+        public SettingsColorRow Row;
+        /// <summary>原控件；null = 这个颜色原先没有 UI，镜像行是唯一入口。</summary>
+        public TextBox Source;
+        /// <summary>从设置树取值（仅 Source == null 的行需要）。</summary>
+        public Func<StyleSettings, string> Read;
+        /// <summary>写回设置树（仅 Source == null 的行需要）。</summary>
+        public Action<StyleSettings, string> Write;
+    }
+
+    readonly List<ColorField> _colorFields = new();
+    /// <summary>镜像 ↔ 原控件同步时置位，防止 TextChanged 互相回灌成环。</summary>
+    bool _colorSyncing;
+
+    /// <summary>
+    /// 构建「配色方案」组。必须早于第一次 LoadUi（构造函数里调用），LoadUi 才能回填没有原控件的行。
+    /// 幂等：重复调用不会给原控件挂第二份 TextChanged。
+    /// </summary>
+    void BuildColorMirrors()
+    {
+        if (ColorsPanel is null || _colorFields.Count > 0) return;
+
+        ColorsPanel.Children.Clear();
+
+        AddColorMirror("文字颜色", FgBox, false, "7 位 #RRGGBB", null, null);
+        AddColorMirror("背景色", BgBox, false, "7 位 #RRGGBB，透明度用背景不透明度", null, null);
+        AddColorMirror("强调色", null, false, "#RRGGBB / #AARRGGBB；选中态、主按钮与强调元素",
+                       s => s.Accent, (s, v) => s.Accent = v);
+        AddColorMirror("危险色", null, false, "#RRGGBB / #AARRGGBB；错误文字与危险按钮",
+                       s => s.Danger, (s, v) => s.Danger = v);
+        AddColorMirror("成功色", SuccessColorBox, true, "空 = 沿用强调色", null, null);
+        AddColorMirror("警告色", WarningColorBox, true, "空 = 前景色 90%", null, null);
+        AddColorMirror("进度条颜色", ProgressColorBox, true, "空 = 跟随强调色", null, null);
+        AddColorMirror("弱化色", null, true, "空 = 前景色 45%", s => s.Muted, (s, v) => s.Muted = v);
+        AddColorMirror("边框色", null, true, "空 = 前景色 10%", s => s.Border, (s, v) => s.Border = v);
+        AddColorMirror("面板色", null, true, "空 = 前景色 4.5%", s => s.Panel, (s, v) => s.Panel = v);
+        AddColorMirror("滚动条", null, true, "空 = 前景色 18%", s => s.Scrollbar, (s, v) => s.Scrollbar = v);
+        AddColorMirror("滚动条悬停", null, true, "空 = 前景色 40%", s => s.ScrollbarHot, (s, v) => s.ScrollbarHot = v);
+        AddColorMirror("描边颜色", OutlineColorBox, true, "空 = 不描边", null, null);
+        AddColorMirror("边缘条颜色", EdgeBarColorBox, true, "空 = 跟随强调色", null, null);
+        AddColorMirror("预览底色", ThemePreviewBgBox, false, "设置窗主题缩略图的衬底色", null, null);
+    }
+
+    /// <summary>
+    /// 一行映射：建行、接线、初始回填。
+    /// 有原控件时，双向同步都在这里统一处理，别的文件不需要为每种颜色各写一份事件。
+    /// </summary>
+    void AddColorMirror(string label, TextBox source, bool allowEmpty, string hint,
+                        Func<StyleSettings, string> read, Action<StyleSettings, string> write)
+    {
+        if (ColorsPanel is null) return;
+
+        var row = new SettingsColorRow(label, hint);
+        _colorFields.Add(new ColorField { Row = row, Source = source, Read = read, Write = write });
+        ColorsPanel.Children.Add(row);
+
+        row.Box.TextChanged += (s, e) =>
+        {
+            // 校验表现与原控件一致：非法值标红 + ToolTip；合法后恢复本行的提示文案。
+            ValidateColorBox(row.Box, allowEmpty);
+            if (row.Box.ToolTip is null) row.Box.ToolTip = hint;
+
+            if (_colorSyncing) return;
+
+            if (source is null)
+            {
+                // 原来没有 UI 的令牌：即时写进工作副本，主题缩略图才跟手（ReadUi 会再统一收一次，幂等）。
+                // 非法 / 空值由之后 s.Normalize() 的 NormalizeColorToken 兜底，不会把坏值落盘。
+                if (write is not null && _working is not null && _working.Style is not null)
+                    write(_working.Style, (row.Box.Text ?? "").Trim());
+
+                // 再补上原控件那条事件链：标脏、刷新预览、主题名失效。
+                // LoadUi 回填时 _suppress 为真，UiChanged 会自己早退，不会误标脏。
+                UiChanged();
+                return;
+            }
+
+            _colorSyncing = true;
+            try { source.Text = row.Box.Text; }
+            finally { _colorSyncing = false; }
+        };
+
+        row.Picker.Click += (s, e) =>
+        {
+            string picked = PickColor(row.Box.Text);
+            if (picked is null) return;
+            row.Box.Text = picked;                    // 走上面的同步，写回原控件或等着 ReadUi 读取
+            row.Box.CaretIndex = row.Box.Text.Length;
+        };
+
+        if (source is null) return;
+
+        source.TextChanged += (s, e) =>
+        {
+            if (_colorSyncing) return;
+            _colorSyncing = true;
+            try { row.SetTextQuietly(source.Text); }
+            finally { _colorSyncing = false; }
+        };
+        row.SetTextQuietly(source.Text);
+    }
+
+    /// <summary>
+    /// LoadUi 末尾的配色回填：没有原控件的行从设置树取当前值；
+    /// 有原控件的行在 LoadUi 给原控件赋值时已由 TextChanged 同步，不需要再动。
+    /// </summary>
+    void LoadColorFields()
+    {
+        if (_working is null || _working.Style is null) return;
+
+        bool old = _colorSyncing;
+        _colorSyncing = true;
+        try
+        {
+            foreach (ColorField field in _colorFields)
+            {
+                if (field.Source is not null || field.Read is null) continue;
+                field.Row.SetTextQuietly(field.Read(_working.Style));
+                field.Row.RefreshSwatch();
+            }
+        }
+        finally
+        {
+            _colorSyncing = old;
+        }
+    }
+
+    /// <summary>
+    /// ReadUi 末尾（Normalize 之前）的配色回收：只有原来没有 UI 的行需要写回，
+    /// 有原控件的颜色仍以原控件为准（镜像改值时会立即写进原控件，不会产生第二份值）。
+    /// 写完后统一走 s.Normalize()，空串 / 非法值由 NormalizeColorToken 兜底。
+    /// </summary>
+    void ReadColorFields(Settings s)
+    {
+        if (s is null || s.Style is null) return;
+
+        foreach (ColorField field in _colorFields)
+        {
+            if (field.Source is not null || field.Write is null) continue;
+            field.Write(s.Style, (field.Row.Box.Text ?? "").Trim());
         }
     }
 }

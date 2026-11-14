@@ -1063,3 +1063,55 @@ P2 87 项与 P3 62 项覆盖玻璃线程、媒体状态机、文本布局、插�
 - 账号方舟真实截图：动态数据与 `CardInlineRing` 小环完整贴右；其余 5 个游戏只做离线样例自检，
   未用真实凭据实测。数据仪表 7 模式离屏截图（`.tmp/shots/data-modes.png`）。
 - 设置页新增的全局形态下拉由 XAML/加载逻辑与自检覆盖，未单独截外观页。
+
+---
+
+## 23. v2.49.3（设置下拉/配色方案/紧凑圆环/两级显示/终末地主题，未推送）
+
+### 设置外观收口
+
+- 设置页下拉统一为窗口级隐式 `ComboBox`/`ComboBoxItem` 模板：不透明 `PopupBg`、`Fade`、圆角 6、
+  强调色选中、无系统蓝；`CardSelect` 弹层保留 `PopupAnimation="Fade"`，把半透明 `Panel`
+  按 source-over 合成到不透明 `StyleSettings.Background`，不再透出卡片/桌面。
+- 外观 → 主题下方新增「配色方案」组（说明“颜色设置可在此统一修改”），复制 15 项颜色：
+  文字 / 背景 / 强调 / 危险 / 成功 / 警告 / 进度条 / 弱化 / 边框 / 面板 / 滚动条 / 滚动条悬停 /
+  描边 / 边缘条 / 预览底色。原位置控件全部保留；有原控件的颜色双向同步，保存只读原控件，
+  不会出现“后读新组覆盖原控件”。
+- 新增 `src/Ui/SettingsColorRow.cs`（行视图，不持配置）；`BuildColorMirrors` 统一映射，避免 15 份事件代码。
+
+### 紧凑圆环与两级显示
+
+- “低调圆环”全量改名为“紧凑圆环”，插件指南/控件表/README 同步。
+- `CardInlineRing` 数值列上限按字号放宽到 150–180，`12.6/31.9 GB` 不再截断；34 DIP、线宽 3 时
+  分段环从固定 28 段改为按周长自适应为 19 段（节距 4.1 / 段长 2.5 / 间隙 1.6），28 段保留给 ≥45 DIP 大环；
+  修了 `CardProgressRing` 最小 64 导致 34 DIP 显式尺寸被裁切，以及分段几何缓存不含中心的问题。
+- 数据仪表/账号卡显示设置改为两级：进度条 / 圆环 / 紧凑圆环 × 直角 / 圆角 / 分段，共 9 种组合。
+  `DataExtras` 新增 `DisplayKind/DisplayShape`，旧 7 值 `Mode` 迁移并回写；`AccountExtras` 新增
+  `DisplayKind/DisplayShape`，旧 `MeterStyle` 迁移（字段默认值必须为空串，否则旧配置会跳过迁移）。
+  显式形态优先于全局 `ProgressShape/RingShape`。
+
+### 账号凭据安全（P0）
+
+- `Cred` / `Salt` / `KuroToken` / `MiCookie` 改为 `SecretStore`（DPAPI）保护串，落盘前缀 `dpapi:`；
+  旧明文在 `InitializeCard` 首次迁移，失败则清空、只记字段名并写 `SecretError`，禁止明文发请求。
+- 新增 `Providers/AccountSecrets.cs` 统一 Protect/Migrate/ResolveSecret；森空岛/鸣潮/米哈游 provider
+  统一解密后调用，日志与状态行不拼接凭据内容；设置框不回显保护串，失焦才加密保存。
+
+### 主题收敛
+
+- 删除 `docs/themes/endfield-ink.mptheme`、`endfield-paper.mptheme` 与外观包「终末地 · 墨 / 纸」；
+  用当前 `settings.json` 的真实 `ThemeFile.Export` 生成唯一 `docs/themes/endfield.mptheme`（暖黑 / 纸白 / 信号黄）。
+- `AppearanceCatalog` 只保留 `endfield` 包（chrome 七项全开），新增 `DefaultId/NormalizeId`：旧 id 归一，
+  空串保留自定义；`StyleSettings.AppearanceId` 默认改 `endfield`；`SelfTest` 主题数 5→4 并断言旧 id 不再出现。
+- `docs/theme-system.md` 同步内置主题/外观包列表与迁移说明。
+
+### 版本与验证
+
+- 宿主 **2.49.3**；账号卡 **1.4.0**，数据仪表 **1.2.0**，`appVersion=2.49.3`。
+- `dotnet build -c Release` 0 警告 0 错误；`--selftest --isolated` 退出 0；纯逻辑测试 29/29；
+  `dotnet format --verify-no-changes` 通过；空 catch 棘轮 31/31 通过。
+- 截图：设置页配色方案（暗色，`.tmp/screens/settings-colors-dark-tab1-bottom.png`）；
+  数据仪表紧凑圆环（`.tmp/screens/cards-compact.png`）。34 DIP 分段环与长分数已目检。
+- 已知边界：旧配置 `AppearanceId=endfield-ink/paper` 在设置页显示“自定义（当前外观）”，
+  需重新选择“终末地”才收敛；账号 DPAPI 失败会清空旧凭据、需重填；紧凑圆环 34 DIP 采用 19 段
+  而非固定 28 段，换取可辨认的段间隙。

@@ -14,13 +14,15 @@ namespace MirrorpondHUD.Cards;
 /// <summary>
 /// 数据仪表卡的富内容视图：只读 <see cref="ICardMetricsHost.Snapshot"/>，250ms 刷新一次。
 ///
-/// 三种几何语言，全部按 <see cref="DataExtras.Items"/> 动态建控件（未勾选的项不建、不取值）：
-///  · RingSquare / RingRound / RingSegmented：每项一个大环，<see cref="CardProgressRing.Shape"/> 决定直角 / 圆角 / 分段；
-///  · BarSquare / BarRound / BarSegmented：每项一行实心条，<see cref="CardProgressBar.Shape"/> 同上；
-///  · CompactRing：每项一行 <see cref="CardInlineRing"/>（左标签 / 中间百分数或分数 / 右侧小环），
-///    行宽铺满卡片、不设固定 Width——固定宽度 + 默认 Stretch 会被控件居中。
+/// 两级显示模型（<see cref="DataExtras.DisplayKind"/> + <see cref="DataExtras.DisplayShape"/>）：
+///  · Bar：每项一行实心条，<see cref="CardProgressBar.Shape"/> = 直角 / 圆角 / 分段；
+///  · Ring：每项一个大环，<see cref="CardProgressRing.Shape"/> 同上；
+///  · Compact：每项一行 <see cref="CardInlineRing"/>（左标签 / 中间百分数或分数 / 右侧 34 DIP 小环），
+///    形态同样走 <see cref="CardInlineRing.Shape"/>，不会因为项数或布局撑成大环。
 ///
-/// 数值全部来自宿主采样；预热帧与 GPU 不可用显示"—"，不显示假 0。
+/// 显式设置总是覆盖全局主题的 ProgressShape / RingShape（这里从不传 Auto）。
+/// 各布局均按 <see cref="DataExtras.Items"/> 动态建控件（未勾选的项不建、不取值）；
+/// 预热帧与 GPU 不可用显示"—"，不显示假 0。
 /// </summary>
 internal sealed class DataGaugeView : Grid
 {
@@ -31,7 +33,8 @@ internal sealed class DataGaugeView : Grid
     readonly ICardMetricsHost _metricsHost;
     readonly MetricsSnapshot _initial;
     readonly DispatcherTimer _timer;
-    readonly string _mode;
+    readonly string _kind;
+    readonly string _shape;
     readonly List<RingCell> _rings = new();
     readonly List<BarCell> _bars = new();
     readonly List<InlineCell> _inlines = new();
@@ -65,13 +68,15 @@ internal sealed class DataGaugeView : Grid
         public CardInlineRing Ring;
     }
 
-    public DataGaugeView(Settings settings, ICardHost host, MetricsSnapshot initial, string mode, string items)
+    public DataGaugeView(Settings settings, ICardHost host, MetricsSnapshot initial,
+                         string kind, string shape, string items)
     {
         _style = settings?.Style ?? new StyleSettings();
         _corner = Math.Max(0, settings?.Overlay?.CornerRadius ?? 10);
         _metricsHost = host as ICardMetricsHost;
         _initial = initial;
-        _mode = DataCard.NormalizeMode(mode);
+        _kind = DataCard.NormalizeKind(kind);
+        _shape = DataCard.NormalizeShape(shape);
 
         ThemeTokens tokens = ThemeResolver.Resolve(_style);
         Color foreground = CardPalette.TryColor(_style.Foreground, Color.FromRgb(0xE6, 0xED, 0xF3));
@@ -85,8 +90,8 @@ internal sealed class DataGaugeView : Grid
         Margin = new Thickness(Math.Max(12, _style.Padding), 8, Math.Max(12, _style.Padding), 8);
 
         List<string> selected = DataCard.SplitItems(items);
-        if (DataCard.IsRingMode(_mode)) BuildRings(selected);
-        else if (DataCard.IsBarMode(_mode)) BuildBars(selected);
+        if (DataCard.IsBarKind(_kind)) BuildBars(selected);
+        else if (DataCard.IsRingKind(_kind)) BuildRings(selected);
         else BuildCompact(selected);
 
         _timer = new DispatcherTimer(DispatcherPriority.Background)
@@ -154,7 +159,7 @@ internal sealed class DataGaugeView : Grid
     {
         // 3 项时保持旧尺寸；4 项时缩到 78，保证 340 宽卡片内四个环不挤在一起。
         double size = items.Count >= 4 ? 78 : items.Count == 3 ? 92 : 100;
-        CardMeterShape shape = DataCard.ShapeOf(_mode);
+        CardMeterShape shape = DataCard.ShapeOfDisplay(_shape);
 
         var row = new UniformGrid { Columns = Math.Max(1, items.Count), Rows = 1 };
         foreach (string key in items)
@@ -236,7 +241,7 @@ internal sealed class DataGaugeView : Grid
     void BuildBars(List<string> items)
     {
         var stack = new StackPanel { Margin = new Thickness(0, 2, 0, 0) };
-        CardMeterShape shape = DataCard.ShapeOf(_mode);
+        CardMeterShape shape = DataCard.ShapeOfDisplay(_shape);
 
         for (int i = 0; i < items.Count; i++)
         {
@@ -305,20 +310,23 @@ internal sealed class DataGaugeView : Grid
     void BuildCompact(List<string> items)
     {
         var stack = new StackPanel { Margin = new Thickness(0, 2, 0, 0) };
+        CardMeterShape shape = DataCard.ShapeOfDisplay(_shape);
 
         for (int i = 0; i < items.Count; i++)
         {
             string key = items[i];
             // 不设固定 Width：行要铺满卡片，左侧标签才不会被居中到右边；
             // 显式 Stretch 也让意图不依赖 StackPanel 的默认对齐。
+            // 圆环固定 34 DIP（DataCard.CompactRingSize），不随项数或布局撑大。
             var ring = new CardInlineRing(DataCard.ItemLabel(key))
             {
                 HorizontalAlignment = HorizontalAlignment.Stretch,
                 Margin = new Thickness(0, 0, 0, i == items.Count - 1 ? 0 : 6),
-                RingSize = 34,
+                RingSize = DataCard.CompactRingSize,
                 RingThickness = 3,
                 PercentFormat = "0",
-                FractionFormat = "0.0"
+                FractionFormat = "0.0",
+                Shape = shape
             };
             ring.ApplyStyle(_style, _corner);
             stack.Children.Add(ring);

@@ -521,15 +521,21 @@ public sealed class CardProgressRing : FrameworkElement, ICardFormControl
     CardMeterShape _shape = CardMeterShape.Auto;
 
     const int RingSegmentCount = 28;
-    const double RingSegmentGapPx = 2.0;
+    const double RingSegmentGapPx = 1.6;
+    const double RingSegmentMinPitchPx = 4.0;
     Geometry[] _segmentGeometry;
     double _segmentRadius = -1;
     double _segmentSweep = double.NaN;
+    double _segmentCenterX = double.NaN;
+    double _segmentCenterY = double.NaN;
+    int _segmentCount;
 
     public CardProgressRing()
     {
-        MinWidth = 64;
-        MinHeight = 64;
+        // 30 是紧凑圆环（CardInlineRing 34 DIP）的下限；默认不显式给尺寸时
+        // MeasureOverride 仍返回 96，所以大环观感不变，只是不再把显式 34 撑成 64。
+        MinWidth = 30;
+        MinHeight = 30;
         SnapsToDevicePixels = true;
     }
 
@@ -612,17 +618,18 @@ public sealed class CardProgressRing : FrameworkElement, ICardFormControl
         Color tone = CardDataStyle.ToneColor(tokens, foreground, _tone);
         FontFamily family = CardPalette.ResolveFont(style.FontFamily);
 
-        double thickness = Math.Max(2, Math.Min(_ringThickness, Math.Min(w, h) * 0.16));
-        double radius = Math.Max(1, (Math.Min(w, h) - thickness) / 2 - 3);
+        double thickness = RingThicknessFor(w, h, _ringThickness);
+        double radius = RingRadiusFor(w, h, thickness);
         var center = new Point(w / 2, h / 2);
         double ratio = Ratio();
         CardMeterShape shape = ResolveShape();
 
         if (shape == CardMeterShape.Segmented)
         {
-            // K-39 的同一原则：分段几何与颜色无关，按半径缓存；OnRender 只画。
+            // K-39 的同一原则：分段几何与颜色无关，按中心 / 半径 / 段数缓存；OnRender 只画。
             DrawSegmentedRing(dc, center, radius, thickness,
-                CardPalette.Brush(tokens.Border), CardPalette.Brush(tone), ratio);
+                CardPalette.Brush(tokens.Border), CardPalette.Brush(tone), ratio,
+                SegmentCountFor(radius));
         }
         else
         {
@@ -687,25 +694,75 @@ public sealed class CardProgressRing : FrameworkElement, ICardFormControl
         return CardMeterShapeParser.FromStyle(_style, ring: true);
     }
 
-    /// <summary>28 段直角环：轨道段与已填充段都按段绘制，段间留 2px 视觉间隙。</summary>
-    void DrawSegmentedRing(DrawingContext dc, Point center, double radius, double thickness,
-                           Brush trackBrush, Brush fillBrush, double ratio)
+    static double RingThicknessFor(double w, double h, double requested)
+        => Math.Max(2, Math.Min(requested, Math.Min(w, h) * 0.16));
+
+    static double RingRadiusFor(double w, double h, double thickness)
+        => Math.Max(1, (Math.Min(w, h) - thickness) / 2 - 3);
+
+    /// <summary>
+    /// 分段数：正常尺寸固定 28；34 DIP 小环周长只有约 78px，28 段每段弧长 1.5px、
+    /// 间隙 1.3px，会糊成一圈。这里按“每段至少 4px 节距”降到最少 8 段：
+    /// 34 DIP / 线宽 3 时约 19 段（节距 4.1px、段长 2.5px、间隙 1.6px）。
+    /// </summary>
+    internal static int SegmentCountFor(double radius)
     {
-        if (radius <= 1 || thickness <= 0) return;
-
+        if (radius <= 0) return 8;
         double circumference = 2 * Math.PI * radius;
-        double step = 360.0 / RingSegmentCount;
-        double gap = Math.Min(step * 0.45, 360.0 * RingSegmentGapPx / Math.Max(1, circumference));
-        double sweep = Math.Max(0.4, step - gap);
+        if (circumference / RingSegmentCount >= RingSegmentMinPitchPx) return RingSegmentCount;
+        int count = (int)Math.Floor(circumference / RingSegmentMinPitchPx);
+        return Math.Max(8, Math.Min(RingSegmentCount, count));
+    }
 
+    /// <summary>分段角：段间至少 1.6px 弧长、且不超过单步 50%；同时返回像素值供自检断言。</summary>
+    internal static (double GapDegrees, double SweepDegrees, double GapPx, double DashPx)
+        SegmentAngles(int segments, double radius)
+    {
+        double step = 360.0 / Math.Max(2, segments);
+        double circumference = Math.Max(1, 2 * Math.PI * radius);
+        double gap = Math.Min(step * 0.50, 360.0 * RingSegmentGapPx / circumference);
+        gap = Math.Max(0.35, gap);
+        double sweep = Math.Max(0.35, step - gap);
+        return (gap, sweep,
+                Math.PI * radius * gap / 180.0,
+                Math.PI * radius * sweep / 180.0);
+    }
+
+    /// <summary>自检用：紧凑尺寸下的实际线宽 / 半径 / 段数 / 间隙 / 段长 / 外缘。</summary>
+    internal static (double Thickness, double Radius, int Segments, double GapPx, double DashPx, double OuterEdge)
+        MeasureForTest(double size, double requestedThickness)
+    {
+        double thickness = RingThicknessFor(size, size, requestedThickness);
+        double radius = RingRadiusFor(size, size, thickness);
+        int segments = SegmentCountFor(radius);
+        (double _, double _, double gapPx, double dashPx) = SegmentAngles(segments, radius);
+        return (thickness, radius, segments, gapPx, dashPx, radius + thickness / 2.0);
+    }
+
+    /// <summary>分段直角环：轨道段与已填充段都按段绘制，段间留最小 1.6px 视觉间隙。</summary>
+    void DrawSegmentedRing(DrawingContext dc, Point center, double radius, double thickness,
+                           Brush trackBrush, Brush fillBrush, double ratio, int segments)
+    {
+        if (radius <= 1 || thickness <= 0 || segments < 2) return;
+
+        (double gap, double sweep, double _, double _) = SegmentAngles(segments, radius);
+        double step = 360.0 / segments;
+
+        // 缓存键必须含中心：同一半径但控件宽高变化时，中心会移动，旧几何会画到控件外。
         if (_segmentGeometry is null ||
+            _segmentCount != segments ||
             Math.Abs(_segmentRadius - radius) > 0.01 ||
-            Math.Abs(_segmentSweep - sweep) > 0.001)
+            Math.Abs(_segmentSweep - sweep) > 0.001 ||
+            Math.Abs(_segmentCenterX - center.X) > 0.01 ||
+            Math.Abs(_segmentCenterY - center.Y) > 0.01)
         {
+            _segmentCount = segments;
             _segmentRadius = radius;
             _segmentSweep = sweep;
-            _segmentGeometry = new Geometry[RingSegmentCount];
-            for (int i = 0; i < RingSegmentCount; i++)
+            _segmentCenterX = center.X;
+            _segmentCenterY = center.Y;
+            _segmentGeometry = new Geometry[segments];
+            for (int i = 0; i < segments; i++)
             {
                 double start = -90 + i * step + gap / 2;
                 _segmentGeometry[i] = RingArc(center, radius, start, sweep);
@@ -726,8 +783,8 @@ public sealed class CardProgressRing : FrameworkElement, ICardFormControl
         };
         fillPen.Freeze();
 
-        int filled = (int)Math.Round(Math.Max(0, Math.Min(1, ratio)) * RingSegmentCount);
-        for (int i = 0; i < RingSegmentCount; i++)
+        int filled = (int)Math.Round(Math.Max(0, Math.Min(1, ratio)) * segments);
+        for (int i = 0; i < segments; i++)
             dc.DrawGeometry(null, i < filled ? fillPen : trackPen, _segmentGeometry[i]);
     }
 

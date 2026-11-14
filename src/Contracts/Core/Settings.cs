@@ -779,8 +779,10 @@ public sealed class StyleSettings
     /// <summary>
     /// 2.46.0：当前外观包 id（空 = 自定义/手动改过）。外观包 = 主题令牌 + 卡片 chrome 配方，
     /// 设置页“外观包”下拉使用；后续新增风格只登记新包，不改卡片代码。
+    /// P2 主题收敛后内置包只剩唯一 <c>endfield</c>；旧配置里的 <c>endfield-ink</c> / <c>endfield-paper</c>
+    /// 由 <c>AppearanceCatalog.NormalizeId</c> 迁移到 endfield，归一不到就按“自定义”显示。
     /// </summary>
-    public string AppearanceId = "endfield-ink";
+    public string AppearanceId = "endfield";
 
     /// <summary>
     /// 终末地视觉语言（M2–M8）的开关与页脚模板。独立成对象是为了让每项都能单选，

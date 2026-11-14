@@ -10,6 +10,9 @@ namespace MirrorpondHUD.Core;
 /// <see cref="ThemeDocument"/>（.mptheme），chrome 复用 <see cref="EndfieldStyleSettings"/> 的
 /// 开关集合；后续新增风格只需要在 <see cref="AppearanceCatalog"/> 里登记包并指向新的主题文档，
 /// 不需要改卡片渲染代码。设置窗的组件配方（settings.xaml）留到下一阶段接入。
+///
+/// P2 主题收敛：内置外观只保留唯一「终末地」，原来的「终末地 · 墨」「终末地 · 纸」两包与
+/// endfield-ink / endfield-paper 两份主题一起删除，当前 settings.json 的外观即新主题。
 /// </summary>
 public sealed class AppearancePack
 {
@@ -26,7 +29,27 @@ public sealed class AppearancePack
 /// </summary>
 public static class AppearanceCatalog
 {
+    /// <summary>唯一内置外观包 id；新设置的默认值与旧 id 的迁移目标都是它。</summary>
+    public const string DefaultId = "endfield";
+
     static List<AppearancePack> _cache;
+
+    /// <summary>
+    /// 把旧配置里的外观包 id 归一为当前 id。P2 主题收敛删除了 endfield-ink / endfield-paper，
+    /// 旧配置读进来要落到唯一的 endfield，不能让下拉框指向已经不存在的包；
+    /// 空串代表用户主动改成了「自定义」，保持不动。未知 id 原样返回，由 <see cref="Find"/> 回退首项。
+    /// </summary>
+    public static string NormalizeId(string id)
+    {
+        switch ((id ?? "").Trim().ToLowerInvariant())
+        {
+            case "endfield-ink":
+            case "endfield-paper":
+                return DefaultId;
+            default:
+                return (id ?? "").Trim();
+        }
+    }
 
     public static List<AppearancePack> Load()
     {
@@ -36,8 +59,9 @@ public static class AppearanceCatalog
         List<ThemePreset> themes = ThemeCatalog.Load();
         var list = new List<AppearancePack>
         {
-            Make("endfield-ink", "终末地 · 墨", "暗色工业基线：切角、选中条与系统页脚全开。", "endfield-ink", true),
-            Make("endfield-paper", "终末地 · 纸", "亮色纸张基线：与墨版共用几何与 chrome，只换令牌。", "endfield-paper", true)
+            // 当前 settings.json 的外观导出成 docs/themes/endfield.mptheme，包与主题共用 endfield 这个 id；
+            // chrome 全开 = 终末地 M2–M8 原观感（阴影 / 选中条 / 按钮 / 分段进度 / 编号页脚 / 角括号 / 切角）。
+            Make(DefaultId, "终末地", "当前外观：暖黑、纸白、信号黄、切角/边缘条。", DefaultId, true)
         };
 
         var valid = new List<AppearancePack>();
@@ -59,10 +83,14 @@ public static class AppearanceCatalog
     public static AppearancePack Find(string id)
     {
         List<AppearancePack> packs = Load();
+        string wanted = NormalizeId(id);
         foreach (AppearancePack pack in packs)
         {
-            if (string.Equals(pack.Id, id, StringComparison.OrdinalIgnoreCase)) return pack;
+            if (string.Equals(pack.Id, wanted, StringComparison.OrdinalIgnoreCase)) return pack;
         }
+
+        // 未知 id（含空串 = 自定义）回退到唯一的包：卡片渲染用的是已经落盘的具体令牌，
+        // 这里只决定“套用 / 显示哪个包”，不返回 null 让调用方去猜。
         return packs.Count > 0 ? packs[0] : null;
     }
 

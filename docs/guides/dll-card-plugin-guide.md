@@ -497,7 +497,7 @@ view.Bind(media);
 | `CardGauge` | `Value` / `Minimum` / `Maximum` / `Label` / `Unit` / `ValueFormat` | 240° 单值仪表 |
 | `CardProgressRing` | `Value` / `Label` / `ShowValue` / `RingThickness` / `ValueFormat` / `Cap` / `Shape` | 圆环进度 / 配额 / 完成度；`Shape` 见下 |
 | `CardProgressBar` | `Value`（0–1）/ `Shape` / `ForcedSegmented` / `BarThickness` / `SquareCap` / `ApplyStyle` | 单条进度：`Shape` 见下；旧属性保留兼容 |
-| `CardInlineRing` | `Label` / `Value` / `Minimum` / `Maximum` / `ValueText` / `FractionMode` / `Shape` / `Tone` / `RingSize` / `RingThickness` / `ApplyStyle` | 低调圆环：左侧项目名 + 百分数/分数 + 右侧 30–36 DIP 小圆环，适合账号数据行 |
+| `CardInlineRing` | `Label` / `Value` / `Minimum` / `Maximum` / `ValueText` / `FractionMode` / `Shape` / `Tone` / `RingSize` / `RingThickness` / `ApplyStyle` | 紧凑圆环：左侧项目名 + 百分数/分数 + 右侧 30–36 DIP 小圆环，适合账号数据行 |
 
 进度条 / 圆环的几何形态统一用 `CardMeterShape`（`MirrorpondHUD.Ui.Controls`）：
 
@@ -556,7 +556,7 @@ var segmentedRing = new CardProgressRing
 };
 segmentedRing.ApplyStyle(style, cornerRadius);
 
-// 低调圆环：左侧项目名，右侧 34 DIP 小圆环；分数模式显示 181/199。
+// 紧凑圆环：左侧项目名，右侧 34 DIP 小圆环；分数模式显示 181/199。
 var sanity = new CardInlineRing("理智")
 {
     Value = 181, Maximum = 199, FractionMode = true,

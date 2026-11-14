@@ -353,9 +353,26 @@ public sealed class CardSelect : Grid, ICardFormControl
         _combo.Template = BuildComboTemplate(
             CardPalette.Brush(foreground, 0.06),
             CardPalette.Brush(foreground, 0.22),
-            CardPalette.Brush(tokens.Panel),
+            CardPalette.Brush(CompositeOver(
+                tokens.Panel,
+                CardPalette.TryColor(s.Background, Color.FromRgb(0x0D, 0x11, 0x17)))),
             CardPalette.Brush(foreground, 0.92),
             CardPalette.Brush(tokens.Accent));
+    }
+
+    /// <summary>
+    /// 弹层底色合成：<c>tokens.Panel</c> 默认是 <c>#0DF5F5F0</c>（alpha=0x0D），直接当 Popup 背景
+    /// 会透出下面的卡片 / 桌面，看起来就是「下拉背景透明」。这里把 Panel 按 source-over 叠加到
+    /// 卡片不透明底色（<see cref="StyleSettings.Background"/>，7 位 #RRGGBB）上，结果 alpha 固定 255。
+    /// 用户自定义的半透明 Panel 仍然生效（只影响叠加比例），所以不需要把 Panel 令牌改成不透明。
+    /// </summary>
+    static Color CompositeOver(Color top, Color bottom)
+    {
+        double alpha = Math.Max(0.0, Math.Min(1.0, top.A / 255.0));
+        byte r = (byte)Math.Round(top.R * alpha + bottom.R * (1 - alpha));
+        byte g = (byte)Math.Round(top.G * alpha + bottom.G * (1 - alpha));
+        byte b = (byte)Math.Round(top.B * alpha + bottom.B * (1 - alpha));
+        return Color.FromArgb(255, r, g, b);
     }
 
     static ControlTemplate BuildComboTemplate(Brush background, Brush border, Brush panel, Brush foreground, Brush accent)

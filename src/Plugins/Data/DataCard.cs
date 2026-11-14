@@ -13,26 +13,39 @@ namespace MirrorpondHUD.Cards;
 /// </summary>
 public sealed class DataExtras
 {
-    /// <summary>显示方式：RingSquare / RingRound / RingSegmented / BarSquare / BarRound / BarSegmented / CompactRing。</summary>
-    public string Mode = DataCard.RingRound;
+    /// <summary>显示类型：Bar / Ring / Compact；空 = 尚未升级到两级设置。</summary>
+    public string DisplayKind = "";
+
+    /// <summary>几何形态：Square / Round / Segmented；空 = 尚未升级。</summary>
+    public string DisplayShape = "";
+
+    /// <summary>
+    /// 旧版扁平模式（RingSquare…CompactRing）。只作为迁移源存在；
+    /// <see cref="DataCard.Normalize"/> 会把它改写成当前两级设置的等价旧值，
+    /// 让不认识新字段的旧版本仍能读出相近的显示方式。
+    /// </summary>
+    public string Mode = "";
 
     /// <summary>展示哪些指标：逗号分隔的 cpu,mem,gpu,disk；空 / 非法值回落全部。</summary>
     public string Items = DataCard.DefaultItems;
 }
 
 /// <summary>
-/// 数据仪表卡（2.49.x）：只读宿主采样快照，用环形 / 进度条 / 紧凑圆环三种几何语言
+/// 数据仪表卡（2.49.x）：只读宿主采样快照，用进度条 / 圆环 / 紧凑圆环三种布局
 /// 展示 CPU / 内存 / GPU / 磁盘中用户勾选的指标。
+///
+/// 显示方式是两级设置：
+///  · <see cref="DataExtras.DisplayKind"/>：Bar = 实心进度条、Ring = 大圆环、Compact = 紧凑圆环；
+///  · <see cref="DataExtras.DisplayShape"/>：Square / Round / Segmented，三种类型都支持，
+///    紧凑圆环也一样（走 <see cref="CardInlineRing.Shape"/>）。
+/// 显式选择优先于全局主题的 ProgressShape / RingShape，卡片不会因为主题变化偷偷换形态。
+///
+/// 旧版 7 个扁平 Mode（RingSquare…CompactRing）在归一化时迁移到两级设置，并回写等价旧值；
+/// 新字段为空（旧配置）才迁移，已升级的配置不会被旧 Mode 反向覆盖。
 ///
 /// 为什么不改「信息与文本」卡：信息卡是纯文字模板，粒子聚字、启动打字、模板占位符
 /// 都建立在 TextCanvas 上；把当前行换成富内容会同时废掉这三条能力。这里用独立富内容卡
 /// 承载同一份指标数据，用户按需添加。
-///
-/// 7 种显示方式共用同一份数据源：
-///  · RingSquare / RingRound / RingSegmented：每项一个大 <see cref="CardProgressRing"/>；
-///  · BarSquare / BarRound / BarSegmented：每项一行 <see cref="CardProgressBar"/>；
-///  · CompactRing：每项一行 <see cref="CardInlineRing"/>（左标签 / 中间百分数或分数 / 右侧小环），
-///    供账号数据等需要“低调圆环”的视觉复用。
 ///
 /// 不实现 <see cref="ICardDefaultProvider"/>：不进入默认卡列表，只能从「添加卡片」添加。
 /// </summary>
@@ -42,35 +55,48 @@ public sealed class DataCard : RichCardModuleBase, ICardSettingsModule, ICardEdi
     /// <summary>卡片设置存在 <see cref="CardSettings.Extras"/> 里的键名。</summary>
     public const string SettingsKey = "data";
 
-    public const string RingSquare = "RingSquare";
-    public const string RingRound = "RingRound";
-    public const string RingSegmented = "RingSegmented";
-    public const string BarSquare = "BarSquare";
-    public const string BarRound = "BarRound";
-    public const string BarSegmented = "BarSegmented";
-    public const string CompactRing = "CompactRing";
+    public const string KindBar = "Bar";
+    public const string KindRing = "Ring";
+    public const string KindCompact = "Compact";
+
+    public const string ShapeSquare = "Square";
+    public const string ShapeRound = "Round";
+    public const string ShapeSegmented = "Segmented";
+
+    /// <summary>紧凑圆环直径（DIP）：固定 34，不随项数撑成大环。readonly 而非 const：自检要能运行时校验范围。</summary>
+    public static readonly double CompactRingSize = 34;
 
     public const string Cpu = "cpu";
     public const string Mem = "mem";
     public const string Gpu = "gpu";
     public const string Disk = "disk";
 
-    /// <summary>默认展示全部指标；与旧版三环 / 四条的观感保持接近。</summary>
+    /// <summary>默认展示全部指标。</summary>
     public const string DefaultItems = Cpu + "," + Mem + "," + Gpu + "," + Disk;
 
-    /// <summary>模式顺序 = 下拉顺序；<see cref="ModeLabels"/> 与它一一对应。</summary>
-    static readonly string[] ModeOrder =
-    {
-        RingSquare, RingRound, RingSegmented, BarSquare, BarRound, BarSegmented, CompactRing
-    };
+    static readonly string[] KindOrder = { KindBar, KindRing, KindCompact };
+    static readonly string[] KindLabels = { "进度条", "圆环", "紧凑圆环" };
 
-    static readonly string[] ModeLabels =
-    {
-        "直角环形", "圆角环形", "分段环形", "直角进度条", "圆角进度条", "分段进度条", "紧凑圆环"
-    };
+    static readonly string[] ShapeOrder = { ShapeSquare, ShapeRound, ShapeSegmented };
+    static readonly string[] ShapeLabels = { "直角", "圆角", "分段" };
 
     static readonly string[] ItemOrder = { Cpu, Mem, Gpu, Disk };
     static readonly string[] ItemLabels = { "CPU", "内存", "GPU", "磁盘" };
+
+    /// <summary>
+    /// 旧扁平模式 → 两级设置。保留完整 7 项：配置迁移与旧版本回写都依赖它。
+    /// 紧凑圆环旧版只有一个模式，统一映射到圆角。
+    /// </summary>
+    static readonly (string Mode, string Kind, string Shape)[] LegacyModes =
+    {
+        ("RingSquare", KindRing, ShapeSquare),
+        ("RingRound", KindRing, ShapeRound),
+        ("RingSegmented", KindRing, ShapeSegmented),
+        ("BarSquare", KindBar, ShapeSquare),
+        ("BarRound", KindBar, ShapeRound),
+        ("BarSegmented", KindBar, ShapeSegmented),
+        ("CompactRing", KindCompact, ShapeRound)
+    };
 
     public override string Kind => "data";
     public override string DisplayName => "数据仪表";
@@ -83,7 +109,8 @@ public sealed class DataCard : RichCardModuleBase, ICardSettingsModule, ICardEdi
         Settings settings = context?.Settings;
         CardSettings config = context?.Config;
         DataExtras extras = ExtrasOf(config);
-        return new DataGaugeView(settings, context?.Host, context?.Snapshot, extras.Mode, extras.Items);
+        return new DataGaugeView(settings, context?.Host, context?.Snapshot,
+                                 extras.DisplayKind, extras.DisplayShape, extras.Items);
     }
 
     /// <summary>宿主隐藏 / 显示卡片时转给视图：隐藏后停表，不再每 250ms 读快照。</summary>
@@ -97,7 +124,7 @@ public sealed class DataCard : RichCardModuleBase, ICardSettingsModule, ICardEdi
         if (config is null) return;
 
         DataExtras extras = ExtrasOf(config);
-        extras.Mode = NormalizeMode(extras.Mode);
+        Normalize(extras);
         extras.Items = NormalizeItems(extras.Items);
         config.SetExtras(SettingsKey, extras);
     }
@@ -107,15 +134,33 @@ public sealed class DataCard : RichCardModuleBase, ICardSettingsModule, ICardEdi
         DataExtras extras = ExtrasOf(config);
         var form = new CardSettingsForm();
 
-        // 显示方式：继续用 CardSelect（uikit 会统一弹层风格）。
-        CardSelect select = form.AddSelect("显示方式", ModeLabels);
-        select.SelectedItem = LabelOf(extras.Mode);
-        select.SelectionChanged += item =>
-        {
-            string mode = FromLabel(item);
-            if (string.Equals(extras.Mode, mode, StringComparison.Ordinal)) return;
+        CardSelect kindSelect = form.AddSelect("显示类型", KindLabels);
+        CardSelect shapeSelect = form.AddSelect("几何形态", ShapeLabels);
+        kindSelect.SelectedItem = KindLabel(extras.DisplayKind);
+        shapeSelect.SelectedItem = ShapeLabel(extras.DisplayShape);
 
-            extras.Mode = mode;
+        // 两级联动：切类型时把形态下拉同步到当前配置（三种类型都支持三种形态）。
+        kindSelect.SelectionChanged += item =>
+        {
+            string kind = KindFromLabel(item);
+            shapeSelect.SelectedItem = ShapeLabel(extras.DisplayShape);
+            if (string.Equals(extras.DisplayKind, kind, StringComparison.Ordinal)) return;
+
+            extras.DisplayKind = kind;
+            extras.DisplayShape = NormalizeShape(extras.DisplayShape);
+            extras.Mode = LegacyModeOf(kind, extras.DisplayShape);
+            if (config is not null) config.SetExtras(SettingsKey, extras);
+            onChanged?.Invoke();
+        };
+
+        shapeSelect.SelectionChanged += item =>
+        {
+            string shape = ShapeFromLabel(item);
+            if (string.Equals(extras.DisplayShape, shape, StringComparison.Ordinal)) return;
+
+            extras.DisplayShape = shape;
+            extras.DisplayKind = NormalizeKind(extras.DisplayKind);
+            extras.Mode = LegacyModeOf(extras.DisplayKind, shape);
             if (config is not null) config.SetExtras(SettingsKey, extras);
             onChanged?.Invoke();
         };
@@ -163,28 +208,65 @@ public sealed class DataCard : RichCardModuleBase, ICardSettingsModule, ICardEdi
         DataExtras extras = ExtrasOf(config);
         var labels = new List<string>();
         foreach (string key in SplitItems(extras.Items)) labels.Add(ItemLabel(key));
-        return LabelOf(extras.Mode) + " · " + string.Join("/", labels);
+        return KindLabel(extras.DisplayKind) + " · " + ShapeLabel(extras.DisplayShape) +
+               " · " + string.Join("/", labels);
     }
 
-    /// <summary>纯逻辑自检：模式归一化、数据项归一化、缺项 / 全空回退。宿主自检统一调用。</summary>
+    /// <summary>纯逻辑自检：旧 7 值迁移、两级归一化、非法回落、紧凑圆环形态。宿主自检统一调用。</summary>
     public string RunSelfTest()
     {
-        foreach (string mode in ModeOrder)
-            if (!string.Equals(NormalizeMode(mode), mode, StringComparison.Ordinal))
-                return $"模式 {mode} 归一化失败";
+        // 1）旧 7 值迁移 + 等价旧值回写。
+        if (LegacyModes.Length != 7) return "旧模式映射表不是 7 项";
+        foreach ((string mode, string expectedKind, string expectedShape) in LegacyModes)
+        {
+            var extras = new DataExtras { Mode = mode };
+            Normalize(extras);
+            if (!string.Equals(extras.DisplayKind, expectedKind, StringComparison.Ordinal)
+                || !string.Equals(extras.DisplayShape, expectedShape, StringComparison.Ordinal))
+                return $"旧模式 {mode} 迁移错误：{extras.DisplayKind}/{extras.DisplayShape}";
+            if (!string.Equals(extras.Mode, LegacyModeOf(expectedKind, expectedShape), StringComparison.Ordinal))
+                return $"旧模式 {mode} 回写别名错误：{extras.Mode}";
+        }
+        if (TryMigrateLegacyMode("nope", out _, out _)) return "未知旧模式不应迁移";
+        if (TryMigrateLegacyMode("", out _, out _)) return "空旧模式不应迁移";
 
-        if (NormalizeMode("nope") != RingRound) return "未知模式没有回落到圆角环形";
-        if (NormalizeMode("") != RingRound) return "空模式没有回落到圆角环形";
+        // 2）两级归一化：新字段优先于旧 Mode；大小写不敏感；缺项 / 非法回落。
+        var upgraded = new DataExtras { DisplayKind = "bar", DisplayShape = "SEGMENTED", Mode = "RingRound" };
+        Normalize(upgraded);
+        if (!string.Equals(upgraded.DisplayKind, KindBar, StringComparison.Ordinal)
+            || !string.Equals(upgraded.DisplayShape, ShapeSegmented, StringComparison.Ordinal))
+            return "新字段没有优先于旧 Mode";
+        if (!string.Equals(upgraded.Mode, "BarSegmented", StringComparison.Ordinal))
+            return $"新字段回写旧 Mode 错误：{upgraded.Mode}";
 
-        if (ShapeOf(RingSquare) != CardMeterShape.Square) return "直角环形没有映射到 Square";
-        if (ShapeOf(RingRound) != CardMeterShape.Round) return "圆角环形没有映射到 Round";
-        if (ShapeOf(RingSegmented) != CardMeterShape.Segmented) return "分段环形没有映射到 Segmented";
-        if (ShapeOf(BarSquare) != CardMeterShape.Square) return "直角进度条没有映射到 Square";
-        if (ShapeOf(BarSegmented) != CardMeterShape.Segmented) return "分段进度条没有映射到 Segmented";
-        if (ShapeOf(CompactRing) != CardMeterShape.Auto) return "紧凑圆环不应固定形态";
-        if (!IsRingMode(RingSegmented) || IsRingMode(BarRound) || IsBarMode(CompactRing))
-            return "模式分类错误";
+        var partial = new DataExtras { DisplayKind = "compact" };
+        Normalize(partial);
+        if (!string.Equals(partial.DisplayKind, KindCompact, StringComparison.Ordinal)
+            || !string.Equals(partial.DisplayShape, ShapeRound, StringComparison.Ordinal))
+            return "缺形态没有回落圆角";
 
+        var invalid = new DataExtras { DisplayKind = "nope", DisplayShape = "diagonal", Mode = "" };
+        Normalize(invalid);
+        if (!string.Equals(invalid.DisplayKind, KindRing, StringComparison.Ordinal)
+            || !string.Equals(invalid.DisplayShape, ShapeRound, StringComparison.Ordinal))
+            return "非法两级值没有回落 Ring/Round";
+        if (!string.Equals(invalid.Mode, "RingRound", StringComparison.Ordinal))
+            return "非法回落没有回写 RingRound";
+
+        // 3）紧凑圆环形态与尺寸。
+        foreach (string shape in ShapeOrder)
+        {
+            if (ShapeOfDisplay(shape) == CardMeterShape.Auto)
+                return $"形态 {shape} 不应映射到 Auto";
+        }
+        if (ShapeOfDisplay(ShapeSegmented) != CardMeterShape.Segmented)
+            return "分段形态没有映射到 Segmented";
+        if (!IsCompactKind(KindCompact) || IsCompactKind(KindRing))
+            return "显示类型分类错误";
+        if (CompactRingSize < 24 || CompactRingSize > 40)
+            return "紧凑圆环尺寸不在小环范围";
+
+        // 4）数据项：默认、去重、固定顺序、缺项 / 空回退。
         if (NormalizeItems(DefaultItems) != DefaultItems) return "默认数据项被改动";
         if (NormalizeItems("gpu,cpu,gpu") != Cpu + "," + Gpu) return "数据项去重 / 排序错误";
         if (NormalizeItems(" mem , disk ") != Mem + "," + Disk) return "数据项空白 / 子集处理错误";
@@ -199,16 +281,94 @@ public sealed class DataCard : RichCardModuleBase, ICardSettingsModule, ICardEdi
     public static DataExtras ExtrasOf(CardSettings config) =>
         config is null ? new DataExtras() : config.ExtrasAs<DataExtras>(SettingsKey);
 
-    /// <summary>未知 / 空值一律回落默认的圆角环形，不因为配置写错而画不出来。</summary>
-    public static string NormalizeMode(string mode)
+    /// <summary>
+    /// 两级归一化 + 旧 Mode 迁移 + 回写等价旧值（供旧版本读取）。
+    ///
+    /// 判定规则：新字段（DisplayKind / DisplayShape）任意一个有内容 = 已升级，直接采用；
+    /// 两者都空才把旧 <see cref="DataExtras.Mode"/> 当迁移源。这样新版回写的旧 Mode
+    /// 不会反过来覆盖用户在新的两级设置里做出的选择。
+    /// </summary>
+    public static void Normalize(DataExtras extras)
     {
-        string text = (mode ?? "").Trim();
-        foreach (string candidate in ModeOrder)
-            if (string.Equals(candidate, text, StringComparison.OrdinalIgnoreCase)) return candidate;
-        return RingRound;
+        if (extras is null) return;
+
+        bool upgraded = !string.IsNullOrWhiteSpace(extras.DisplayKind)
+                        || !string.IsNullOrWhiteSpace(extras.DisplayShape);
+
+        string kind = NormalizeKind(extras.DisplayKind);
+        string shape = NormalizeShape(extras.DisplayShape);
+
+        if (!upgraded && TryMigrateLegacyMode(extras.Mode, out string legacyKind, out string legacyShape))
+        {
+            kind = legacyKind;
+            shape = legacyShape;
+        }
+
+        extras.DisplayKind = kind;
+        extras.DisplayShape = shape;
+        extras.Mode = LegacyModeOf(kind, shape);
     }
 
-    public static string LabelOf(string mode) => ModeLabels[Array.IndexOf(ModeOrder, NormalizeMode(mode))];
+    public static bool TryMigrateLegacyMode(string mode, out string kind, out string shape)
+    {
+        string text = (mode ?? "").Trim();
+        if (text.Length != 0)
+        {
+            foreach ((string legacy, string legacyKind, string legacyShape) in LegacyModes)
+            {
+                if (!string.Equals(legacy, text, StringComparison.OrdinalIgnoreCase)) continue;
+                kind = legacyKind;
+                shape = legacyShape;
+                return true;
+            }
+        }
+
+        kind = null;
+        shape = null;
+        return false;
+    }
+
+    /// <summary>两级设置 → 旧版扁平 Mode（旧版本不认识新字段时读这个）。</summary>
+    public static string LegacyModeOf(string kind, string shape)
+    {
+        string k = NormalizeKind(kind);
+        string s = NormalizeShape(shape);
+
+        if (string.Equals(k, KindCompact, StringComparison.Ordinal)) return "CompactRing";
+        if (string.Equals(k, KindBar, StringComparison.Ordinal))
+            return string.Equals(s, ShapeSquare, StringComparison.Ordinal) ? "BarSquare"
+                 : string.Equals(s, ShapeSegmented, StringComparison.Ordinal) ? "BarSegmented"
+                 : "BarRound";
+        return string.Equals(s, ShapeSquare, StringComparison.Ordinal) ? "RingSquare"
+             : string.Equals(s, ShapeSegmented, StringComparison.Ordinal) ? "RingSegmented"
+             : "RingRound";
+    }
+
+    public static string NormalizeKind(string kind) => Match(KindOrder, kind) ?? KindRing;
+
+    public static string NormalizeShape(string shape) => Match(ShapeOrder, shape) ?? ShapeRound;
+
+    public static string KindLabel(string kind) => KindLabels[Array.IndexOf(KindOrder, NormalizeKind(kind))];
+
+    public static string ShapeLabel(string shape) => ShapeLabels[Array.IndexOf(ShapeOrder, NormalizeShape(shape))];
+
+    public static bool IsBarKind(string kind) =>
+        string.Equals(NormalizeKind(kind), KindBar, StringComparison.Ordinal);
+
+    public static bool IsRingKind(string kind) =>
+        string.Equals(NormalizeKind(kind), KindRing, StringComparison.Ordinal);
+
+    public static bool IsCompactKind(string kind) =>
+        string.Equals(NormalizeKind(kind), KindCompact, StringComparison.Ordinal);
+
+    /// <summary>两级形态 → 控件几何形态；显式选择总是优先于全局主题令牌。</summary>
+    public static CardMeterShape ShapeOfDisplay(string shape)
+    {
+        string value = NormalizeShape(shape);
+        if (string.Equals(value, ShapeSquare, StringComparison.Ordinal)) return CardMeterShape.Square;
+        if (string.Equals(value, ShapeSegmented, StringComparison.Ordinal)) return CardMeterShape.Segmented;
+        return CardMeterShape.Round;
+    }
 
     /// <summary>逗号分隔的数据项 → 去重、固定顺序（CPU/内存/GPU/磁盘）；空 / 全非法回退全部。</summary>
     public static string NormalizeItems(string items)
@@ -246,53 +406,35 @@ public sealed class DataCard : RichCardModuleBase, ICardSettingsModule, ICardEdi
         return index < 0 ? "" : ItemLabels[index];
     }
 
-    public static bool IsRingMode(string mode)
+    static string KindFromLabel(string label)
     {
-        string value = NormalizeMode(mode);
-        return string.Equals(value, RingSquare, StringComparison.Ordinal)
-            || string.Equals(value, RingRound, StringComparison.Ordinal)
-            || string.Equals(value, RingSegmented, StringComparison.Ordinal);
+        int index = Array.IndexOf(KindLabels, (label ?? "").Trim());
+        return index < 0 ? KindRing : KindOrder[index];
     }
 
-    public static bool IsBarMode(string mode)
+    static string ShapeFromLabel(string label)
     {
-        string value = NormalizeMode(mode);
-        return string.Equals(value, BarSquare, StringComparison.Ordinal)
-            || string.Equals(value, BarRound, StringComparison.Ordinal)
-            || string.Equals(value, BarSegmented, StringComparison.Ordinal);
+        int index = Array.IndexOf(ShapeLabels, (label ?? "").Trim());
+        return index < 0 ? ShapeRound : ShapeOrder[index];
     }
 
-    public static bool IsCompactMode(string mode) =>
-        string.Equals(NormalizeMode(mode), CompactRing, StringComparison.Ordinal);
-
-    /// <summary>模式 → 控件几何形态；紧凑圆环保持 Auto（跟随主题全局 RingShape）。</summary>
-    public static CardMeterShape ShapeOf(string mode)
+    static string Match(string[] order, string value)
     {
-        string value = NormalizeMode(mode);
-        if (string.Equals(value, RingSquare, StringComparison.Ordinal)
-            || string.Equals(value, BarSquare, StringComparison.Ordinal))
-            return CardMeterShape.Square;
-        if (string.Equals(value, RingRound, StringComparison.Ordinal)
-            || string.Equals(value, BarRound, StringComparison.Ordinal))
-            return CardMeterShape.Round;
-        if (string.Equals(value, RingSegmented, StringComparison.Ordinal)
-            || string.Equals(value, BarSegmented, StringComparison.Ordinal))
-            return CardMeterShape.Segmented;
-        return CardMeterShape.Auto;
+        string text = (value ?? "").Trim();
+        if (text.Length == 0) return null;
+
+        foreach (string candidate in order)
+            if (string.Equals(candidate, text, StringComparison.OrdinalIgnoreCase)) return candidate;
+        return null;
     }
 
     static string NormalizeKey(string key)
     {
         string text = (key ?? "").Trim();
         if (text.Length == 0) return null;
+
         foreach (string candidate in ItemOrder)
             if (string.Equals(candidate, text, StringComparison.OrdinalIgnoreCase)) return candidate;
         return null;
-    }
-
-    static string FromLabel(string label)
-    {
-        int index = Array.IndexOf(ModeLabels, (label ?? "").Trim());
-        return index < 0 ? RingRound : ModeOrder[index];
     }
 }

@@ -1,0 +1,75 @@
+{
+  "schema": 1,
+  "name": "终末地",
+  "author": "MirrorpondHUD",
+  "description": "当前外观导出：暖黑底、纸白字、信号黄强调；圆角 7、无阴影，CLI 面板 460×420。",
+  "appearance": {
+    "colors": {
+      "foreground": "#F5F5F0",
+      "background": "#101110",
+      "backgroundOpacity": 0.5552459016393462,
+      "accent": "#FFFA00",
+      "danger": "#FF6B61",
+      "success": "#4FBF5C",
+      "warning": "#FFB020",
+      "muted": "#8CF5F5F0",
+      "border": "#24F5F5F0",
+      "panel": "#0DF5F5F0",
+      "scrollbar": "#38F5F5F0",
+      "scrollbarHot": "#73F5F5F0"
+    },
+    "typography": {
+      "fontFamily": "Noto Sans SC",
+      "monoFont": "Cascadia Mono, Consolas, Microsoft YaHei UI",
+      "fontSize": 15,
+      "bold": false,
+      "iconScale": 1.1,
+      "lineHeight": 0,
+      "textAlign": "Card"
+    },
+    "shape": {
+      "cornerRadius": 7,
+      "padding": 12,
+      "shadow": false,
+      "progressShape": "Auto",
+      "ringShape": "Auto"
+    },
+    "outline": {
+      "enabled": false,
+      "color": "#000000",
+      "thickness": 1.2
+    },
+    "cliPanel": {
+      "maxWidth": 460,
+      "maxHeight": 420,
+      "entryMaxHeight": 140,
+      "maxEntries": 12
+    },
+    "industrial": {
+      "monoReadouts": true,
+      "decoration": "Contour",
+      "decorationDensity": 0.5,
+      "contourLevels": 12,
+      "contourEvening": 0.72,
+      "contourRelief": 1,
+      "contourSmooth": 2,
+      "contourMinLoopArea": 26
+    },
+    "motion": {
+      "profile": "Current",
+      "textEffect": "Particle",
+      "textParticleSize": 1.11,
+      "textParticleCount": 900,
+      "textParticleSpeed": 0.2,
+      "textParticleNearest": true,
+      "textParticleGeometry": false,
+      "effect": "Contour",
+      "loop": true,
+      "durationMs": 2600,
+      "amplitude": 0.1,
+      "pulseThickness": 2,
+      "scanlineThickness": 2,
+      "speed": 0.1
+    }
+  }
+}
