@@ -1,9 +1,9 @@
-﻿{
+{
   "id": "builtin.lyrics",
   "name": "歌词",
   "apiVersion": 2,
   "entryType": "MirrorpondHUD.Cards.LyricsCard",
   "assembly": "MirrorpondHUD.Cards.Lyrics.dll",
   "author": "MirrorpondHUD",
-  "version": "1.3.0"
+  "version": "1.4.0"
 }

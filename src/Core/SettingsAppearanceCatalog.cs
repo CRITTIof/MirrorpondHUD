@@ -31,13 +31,27 @@ public sealed class SettingsAppearancePack
     public string NavItemStyle = "SettingsNavItem";
     public string SectionTitleStyle = "SectionTitle";
 
+    /// <summary>分组标题前缀（DynamicResource SettingsSectionMarker）；默认 //，硬边风格可用 ◢。</summary>
+    public string SectionMarker = "//";
+
+    /// <summary>
+    /// 设置窗背景纹理（None / Grid / Hatch / Halftone / Wuling）。
+    /// 由 SettingsAppearanceRuntime 调 OverlaySurface.BuildDecorationBrush 生成 SettingsTextureBrush，
+    /// 颜色取当前包 BorderSoft，低透明度，不压正文。
+    /// </summary>
+    public string Texture = "None";
+
+    /// <summary>纹理密度 0–2（0.5 = 默认间距），与卡片 DecorationDensity 语义一致。</summary>
+    public double TextureDensity = 0.5;
+
     public Dictionary<string, string> Dark = new();
     public Dictionary<string, string> Light = new();
 }
 
 /// <summary>
 /// 内置设置页外观目录。默认 Endfield 使用现有 SettingsTheme 调色板与 22px 圆角；
-/// Arknights 使用硬边、信号青强调与更窄的导航，Wuling 使用暖墨 / 宣纸 / 朱砂的硬边纸片——
+/// Arknights 使用硬边、信号青强调与更窄的导航，Wuling 使用暖墨 / 宣纸 / 朱砂的硬边纸片；
+/// 每套还带分组标题前缀（SectionMarker）与背景纹理（Texture / TextureDensity），
 /// 用来证明 recipe 层可替换，而不是只能换色。
 /// </summary>
 public static class SettingsAppearanceCatalog
@@ -55,7 +69,10 @@ public static class SettingsAppearanceCatalog
             {
                 Id = "endfield",
                 Name = "终末地",
-                Description = "22px 圆角、信号黄、3px 竖条的现有基线。"
+                Description = "22px 圆角、信号黄、3px 竖条的现有基线。",
+                SectionMarker = "//",
+                Texture = "None",
+                TextureDensity = 0.5,
             },
             new()
             {
@@ -73,7 +90,11 @@ public static class SettingsAppearanceCatalog
                 ButtonRadius = 0,
                 NavItemStyle = "SettingsNavItemArknights",
                 SectionTitleStyle = "SectionTitleArknights",
-                // 强调色从琥珀 #FFB400 换成文档信号青：暗色 #0098DC（arknights.md §3.1 游戏 selected_back），
+                // 侧边栏选中态：强调色填充 + 左侧 3px 指示条；颜色保持 2.49.7 信号青，不改主题色。
+                SectionMarker = "\u25E2",
+                Texture = "Hatch",
+                TextureDensity = 0.35,
+                // 强调色使用文档信号青：暗色 #0098DC（arknights.md §3.1 游戏 selected_back），
                 // 浅色压暗到 #0077B6 保证白底对比。琥珀在文档里是「次强调 / 提示」，不是主强调。
                 Dark = Palette(
                     "Accent", "#0098DC", "AccentSoft", "#122E3D", "AccentText", "#0B0B0C",
@@ -116,6 +137,10 @@ public static class SettingsAppearanceCatalog
                 NavBarWidth = 3,
                 DividerThickness = 1,
                 ButtonRadius = 3,
+                // 选中态仍是 2.49.7 的息壤绿 + 纸白；只补 marker / 纸纹，不改主题色。
+                SectionMarker = "\u4E28",
+                Texture = "Wuling",
+                TextureDensity = 0.6,
                 // 令牌来自 endfield-wuling.md §5.2：暖墨 #141210 / 宣纸 #E9E6DE / 朱砂 / 息壤绿 / 铜金；
                 // 不用终末地的 22px 圆角，改成 4px 硬边纸片（文档「圆角矩形 8–12px」只约束卡片）。
                 Dark = Palette(

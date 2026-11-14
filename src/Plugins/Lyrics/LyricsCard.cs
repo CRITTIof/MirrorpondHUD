@@ -106,29 +106,22 @@ public sealed class LyricsCard : RichCardModuleBase, ICardSettingsModule, ICardE
     public FrameworkElement CreateEditor(CardSettings config, Settings settings, Action onChanged)
     {
         LyricsExtras extras = config.ExtrasAs<LyricsExtras>(SettingsKey);
-        var panel = new StackPanel { Margin = new Thickness(0, 6, 0, 0) };
-        panel.Children.Add(new TextBlock
+        var form = new CardSettingsForm();
+        double corner = Math.Max(0, settings?.Overlay?.CornerRadius ?? 10);
+
+        form.AddDescription("跟随系统正在播放的歌曲显示歌词。默认自动：先用本地歌词，没有就联网查找。");
+
+        // ---------- 来源 ----------
+        CardSelect source = form.AddSelect("歌词来源", SourceLabels, SourceLabel(extras.Source));
+
+        // ---------- 本地 LRC ----------
+        var lrc = new TextBox { Text = extras.LrcPath ?? "", MinHeight = 30 };
+        var browse = new Button
         {
-            Text = "跟随系统正在播放的歌曲显示歌词。默认自动：先用本地歌词，没有就联网查找。",
-            TextWrapping = TextWrapping.Wrap,
-            Opacity = 0.65,
-            Margin = new Thickness(0, 0, 0, 6)
-        });
-
-        var sourceRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 6) };
-        sourceRow.Children.Add(new TextBlock { Text = "歌词来源", VerticalAlignment = VerticalAlignment.Center, Width = 78 });
-        var source = new ComboBox { Width = 150 };
-        source.Items.Add("自动（推荐）");
-        source.Items.Add("只用本地歌词");
-        source.Items.Add("只从网络获取");
-        source.SelectedIndex = extras.Source == "Local" ? 1 : extras.Source == "Lrclib" ? 2 : 0;
-        sourceRow.Children.Add(source);
-        panel.Children.Add(sourceRow);
-
-        var pathRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 6) };
-        pathRow.Children.Add(new TextBlock { Text = "本地歌词", VerticalAlignment = VerticalAlignment.Center, Width = 78 });
-        var path = new TextBox { Width = 300, Text = extras.LrcPath ?? "" };
-        var browse = new Button { Content = "选择…", Margin = new Thickness(6, 0, 0, 0), Padding = new Thickness(9, 2, 9, 2) };
+            Content = "选择…",
+            Margin = new Thickness(6, 0, 0, 0),
+            Padding = new Thickness(9, 2, 9, 2)
+        };
         browse.Click += (s, e) =>
         {
             var dialog = new Microsoft.Win32.OpenFileDialog
@@ -136,195 +129,117 @@ public sealed class LyricsCard : RichCardModuleBase, ICardSettingsModule, ICardE
                 Title = "选择 LRC 文件",
                 Filter = "歌词文件 (*.lrc)|*.lrc|所有文件 (*.*)|*.*"
             };
-            if (dialog.ShowDialog() == true) path.Text = dialog.FileName;
+            if (dialog.ShowDialog() == true) lrc.Text = dialog.FileName;
         };
-        pathRow.Children.Add(path);
-        pathRow.Children.Add(browse);
-        panel.Children.Add(pathRow);
 
-        var offsetRow = new StackPanel { Orientation = Orientation.Horizontal };
-        offsetRow.Children.Add(new TextBlock { Text = "时间偏移", VerticalAlignment = VerticalAlignment.Center, Width = 78 });
-        var offset = new TextBox { Width = 80, Text = extras.OffsetMs.ToString(CultureInfo.InvariantCulture) };
-        offsetRow.Children.Add(offset);
-        offsetRow.Children.Add(new TextBlock
-        {
-            Text = "歌词比声音快就调大；慢就调小（毫秒）",
-            Margin = new Thickness(8, 0, 0, 0),
-            VerticalAlignment = VerticalAlignment.Center,
-            Opacity = 0.6
-        });
-        panel.Children.Add(offsetRow);
+        var lrcRow = new Grid();
+        lrcRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        lrcRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        Grid.SetColumn(lrc, 0);
+        Grid.SetColumn(browse, 1);
+        lrcRow.Children.Add(lrc);
+        lrcRow.Children.Add(browse);
+        form.AddRow("本地歌词", lrcRow);
+        form.AddDescription("支持 .lrc；中文歌词站常见的 GBK 编码会自动识别。");
 
-        var particleRow = new CheckBox
+        // ---------- 偏移 ----------
+        var offset = new TextBox
         {
-            Content = "换行时粒子聚字",
-            IsChecked = extras.Particle,
-            Margin = new Thickness(0, 10, 0, 2)
+            Text = extras.OffsetMs.ToString(CultureInfo.InvariantCulture),
+            Width = 90,
+            MinHeight = 30,
+            HorizontalAlignment = HorizontalAlignment.Left
         };
-        panel.Children.Add(particleRow);
-        panel.Children.Add(new TextBlock
-        {
-            Text = "只作用于当前歌词，标题与时间不动；开启「减少动效」时不播放。",
-            TextWrapping = TextWrapping.Wrap,
-            Opacity = 0.6,
-            Margin = new Thickness(22, 0, 0, 0)
-        });
+        form.AddRow("时间偏移", offset);
+        form.AddDescription("歌词比声音快就调大；慢就调小（毫秒）。");
 
-        var estimateRow = new CheckBox
-        {
-            Content = "无时间轴时按 4 秒滚动",
-            IsChecked = extras.EstimatePlainLines,
-            Margin = new Thickness(0, 8, 0, 0),
-            ToolTip = "关闭时整段歌词静态显示，不做假同步滚动"
-        };
-        panel.Children.Add(estimateRow);
+        // ---------- 复选框 ----------
+        CardToggle particle = form.AddToggle("换行时粒子聚字", extras.Particle);
+        form.AddDescription("只作用于当前歌词，标题与时间不动；开启「减少动效」时不播放。");
+
+        CardToggle estimate = form.AddToggle("无时间轴时按 4 秒滚动", extras.EstimatePlainLines);
+        form.AddDescription("关闭时整段歌词静态显示，不做假同步滚动。");
 
         // ---------- B 站（可选） ----------
-        panel.Children.Add(new TextBlock
-        {
-            Text = "B 站（可选）",
-            FontWeight = FontWeights.SemiBold,
-            Margin = new Thickness(0, 14, 0, 4)
-        });
+        form.AddDivider();
+        TextBlock biliTitle = form.AddDescription("B 站（可选）");
+        biliTitle.FontWeight = FontWeights.SemiBold;
 
-        var bvRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 4) };
-        bvRow.Children.Add(new TextBlock { Text = "BV 号 / 链接", VerticalAlignment = VerticalAlignment.Center, Width = 78 });
-        var bv = new TextBox { Width = 300, Text = extras.BiliBv ?? "" };
-        bvRow.Children.Add(bv);
-        panel.Children.Add(bvRow);
-        panel.Children.Add(new TextBlock
-        {
-            Text = "填一次 BV 号可避免自动匹配误判；也可以直接粘贴完整视频链接。",
-            TextWrapping = TextWrapping.Wrap,
-            Opacity = 0.6,
-            Margin = new Thickness(78, 0, 0, 6)
-        });
+        var bv = new TextBox { Text = extras.BiliBv ?? "", MinHeight = 30 };
+        form.AddRow("BV 号 / 链接", bv);
+        form.AddDescription("填一次 BV 号可避免自动匹配误判；也可以直接粘贴完整视频链接。");
 
-        var autoRow = new CheckBox
+        CardToggle auto = form.AddToggle("按标题自动匹配 B 站视频", extras.BiliAutoMatch);
+        form.AddDescription("按标题 + UP 主 + 时长匹配；30 秒限流，匹配不确定时不会乱用字幕。");
+
+        // SESSDATA：圆角 / 配色 / 焦点态全部走应用级 PasswordBox 隐式样式（Theme.xaml），
+        // 这里只设尺寸，避免与全局样式形成第二份输入框实现。
+        var sess = new PasswordBox { MinHeight = 30 };
+
+        var sessSave = new Button
         {
-            Content = "按标题自动匹配 B 站视频",
-            IsChecked = extras.BiliAutoMatch
+            Content = "保存",
+            Margin = new Thickness(6, 0, 0, 0),
+            Padding = new Thickness(9, 2, 9, 2)
         };
-        panel.Children.Add(autoRow);
-        panel.Children.Add(new TextBlock
+        var sessClear = new Button
         {
-            Text = "按标题 + UP 主 + 时长匹配；30 秒限流，匹配不确定时不会乱用字幕。",
-            TextWrapping = TextWrapping.Wrap,
-            Opacity = 0.6,
-            Margin = new Thickness(22, 0, 0, 6)
-        });
+            Content = "清除",
+            Margin = new Thickness(6, 0, 0, 0),
+            Padding = new Thickness(9, 2, 9, 2)
+        };
 
-        var sessRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 4, 0, 2) };
-        sessRow.Children.Add(new TextBlock { Text = "SESSDATA", VerticalAlignment = VerticalAlignment.Center, Width = 78 });
-        var sess = new PasswordBox { Width = 200 };
-        var sessSave = new Button { Content = "保存", Margin = new Thickness(6, 0, 0, 0), Padding = new Thickness(9, 2, 9, 2) };
-        var sessClear = new Button { Content = "清除", Margin = new Thickness(6, 0, 0, 0), Padding = new Thickness(9, 2, 9, 2) };
+        var sessRow = new Grid();
+        sessRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        sessRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        sessRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        Grid.SetColumn(sess, 0);
+        Grid.SetColumn(sessSave, 1);
+        Grid.SetColumn(sessClear, 2);
         sessRow.Children.Add(sess);
         sessRow.Children.Add(sessSave);
         sessRow.Children.Add(sessClear);
-        panel.Children.Add(sessRow);
+        form.AddRow("SESSDATA", sessRow);
 
-        var sessStatus = new TextBlock
-        {
-            Text = SecretStore.IsProtected(extras.BiliSessData) ? "已保存（本机加密）" : "未设置",
-            Opacity = 0.6,
-            Margin = new Thickness(78, 0, 0, 0)
-        };
-        panel.Children.Add(sessStatus);
-        panel.Children.Add(new TextBlock
-        {
-            Text = "仅用于 B 站字幕；本机 DPAPI 加密保存，不会写入日志。",
-            TextWrapping = TextWrapping.Wrap,
-            Opacity = 0.6,
-            Margin = new Thickness(78, 0, 0, 0)
-        });
+        TextBlock sessStatus = form.AddDescription(
+            SecretStore.IsProtected(extras.BiliSessData) ? "已保存（本机加密）" : "未设置");
+        // 状态文字对齐到输入框列（与旧布局一致），但颜色 / 字号走 CardSettingsForm 的编辑器主题。
+        sessStatus.Margin = new Thickness(78, 0, 0, 0);
+        form.AddDescription("仅用于 B 站字幕；本机 DPAPI 加密保存，不会写入日志。");
 
-        // 播放 / 暂停：卡片默认鼠标穿透（宿主只能整窗切换 Interactive，无法局部命中），
-        // 所以控制放在可交互的设置里，避免“按钮看得见但点不到”，也不挡住桌面点击。
-        var playRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 10, 0, 2) };
-        var playButton = new Button { Content = "播放 / 暂停", Padding = new Thickness(9, 2, 9, 2) };
-        var playStatus = new TextBlock
-        {
-            Opacity = 0.6,
-            VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(8, 0, 0, 0)
-        };
-        playRow.Children.Add(playButton);
-        playRow.Children.Add(playStatus);
-        panel.Children.Add(playRow);
-        panel.Children.Add(new TextBlock
-        {
-            Text = "控制当前播放会话；B 站网页不支持上/下一首。",
-            TextWrapping = TextWrapping.Wrap,
-            Opacity = 0.6,
-            Margin = new Thickness(0, 0, 0, 0)
-        });
-
-        playButton.Click += async (s, e) =>
-        {
-            playButton.IsEnabled = false;
-            bool supported = true;
-            try
-            {
-                GlobalSystemMediaTransportControlsSessionManager manager =
-                    await GlobalSystemMediaTransportControlsSessionManager.RequestAsync();
-                GlobalSystemMediaTransportControlsSession session = manager?.GetCurrentSession();
-                if (session is null)
-                {
-                    playStatus.Text = "未检测到播放会话";
-                    return;
-                }
-
-                // 先探测能力，不盲目调用；false 是正常分支（源应用没注册该命令）。
-                GlobalSystemMediaTransportControlsSessionPlaybackControls controls =
-                    session.GetPlaybackInfo()?.Controls;
-                if (controls is null || (!controls.IsPlayEnabled && !controls.IsPauseEnabled))
-                {
-                    supported = false;
-                    playStatus.Text = "当前会话不支持控制";
-                    return;
-                }
-
-                bool ok = await session.TryTogglePlayPauseAsync();
-                playStatus.Text = ok ? "已发送播放 / 暂停" : "当前会话不支持控制";
-                if (!ok) supported = false;
-            }
-            catch (Exception ex)
-            {
-                supported = false;
-                playStatus.Text = "控制失败：" + ex.Message;
-                Log.Warn("歌词卡播放控制失败: " + ex.Message);
-            }
-            finally
-            {
-                playButton.IsEnabled = supported;
-            }
-        };
+        // ---------- 播放 / 暂停 ----------
+        // 卡片默认鼠标穿透，控制放在可交互的设置里，避免“按钮看得见但点不到”。
+        var play = new Button { Content = "播放 / 暂停", Padding = new Thickness(9, 2, 9, 2) };
+        var playRow = new StackPanel { Orientation = Orientation.Horizontal };
+        playRow.Children.Add(play);
+        form.AddRow("播放 / 暂停", playRow);
+        TextBlock playStatus = form.AddDescription("");
+        form.AddDescription("控制当前播放会话；B 站网页不支持上/下一首。");
 
         void Commit()
         {
-            extras.Source = source.SelectedIndex == 1 ? "Local" : source.SelectedIndex == 2 ? "Lrclib" : "Auto";
-            extras.LrcPath = (path.Text ?? "").Trim();
+            extras.Source = SourceFromLabel(source.SelectedItem);
+            extras.LrcPath = (lrc.Text ?? "").Trim();
             extras.OffsetMs = int.TryParse(offset.Text, NumberStyles.Integer, CultureInfo.InvariantCulture, out int ms)
                 ? Math.Max(-30000, Math.Min(30000, ms)) : 0;
-            extras.Particle = particleRow.IsChecked == true;
-            extras.EstimatePlainLines = estimateRow.IsChecked == true;
+            extras.Particle = particle.IsChecked == true;
+            extras.EstimatePlainLines = estimate.IsChecked == true;
             extras.BiliBv = (bv.Text ?? "").Trim();
-            extras.BiliAutoMatch = autoRow.IsChecked == true;
+            extras.BiliAutoMatch = auto.IsChecked == true;
             config.SetExtras(SettingsKey, extras);
             onChanged?.Invoke();
         }
 
-        source.SelectionChanged += (s, e) => Commit();
-        path.TextChanged += (s, e) => Commit();
+        lrc.TextChanged += (s, e) => Commit();
         offset.TextChanged += (s, e) => Commit();
-        particleRow.Checked += (s, e) => Commit();
-        particleRow.Unchecked += (s, e) => Commit();
-        estimateRow.Checked += (s, e) => Commit();
-        estimateRow.Unchecked += (s, e) => Commit();
         bv.TextChanged += (s, e) => Commit();
-        autoRow.Checked += (s, e) => Commit();
-        autoRow.Unchecked += (s, e) => Commit();
+        particle.Checked += (s, e) => Commit();
+        particle.Unchecked += (s, e) => Commit();
+        estimate.Checked += (s, e) => Commit();
+        estimate.Unchecked += (s, e) => Commit();
+        auto.Checked += (s, e) => Commit();
+        auto.Unchecked += (s, e) => Commit();
+        source.SelectionChanged += item => Commit();
 
         // SESSDATA 单独走“保存 / 清除”：只在点击保存时加密，不回显、不自动写盘。
         sessSave.Click += (s, e) =>
@@ -355,8 +270,54 @@ public sealed class LyricsCard : RichCardModuleBase, ICardSettingsModule, ICardE
             onChanged?.Invoke();
             sessStatus.Text = "已清除";
         };
-        return panel;
+
+        bool playSupported = true;
+        play.Click += async (s, e) =>
+        {
+            if (!playSupported) return;
+            play.IsEnabled = false;
+            try
+            {
+                GlobalSystemMediaTransportControlsSessionManager manager =
+                    await GlobalSystemMediaTransportControlsSessionManager.RequestAsync();
+                GlobalSystemMediaTransportControlsSession session = manager?.GetCurrentSession();
+                if (session is null)
+                {
+                    playStatus.Text = "未检测到播放会话";
+                    return;
+                }
+
+                // 先探测能力，不盲目调用；false 是正常分支（源应用没注册该命令）。
+                GlobalSystemMediaTransportControlsSessionPlaybackControls controls =
+                    session.GetPlaybackInfo()?.Controls;
+                if (controls is null || (!controls.IsPlayEnabled && !controls.IsPauseEnabled))
+                {
+                    playSupported = false;
+                    playStatus.Text = "当前会话不支持控制";
+                    return;
+                }
+
+                bool ok = await session.TryTogglePlayPauseAsync();
+                playStatus.Text = ok ? "已发送播放 / 暂停" : "当前会话不支持控制";
+                if (!ok) playSupported = false;
+            }
+            catch (Exception ex)
+            {
+                playSupported = false;
+                playStatus.Text = "控制失败：" + ex.Message;
+                Log.Warn("歌词卡播放控制失败: " + ex.Message);
+            }
+            finally
+            {
+                play.IsEnabled = playSupported;
+            }
+        };
+
+        // 根必须是 CardSettingsForm：设置页主题切换时统一走 ICardFormControl.ApplyStyle。
+        form.ApplyStyle(settings?.Style, corner);
+        return form;
     }
+
 
     public string Validate(CardSettings config)
     {
@@ -424,6 +385,19 @@ public sealed class LyricsCard : RichCardModuleBase, ICardSettingsModule, ICardE
     static string NormalizeSource(string value) =>
         string.Equals(value, "Local", StringComparison.OrdinalIgnoreCase) ? "Local"
         : string.Equals(value, "Lrclib", StringComparison.OrdinalIgnoreCase) ? "Lrclib"
+        : "Auto";
+
+    static readonly string[] SourceLabels = { "自动（推荐）", "只用本地歌词", "只从网络获取" };
+
+    static string SourceLabel(string source)
+    {
+        string normalized = NormalizeSource(source);
+        return normalized == "Local" ? SourceLabels[1] : normalized == "Lrclib" ? SourceLabels[2] : SourceLabels[0];
+    }
+
+    static string SourceFromLabel(string label) =>
+        string.Equals(label, SourceLabels[1], StringComparison.Ordinal) ? "Local"
+        : string.Equals(label, SourceLabels[2], StringComparison.Ordinal) ? "Lrclib"
         : "Auto";
 }
 

@@ -1240,7 +1240,7 @@ public sealed class OverlaySurface : Border
         _contourWatch.Stop();
     }
 
-    static DrawingBrush BuildDecorationBrush(string kind, Color color, double density)
+    internal static DrawingBrush BuildDecorationBrush(string kind, Color color, double density)
     {
         double densityValue = Math.Max(0.0, Math.Min(2.0, density));
         double factor = densityValue <= 1.0
@@ -1281,6 +1281,25 @@ public sealed class OverlaySurface : Border
                     new EllipseGeometry(new Point(size / 2, size / 2), 1.1, 1.1));
                 break;
 
+            case "Wuling":
+                {
+                    // 武陵纸纹：横向短纤维 + 两笔淡墨短划。装饰层本身只有 32% 不透明度，
+                    // 颜色又来自 Border 令牌，这里再分两档 alpha，保证只做纸感、不压正文。
+                    size = 36 * factor;
+                    var paper = new DrawingGroup();
+                    Color fiber = Fade(color, 0.45);
+                    Color ink = Fade(color, 0.85);
+
+                    paper.Children.Add(Stroked(new LineGeometry(new Point(2, 7), new Point(20, 6.4)), fiber, 0.6));
+                    paper.Children.Add(Stroked(new LineGeometry(new Point(23, 13), new Point(34, 12.6)), fiber, 0.5));
+                    paper.Children.Add(Stroked(new LineGeometry(new Point(5, 24), new Point(17, 23.4)), fiber, 0.6));
+                    paper.Children.Add(Stroked(new LineGeometry(new Point(20, 30), new Point(33, 29.4)), fiber, 0.5));
+                    paper.Children.Add(Stroked(new LineGeometry(new Point(9, 17), new Point(15, 15.8)), ink, 1.6));
+                    paper.Children.Add(Stroked(new LineGeometry(new Point(25, 4), new Point(30, 3.1)), ink, 1.3));
+                    drawing = paper;
+                    break;
+                }
+
             default:
                 return null;
         }
@@ -1296,13 +1315,20 @@ public sealed class OverlaySurface : Border
         return brush;
     }
 
-    static Drawing Stroked(Geometry geometry, Color color)
+    static Drawing Stroked(Geometry geometry, Color color, double thickness = 1)
     {
-        var pen = new Pen(new SolidColorBrush(color), 1);
+        var pen = new Pen(new SolidColorBrush(color), thickness);
         pen.Freeze();
         var drawing = new GeometryDrawing(null, pen, geometry);
         drawing.Freeze();
         return drawing;
+    }
+
+    /// <summary>只改 alpha、保留色相：纸纹的纤维与淡墨分成两档，避免同一种力度铺满。</summary>
+    static Color Fade(Color color, double factor)
+    {
+        double alpha = Math.Max(0.0, Math.Min(1.0, factor));
+        return Color.FromArgb((byte)Math.Round(color.A * alpha), color.R, color.G, color.B);
     }
 
     static BitmapImage LoadImage(string path)

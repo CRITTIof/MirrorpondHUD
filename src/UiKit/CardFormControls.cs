@@ -227,6 +227,19 @@ public sealed class CardToggle : CheckBox, ICardFormControl
         FontFamily = CardPalette.ResolveFont(s.FontFamily);
         FontSize = Math.Max(10, s.FontSize - 1);
         Foreground = CardPalette.Brush(foreground, 0.92);
+
+        // P9：设置页里的 CheckBox 有全局样式（15px 方框、选中填 Accent）。
+        // 优先直接套它，卡片设置里的勾选框才会和设置窗一致；没有全局样式时
+        // 才回退到本控件原来的 18px 圆角自绘模板。
+        Style global = Application.Current?.TryFindResource(typeof(CheckBox)) as Style;
+        if (global is not null)
+        {
+            ClearValue(Control.TemplateProperty);
+            Style = global;
+            return;
+        }
+
+        Style = null;
         Template = BuildToggleTemplate(
             CardPalette.Brush(foreground, 0.24),
             CardPalette.Brush(tokens.Accent),
@@ -881,6 +894,39 @@ public sealed class CardSettingsForm : StackPanel, ICardFormControl
         var toggle = new CardToggle(null) { IsChecked = value };
         AddRow(label, toggle);
         return toggle;
+    }
+
+    /// <summary>
+    /// 单行文本输入。用普通 <see cref="TextBox"/> 走应用级隐式样式（圆角由设置窗主题提供），
+    /// 不再套 <see cref="CardTextBox"/> 的卡片自绘模板，避免设置页出现两种输入框。
+    /// </summary>
+    public TextBox AddText(string label, string value, double width = 0)
+    {
+        var box = new TextBox
+        {
+            Text = value ?? "",
+            MinHeight = 30,
+            VerticalContentAlignment = VerticalAlignment.Center
+        };
+        if (width > 0) box.Width = width;
+        AddRow(label, box);
+        return box;
+    }
+
+    /// <summary>
+    /// 密码输入。与 <see cref="AddText"/> 同一策略：普通 <see cref="PasswordBox"/>，
+    /// 圆角/配色由 ui-settings 提供的全局 PasswordBox 隐式 Style 决定；没有全局样式时保持系统默认。
+    /// </summary>
+    public PasswordBox AddPassword(string label, double width = 0)
+    {
+        var box = new PasswordBox
+        {
+            MinHeight = 30,
+            VerticalContentAlignment = VerticalAlignment.Center
+        };
+        if (width > 0) box.Width = width;
+        AddRow(label, box);
+        return box;
     }
 
     public CardSelect AddSelect(string label, IEnumerable<string> options, string selected = null)

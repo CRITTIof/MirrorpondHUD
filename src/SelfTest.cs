@@ -1244,8 +1244,8 @@ internal static class SelfTest
             if (!appearanceOk)
                 Log.Warn($"内置卡片外观包不符合预期: {appearances.Count} 个");
 
-            // 设置页外观包：三套都可 Find；arknights 强调必须是文档信号青（不再琥珀），
-            // wuling 的明暗两套 palette 必须覆盖 SettingsTheme 的全部键。
+            // 设置页外观包：三套都可 Find；arknights 用信号青，wuling 用息壤绿；
+            // 明暗两套 palette 必须覆盖 SettingsTheme 的全部键。
             SettingsAppearancePack arknightsSettings = SettingsAppearanceCatalog.Find("arknights");
             SettingsAppearancePack wulingSettings = SettingsAppearanceCatalog.Find("wuling");
             bool settingsAppearanceOk = SettingsAppearanceCatalog.Find("endfield") is not null
@@ -1253,6 +1253,10 @@ internal static class SelfTest
                                      && string.Equals(arknightsSettings.Id, "arknights", StringComparison.Ordinal)
                                      && arknightsSettings.Dark.TryGetValue("Accent", out var arknightsAccent)
                                      && string.Equals(arknightsAccent, "#0098DC", StringComparison.OrdinalIgnoreCase)
+                                     && arknightsSettings.Light.TryGetValue("Accent", out var arknightsLightAccent)
+                                     && string.Equals(arknightsLightAccent, "#0077B6", StringComparison.OrdinalIgnoreCase)
+                                     && arknightsSettings.Dark.TryGetValue("AccentText", out var arknightsAccentText)
+                                     && string.Equals(arknightsAccentText, "#0B0B0C", StringComparison.OrdinalIgnoreCase)
                                      && arknightsSettings.Dark.TryGetValue("Danger", out var arknightsDanger)
                                      && string.Equals(arknightsDanger, "#C82A36", StringComparison.OrdinalIgnoreCase)
                                      && wulingSettings is not null
@@ -1261,12 +1265,44 @@ internal static class SelfTest
                                      && string.Equals(wulingDarkAccent, "#9DBF7A", StringComparison.OrdinalIgnoreCase)
                                      && wulingSettings.Light.TryGetValue("Accent", out var wulingLightAccent)
                                      && string.Equals(wulingLightAccent, "#4F6B3E", StringComparison.OrdinalIgnoreCase)
+                                     && wulingSettings.Dark.TryGetValue("AccentText", out var wulingAccentText)
+                                     && string.Equals(wulingAccentText, "#141210", StringComparison.OrdinalIgnoreCase)
+                                     && PalettesComplete(arknightsSettings)
                                      && PalettesComplete(wulingSettings);
             if (!settingsAppearanceOk)
-                Log.Warn("设置页外观包不完整（arknights 信号青 / wuling 双 palette 或 Find 失败）");
+                Log.Warn("设置页外观包不完整（方舟信号青 / 武陵息壤绿 / 双 palette / Find 失败）");
+
+            // P9：外观包 → 设置页外观联动；marker/纹理/武陵纸纹必须可解析。
+            bool packLinkOk = appearances.TrueForAll(p => !string.IsNullOrEmpty(p.SettingsAppearanceId)
+                                                       && string.Equals(p.SettingsAppearanceId, p.Id, StringComparison.OrdinalIgnoreCase));
+            if (appearances.Exists(p => string.Equals(p.Id, "wuling", StringComparison.OrdinalIgnoreCase)))
+            {
+                var linked = new Settings();
+                packLinkOk = packLinkOk
+                          && AppearanceRuntime.TryApply(linked, AppearanceCatalog.Find("wuling"), out _)
+                          && string.Equals(linked.Behavior.SettingsAppearanceId, "wuling", StringComparison.OrdinalIgnoreCase);
+            }
+            bool markerTextureOk = string.Equals(arknightsSettings.SectionMarker, "\u25E2", StringComparison.Ordinal)
+                                && string.Equals(arknightsSettings.Texture, "Hatch", StringComparison.OrdinalIgnoreCase)
+                                && Math.Abs(arknightsSettings.TextureDensity - 0.35) < 0.001
+                                && string.Equals(wulingSettings.SectionMarker, "\u4E28", StringComparison.Ordinal)
+                                && string.Equals(wulingSettings.Texture, "Wuling", StringComparison.OrdinalIgnoreCase)
+                                && Math.Abs(wulingSettings.TextureDensity - 0.6) < 0.001;
+            bool decorationOk = string.Equals(Settings.NormalizeDecoration("Wuling"), "Wuling", StringComparison.OrdinalIgnoreCase)
+                             && string.Equals(Settings.NormalizeDecoration("paper"), "Wuling", StringComparison.OrdinalIgnoreCase)
+                             && Settings.IsDecoration("Wuling")
+                             && catalog.Exists(p => string.Equals(p.Id, "wuling", StringComparison.OrdinalIgnoreCase)
+                                                 && string.Equals(p.Document?.Industrial?.Decoration, "Wuling", StringComparison.OrdinalIgnoreCase));
+            DrawingBrush wulingBrush = OverlaySurface.BuildDecorationBrush("Wuling", Colors.Gray, 0.6);
+            bool wulingBrushOk = wulingBrush is not null && wulingBrush.IsFrozen;
+            if (!markerTextureOk) Log.Warn("设置页外观 marker / 纹理字段不符合预期");
+            if (!decorationOk) Log.Warn("武陵纸纹 decoration 归一化 / 主题字段不符合预期");
+            if (!wulingBrushOk) Log.Warn("武陵纸纹 DrawingBrush 生成失败或未冻结");
+            if (!packLinkOk) Log.Warn("卡片外观包没有同步 SettingsAppearanceId");
 
             themeCatalogOk = themeCatalogOk && endfieldTheme && arknightsTheme && wulingTheme
-                          && legacyThemesGone && appearanceOk && settingsAppearanceOk;
+                          && legacyThemesGone && appearanceOk && settingsAppearanceOk
+                          && packLinkOk && markerTextureOk && decorationOk && wulingBrushOk;
 
             // X-10：SettingsTheme 的每个键都必须在 Theme.xaml 里存在，否则切明暗会丢色。
             bool paletteOk = true;

@@ -9,7 +9,7 @@
         Background="Transparent"
         FontSize="13"
         UseLayoutRounding="True" SnapsToDevicePixels="True"
-        Icon="/assets/MirrorpondHUDLogoDeepYellow.ico">
+        Icon="/assets/MirrorpondHUDLogoBlack.ico">
     <shell:WindowChrome.WindowChrome>
         <shell:WindowChrome CaptionHeight="60" ResizeBorderThickness="6"
                             GlassFrameThickness="0" CornerRadius="{DynamicResource SettingsWindowRadius}" />
@@ -218,6 +218,11 @@
             <ColumnDefinition Width="*" />
         </Grid.ColumnDefinitions>
 
+        <!-- 设置页纹理层：外观包可通过 SettingsTextureBrush 灌入图案；默认资源是透明画刷（等于没有）。
+             必须是第一个子元素（在内容下方）、不吃鼠标，避免挡文字或影响命中。 -->
+        <Rectangle Grid.ColumnSpan="2" Fill="{DynamicResource SettingsTextureBrush}"
+                   IsHitTestVisible="False" Opacity="0.55" />
+
         <!-- 左栏：品牌 / 导航 / 明暗切换 -->
         <Grid Grid.Column="0">
             <Grid.RowDefinitions>
@@ -228,8 +233,15 @@
 
             <StackPanel Orientation="Horizontal" Margin="24,26,18,0" Background="Transparent"
                         MouseLeftButtonDown="TitleBarMouseDown">
-                <Image x:Name="BrandLogo" Source="/assets/MirrorpondHUDLogoDeepYellow.png" Width="58" Height="58"
-                       VerticalAlignment="Center" RenderOptions.BitmapScalingMode="HighQuality" />
+                <!-- Logo 改成单色遮罩：黑色 PNG 只提供 alpha 轮廓，Fill 用 Accent，
+                     换强调色 / 明暗 / 外观包时自动跟色，不用再维护两套彩图。 -->
+                <Rectangle x:Name="BrandLogo" Width="58" Height="58"
+                           Fill="{DynamicResource Accent}" VerticalAlignment="Center"
+                           RenderOptions.BitmapScalingMode="HighQuality">
+                    <Rectangle.OpacityMask>
+                        <ImageBrush ImageSource="/assets/MirrorpondHUDLogoBlack.png" Stretch="Uniform" />
+                    </Rectangle.OpacityMask>
+                </Rectangle>
                 <StackPanel Margin="14,0,0,0" VerticalAlignment="Center">
                     <TextBlock Text="Mirrorpond" FontSize="14" FontWeight="SemiBold"
                                Foreground="{DynamicResource Accent}" />
@@ -992,6 +1004,7 @@
                                 <ComboBoxItem Content="45° 斜纹" Tag="Hatch" ToolTip="危险或施工标记" />
                                 <ComboBoxItem Content="半调网点" Tag="Halftone" ToolTip="标题条渐隐" />
                                 <ComboBoxItem Content="等高线" Tag="Contour" ToolTip="地形图" />
+                                <ComboBoxItem Content="武陵纸纹" Tag="Wuling" ToolTip="宣纸纤维 + 淡墨短笔触" />
                             </ComboBox>
                         </Grid>
 

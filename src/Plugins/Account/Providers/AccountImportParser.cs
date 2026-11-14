@@ -157,9 +157,9 @@ internal static class AccountImportParser
         if (result.MiCookie.Length > 0) result.Recognized.Add("米哈游 Cookie");
         if (result.KuroToken.Length > 0) result.Recognized.Add("库洛 token");
         if (result.SklandCred.Length > 0 && result.SklandSalt.Length > 0)
-            result.Recognized.Add("森空岛 cred+salt");
-        else if (result.SklandCred.Length > 0) result.Recognized.Add("森空岛 cred");
-        else if (result.SklandSalt.Length > 0) result.Recognized.Add("森空岛 salt");
+            result.Recognized.Add("方舟 / 终末地 登录凭据");
+        else if (result.SklandCred.Length > 0) result.Recognized.Add("方舟 / 终末地 登录凭据（缺密钥）");
+        else if (result.SklandSalt.Length > 0) result.Recognized.Add("方舟 / 终末地 登录密钥（缺凭据）");
         if (result.KuroDevCode.Length > 0) result.Recognized.Add("设备码 devCode");
     }
 

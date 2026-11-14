@@ -22,6 +22,13 @@ public sealed class AppearancePack
     public string Name = "";
     public string Description = "";
     public string ThemeId = "";
+
+    /// <summary>
+    /// P9：本包同时携带的设置页外观 id（写入 <see cref="BehaviorSettings.SettingsAppearanceId"/>）。
+    /// 空 = 不覆盖用户单独选的设置页外观；内置三包都填成与卡片包一致的 id。
+    /// </summary>
+    public string SettingsAppearanceId = "";
+
     public EndfieldStyleSettings Chrome = new();
 }
 
@@ -65,7 +72,7 @@ public static class AppearanceCatalog
         {
             // 当前 settings.json 的外观导出成 docs/themes/endfield.mptheme，包与主题共用 endfield 这个 id；
             // chrome 全开 = 终末地 M2–M8 原观感（阴影 / 选中条 / 按钮 / 分段进度 / 编号页脚 / 角括号 / 切角）。
-            Make(DefaultId, "终末地", "当前外观：暖黑、纸白、信号黄、切角/边缘条。", DefaultId, true),
+            Make(DefaultId, "终末地", "当前外观：暖黑、纸白、信号黄、切角/边缘条。", DefaultId, true, DefaultId),
 
             // 罗德岛：直角钢板 + 4px 色条 + 1px 细框；不用环境阴影、不用角括号（docs/UI/arknights.md §2 / §3.5）。
             new AppearancePack
@@ -74,6 +81,7 @@ public static class AppearanceCatalog
                 Name = "明日方舟 · 罗德岛",
                 Description = "黑白灰钢板、4px 色条、1px 细框、单一信号青；来自罗德岛终端。",
                 ThemeId = "arknights",
+                SettingsAppearanceId = "arknights",
                 Chrome = new EndfieldStyleSettings
                 {
                     Shadow = false,
@@ -93,6 +101,7 @@ public static class AppearanceCatalog
                 Name = "武陵",
                 Description = "暖墨、宣纸、朱砂与息壤绿；区域风格纸片，不是第二套终末地。",
                 ThemeId = "wuling",
+                SettingsAppearanceId = "wuling",
                 Chrome = new EndfieldStyleSettings
                 {
                     Shadow = false,
@@ -136,13 +145,15 @@ public static class AppearanceCatalog
         return packs.Count > 0 ? packs[0] : null;
     }
 
-    static AppearancePack Make(string id, string name, string description, string themeId, bool chrome) =>
+    static AppearancePack Make(string id, string name, string description, string themeId, bool chrome,
+                               string settingsAppearanceId) =>
         new AppearancePack
         {
             Id = id,
             Name = name,
             Description = description,
             ThemeId = themeId,
+            SettingsAppearanceId = settingsAppearanceId,
             Chrome = new EndfieldStyleSettings
             {
                 Shadow = chrome,
@@ -197,6 +208,13 @@ public static class AppearanceRuntime
             CutCorners = src.CutCorners,
             FooterText = src.FooterText
         };
+        // P9：选卡片外观包时同步设置页外观；空串表示不覆盖（保留用户单独选的设置页外观）。
+        if (!string.IsNullOrWhiteSpace(pack.SettingsAppearanceId))
+        {
+            settings.Behavior ??= new BehaviorSettings();
+            settings.Behavior.SettingsAppearanceId = pack.SettingsAppearanceId.Trim();
+        }
+
         settings.Style.AppearanceId = pack.Id;
         settings.Style.ThemeName = pack.Name;
         return true;

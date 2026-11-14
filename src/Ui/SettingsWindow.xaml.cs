@@ -163,6 +163,9 @@ public partial class SettingsWindow : Window
         if (_navMotionHooked) return;
         _navMotionHooked = true;
 
+        // 模板可能在加载期间已被外观包换过一次：先清旧部件缓存，下面按当前模板重新解析。
+        SettingsMotion.ResetNavCache();
+
         for (int i = 0; i < NavList.Items.Count; i++)
         {
             ListBoxItem item = NavListItem(i);
@@ -172,6 +175,23 @@ public partial class SettingsWindow : Window
             captured.MouseEnter += (sender, e) => SettingsMotion.NavHover(captured, true);
             captured.MouseLeave += (sender, e) => SettingsMotion.NavHover(captured, false);
             SettingsMotion.NavSelected(captured, captured.IsSelected, animate: false);
+        }
+    }
+
+    /// <summary>
+    /// 换完导航项模板后重放选中态：模板部件已经是新实例，SettingsMotion 的缓存必须清空，
+    /// 否则选中底块 / 指示条仍写在旧模板的 Border 上。先强制一轮布局，保证新模板部件已生成。
+    /// </summary>
+    void RefreshNavSelection()
+    {
+        if (NavList is null) return;
+        NavList.UpdateLayout();
+        SettingsMotion.ResetNavCache();
+        for (int i = 0; i < NavList.Items.Count; i++)
+        {
+            ListBoxItem item = NavListItem(i);
+            if (item is null) continue;
+            SettingsMotion.NavSelected(item, item.IsSelected, animate: false);
         }
     }
 
@@ -602,12 +622,17 @@ public partial class SettingsWindow : Window
             Style nav = SettingsAppearanceRuntime.ResolveNavItemStyle(pack)
                         ?? TryFindResource("SettingsNavItem") as Style;
             if (nav is not null) NavList.ItemContainerStyle = nav;
+            // 样式换了，模板部件也换新：清缓存并立即重放选中态，否则选中底块 / 指示条会消失。
+            RefreshNavSelection();
         }
 
         // W4-03：外观包换了 WindowRadius 之后，边框圆角与内容裁切要一起重算。
         UpdateFrameClip();
         // W4-22：卡片标题栏圆角同源，也要按新令牌刷新。
         foreach (CardEditor editor in _editors) editor.RefreshHeaderCorner();
+
+        // P9：设置页明暗 / 外观包变化后，卡片编辑器区块也要换到新的设置页配色。
+        RefreshEditorThemes();
     }
 
     void UpdateSettingsTheme(Settings settings)
@@ -624,36 +649,21 @@ public partial class SettingsWindow : Window
         UpdateBrandLogo();
     }
 
-    /// <summary>暗色标题栏用纯黄，浅色用深黄；窗口图标同步换，任务栏不再固定成一种颜色。</summary>
+    /// <summary>
+    /// 品牌标识（2.49.x）：标题栏 Logo 已改成「黑色遮罩 + Accent 填充」（XAML 定义，换明暗/外观包
+    /// 自动跟色），这里只负责窗口图标。外部可见图标统一黑色，任务栏不再按明暗切两种黄色。
+    /// </summary>
     void UpdateBrandLogo()
     {
-        if (BrandLogo is null) return;
-        string png = _settingsDark
-            ? "assets/MirrorpondHUDLogoYellow.png"
-            : "assets/MirrorpondHUDLogoDeepYellow.png";
-        string ico = _settingsDark
-            ? "assets/MirrorpondHUDLogoYellow.ico"
-            : "assets/MirrorpondHUDLogoDeepYellow.ico";
+        const string icon = "assets/MirrorpondHUDLogoBlack.ico";
         try
         {
-            BrandLogo.Source = LoadBitmap(png);
-            Icon = LoadLargestIconFrame(ico);
+            Icon = LoadLargestIconFrame(icon);
         }
         catch (Exception ex)
         {
-            Log.Warn($"设置标题栏 logo 加载失败({png}): {ex.Message}");
+            Log.Warn($"设置窗口图标加载失败({icon}): {ex.Message}");
         }
-    }
-
-    static BitmapImage LoadBitmap(string asset)
-    {
-        var image = new BitmapImage();
-        image.BeginInit();
-        image.UriSource = new Uri("pack://application:,,,/" + asset, UriKind.Absolute);
-        image.CacheOption = BitmapCacheOption.OnLoad;
-        image.EndInit();
-        image.Freeze();
-        return image;
     }
 
     /// <summary>ICO 解码器按帧保存多尺寸；取最大一帧给 Window.Icon，避免系统先取到 16px 帧。</summary>

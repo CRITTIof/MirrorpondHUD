@@ -1,4 +1,4 @@
-﻿# UiKit 控件速查表
+# UiKit 控件速查表
 
 > **动手写 UI 之前先查这张表。** 目标是把"这功能是不是已经有控件了"的检索成本压到 30 秒以内，避免同一套视觉再写一遍。
 >
@@ -70,18 +70,18 @@
 | `CardButton` | `CardButton.cs:34` | 主题化按钮（普通/主操作/危险，支持选中态） | 构造 `(text, tone)`、`Text`、`Tone`、`SetActive`、`ApplyStyle` | 🟢 | 优先复用 |
 | `CardButtonTone` | `CardButton.cs:13` | 按钮语气枚举 | `Normal`/`Primary`/`Danger` | 🟢 | 优先复用 |
 | `CardInput` | `CardInput.cs:14` | 单行/多行输入 + 占位文字 + 回车提交 + 错误态 | `Text`、`Placeholder`、`Submit`、`Submitted`、`SetError` | 🟢 | 优先复用 |
-| `CardTextBox` | `CardTextBox.cs:13` | 裸主题化 `TextBox`（无占位/边框容器，给复合控件当内芯） | `ApplyStyle` | 🔵 | 需要纯输入框时用（原唯一直接消费者已删除，仍被 `CardInput`/`CardNumberInput` 使用） |
+| `CardTextBox` | `CardTextBox.cs:13` | 裸主题化 `TextBox`（无占位/边框容器，给复合控件当内芯） | `ApplyStyle` | 🔵 | 复合控件内芯用；设置表单请用 `CardSettingsForm.AddText/AddPassword`（走全局 TextBox/PasswordBox Style） |
 | `CardEditorNotifier` | `CardEditorNotifier.cs:13` | 设置区块的"已改动"通知器（`INotifyPropertyChanged` + 回调） | `Raise`、`MarkChanged`、`PropertyChanged` | 🟢 | 优先复用 |
 
 ## 4. 表单
 
 | 类型 | 文件:行 | 用途 | 关键成员 | 状态 | 结论 |
 | --- | --- | --- | --- | --- | --- |
-| `CardSettingsForm` | `CardFormControls.cs:817` | 设置区块容器：行 + 说明 + 分隔线 + 一行式 Add* 工厂 | `AddRow`、`AddSlider`、`AddToggle`、`AddSelect`、`AddNumber`、`AddColor`、`AddSegmented`、`AddDescription`、`AddDivider` | 🟢 | **首选**（设置窗/卡片设置都走它） |
+| `CardSettingsForm` | `CardFormControls.cs:842` | 设置区块容器：行 + 说明 + 分隔线 + 一行式 Add* 工厂 | `AddRow`、`AddText`、`AddPassword`、`AddSlider`、`AddToggle`、`AddSelect`、`AddNumber`、`AddColor`、`AddSegmented`、`AddDescription`、`AddDivider` | 🟢 | **首选**（设置窗/卡片设置都走它） |
 | `ICardFormControl` | `CardFormControls.cs:18` | 表单控件统一契约（`ApplyStyle`） | `ApplyStyle(style, cornerRadius)` | 🔵 | 新表单控件必须实现 |
 | `CardFormRow` | `CardFormControls.cs:770` | 一行：左标题 + 右内容 | `Label`、`ContentElement` | 🔵 | 用 `CardSettingsForm.AddRow` |
 | `CardSlider` | `CardFormControls.cs:27` | 滑杆 + 数值显示 | `Value`、`Minimum`、`Maximum`、`Step`、`ValueFormat`、`ValueChanged` | 🔵 | 优先复用 |
-| `CardToggle` | `CardFormControls.cs:205` | 方形勾选框 + 文案（继承 `CheckBox`） | `Text`、`IsChecked` | 🔵 | 优先复用 |
+| `CardToggle` | `CardFormControls.cs:205` | 勾选框（继承 `CheckBox`）：优先套应用级全局 CheckBox Style，全局缺失时才回退自绘 18px 模板 | `Text`、`IsChecked` | 🔵 | 优先复用（设置页统一样式） |
 | `CardSelect` | `CardFormControls.cs:269` | 主题化下拉（标题 + `ComboBox`） | `Label`、`ItemsSource`、`SelectedItem`、`SelectionChanged`、`InnerComboBox` | 🟢 | 优先复用 |
 | `CardNumberInput` | `CardFormControls.cs:445` | 数字输入，失焦/回车提交并夹紧 | `Value`、`Minimum`、`Maximum`、`ValueFormat`、`ValueChanged` | 🔵 | 优先复用 |
 | `CardColorPicker` | `CardFormControls.cs:539` | 颜色选择：色块预览 + `#AARRGGBB` 输入 | `Value`、`ValueChanged`、`InnerTextBox` | 🔵 | 优先复用（系统级取色用 `HudColorPicker`） |

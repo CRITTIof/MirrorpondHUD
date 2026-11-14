@@ -1,4 +1,4 @@
-﻿# DLL 卡片插件开发指南（2.24.0+）
+# DLL 卡片插件开发指南（2.24.0+）
 
 本文面向要在 MirrorpondHUD 里添加**运行时卡片插件**的开发者。插件是一个独立的 .NET 8 WPF 类库（DLL），
 通过 `plugins/cards/<id>/manifest.json` 被宿主加载，可以贡献文字卡或富内容卡，并复用宿主的设置页、
@@ -22,7 +22,7 @@
 
 ## 0. 内置卡片就是插件（2.16.0+）
 
-从 2.16.0 起，宿主程序集里**没有**任何具体卡片实现：信息与文本 / 数据仪表 / 命令行 / 媒体 / 歌词 / 森空岛账号 / AI 对话 / 文件中转站 / 音频可视化
+从 2.16.0 起，宿主程序集里**没有**任何具体卡片实现：信息与文本 / 数据仪表 / 命令行 / 媒体 / 歌词 / 游戏账号 / AI 对话 / 文件中转站 / 音频可视化
 9 张内置卡都在 `src/Plugins/<Name>/` 里，各自编成 `MirrorpondHUD.Cards.<Name>.dll` + `manifest.json`
 （id `builtin.*`，`apiVersion=2`）。宿主构建 / 发布时把它们复制到 `<exe>/plugins/cards/builtin.*/`，
 启动时和用户插件一起由 `CardPluginLoader.LoadAll()` 加载；干净环境的启动日志是
@@ -364,6 +364,32 @@ public sealed class MyEditor : ICardEditorSection
 - `ICardSettingsValidator.Validate(config)`：返回错误文案或 null；
 - `ICardSummary.Summary(config)`：设置页标题右侧摘要；
 - `ICardSettingsModule.InitializeCard(config)`：补默认值、夹紧范围。
+
+### 5.3 设置编辑器必须用 UiKit 表单控件（P9）
+
+设置页里的卡片设置区块由 **设置页自己的调色板** 驱动，不是卡片本体的主题：
+
+- 宿主传给 `CreateEditor` 的 `Settings` 是副本，其中 `Style` 已替换为设置页配色
+  （浅色 / 深色设置页各自的 TextPrimary、CardBg、Accent…），`Overlay.CornerRadius` 换成设置页内层圆角；
+- 因此**禁止**在 `CreateEditor` 里 `new TextBlock / TextBox / CheckBox / ComboBox` 后手写颜色，
+  也不要拿 `settings.Style.Foreground` 去自绘样式。浅色设置页里会变成“浅色文字压浅色底”，
+  换外观包时也不会跟着更新；
+- 一律使用 UiKit 的 `CardSettingsForm` / `CardToggle` / `CardTextBox` / `CardSelect` /
+  `CardSlider` / `CardNumberInput` 等 `ICardFormControl` 控件，并在末尾调用
+  `form.ApplyStyle(settings.Style, settings.Overlay.CornerRadius)`；
+- 确实需要自绘（媒体预览、列表等）时，至少实现 `ICardFormControl` 并在 `ApplyStyle` 里
+  重设全部颜色；否则设置页切换明暗 / 外观包时，宿主只能整块重建你的编辑器（会丢焦点与滚动位置）。
+
+```csharp
+public FrameworkElement CreateEditor(CardSettings config, Settings settings, Action onChanged)
+{
+    var form = new CardSettingsForm();
+    form.AddToggle("显示单位", ...);
+    form.AddSelect("模式", new[] { "Auto", "Manual" }, ...);
+    form.ApplyStyle(settings.Style, settings.Overlay.CornerRadius);   // 必须
+    return form;
+}
+```
 
 ---
 

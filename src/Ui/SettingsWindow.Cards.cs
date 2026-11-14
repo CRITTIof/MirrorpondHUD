@@ -25,6 +25,8 @@ public partial class SettingsWindow
 {
     readonly List<CardEditor> _editors = new();
     readonly Dictionary<string, bool> _expanded = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>上次推给卡片编辑器的设置页配色签名；没变就不重建区块（P9）。</summary>
+    string _editorThemeSignature = "";
     CardEditor _dragEditor;
     Point _dragStart;
     CardDragAdorner _dragAdorner;
@@ -36,11 +38,14 @@ public partial class SettingsWindow
     {
         _editors.Clear();
 
+        // P9：卡片编辑器看到的是「设置页外观」的副本，不是卡片本体的 Style（见 BuildEditorSettings）。
+        Settings editorSettings = BuildEditorSettings();
+
         foreach (CardSettings config in _working.Cards)
         {
             if (!_expanded.TryGetValue(config.Id, out var expanded)) expanded = true;
 
-            var editor = new CardEditor(config, CardRegistry.Get(config.Kind), _working, expanded);
+            var editor = new CardEditor(config, CardRegistry.Get(config.Kind), editorSettings, expanded);
             string id = config.Id;
             editor.PropertyChanged += (s, e) =>
             {
@@ -670,5 +675,77 @@ public partial class SettingsWindow
         }
 
         combo.SelectedIndex = -1;
+    }
+
+    // ==================== 设置页配色 → 卡片编辑器（P9） ====================
+
+    /// <summary>
+    /// 卡片编辑器用的设置副本：深拷贝 <c>_working</c> 后只替换 Style 与 Overlay.CornerRadius，
+    /// 插件设置区块因此跟随设置页配色，不再把卡片本体的暖黑 / 白字带进浅色设置页。
+    ///
+    /// Cards 列表必须指回宿主当前树：插件通过 <c>settings.Cards</c> 落盘时不能写进副本（AGENTS §6.2），
+    /// 其余分区（Cli / Data / Behavior / Hotkeys）保留副本，插件读到的都是当前值。
+    /// </summary>
+    Settings BuildEditorSettings()
+    {
+        StyleSettings style = SettingsEditorTheme.Create();
+        double radius = SettingsEditorTheme.CornerRadius();
+
+        if (_working is null) return new Settings { Style = style, Overlay = new OverlaySettings { CornerRadius = radius } };
+
+        Settings editorSettings;
+        if (TryClone(_working, out var clone, out var error) && clone is not null)
+        {
+            editorSettings = clone;
+        }
+        else
+        {
+            // 克隆失败时退回浅拷贝：至少颜色正确，且绝不能改 _working.Style（那是用户的卡片主题）。
+            Log.Warn($"卡片编辑器设置副本克隆失败，改用浅拷贝: {error}");
+            editorSettings = new Settings
+            {
+                SchemaVersion = _working.SchemaVersion,
+                Overlay = new OverlaySettings { CornerRadius = radius },
+                Cli = _working.Cli,
+                Data = _working.Data,
+                Behavior = _working.Behavior,
+                Hotkeys = _working.Hotkeys,
+                Cards = _working.Cards
+            };
+        }
+
+        editorSettings.Style = style;
+        editorSettings.Overlay ??= new OverlaySettings();
+        editorSettings.Overlay.CornerRadius = radius;
+        editorSettings.Cards = _working.Cards;
+        return editorSettings;
+    }
+
+    /// <summary>
+    /// 设置页明暗 / 外观包切换后刷新卡片编辑器配色：优先对实现 ICardFormControl 的区块重新
+    /// ApplyStyle；有区块不是样式感知控件（插件自绘）就整表重建一次，绝不留下上一套配色。
+    /// LoadUi 期间的调用直接跳过——它自己会在末尾 RebuildCardList，避免重复重建。
+    /// </summary>
+    void RefreshEditorThemes()
+    {
+        if (_editors.Count == 0 || _suppress || _working is null) return;
+
+        Settings editorSettings = BuildEditorSettings();
+        double radius = editorSettings.Overlay.CornerRadius;
+
+        // 只有编辑器配色真的变了才动控件：ThemePreviewBgChanged 等路径会频繁调
+        // ApplySettingsAppearance，但 palette 没变，没必要整表重建（P9）。
+        string signature = Json.Serialize(editorSettings.Style) + "|" + radius.ToString("0.##");
+        if (string.Equals(signature, _editorThemeSignature, StringComparison.Ordinal)) return;
+        _editorThemeSignature = signature;
+
+        bool rebuild = false;
+        foreach (CardEditor editor in _editors)
+        {
+            if (!editor.UpdateEditorStyle(editorSettings.Style, radius))
+                rebuild = true;
+        }
+
+        if (rebuild) RebuildCardList();
     }
 }

@@ -1331,3 +1331,56 @@ P2 87 项与 P3 62 项覆盖玻璃线程、媒体状态机、文本布局、插�
 - `HudDialog` 的 `icon`/`showIcon` 死参数未删（插件 ABI，需先 `[Obsolete]`）；
   `ThemeResolver` 默认前景与 `#E6EDF3` 未合并（跨 Contracts）；宿主第三份 `ParseStretch` 未动。
 - 插件程序集无新增单测：`tests` 只 `ProjectReference` 宿主，补断言需下沉 Contracts（ABI 变更）。
+
+---
+
+## 30. v2.50.0（设置页一致性、外观包/纹理、账号文案与 2.50 收口，未推送）
+
+### 设置页一致性
+
+- 新增 `src/Ui/SettingsEditorTheme.cs`：从设置页当前 palette 生成 `StyleSettings`，`CardEditor` 用
+  “深拷贝 Settings + 只替换 Style/CornerRadius + Cards 指回 live 树”注入；卡片设置区块不再复用卡片
+  主题的暖黑/白字，浅色设置页的标签/说明恢复深色。`UpdateEditorStyle` 对 `ICardFormControl` 重 ApplyStyle，
+  非表单编辑器整表重建（配色签名去重）。
+- `CardToggle` 优先使用应用级全局 `CheckBox` Style，统一为 15px 方框/强调填充；移除卡片自绘复选框的
+  第二套观感。`CardSettingsForm` 新增 `AddText`/`AddPassword`；歌词卡设置改为 `CardSettingsForm` +
+  全局 TextBox/PasswordBox，SESSDATA 不再是直角自绘密码框。
+- `Theme.xaml` 新增全局 `PasswordBox` 圆角 6 Style（焦点强调色/禁用态/Selection/Caret），
+  TextBox/CheckBox/PasswordBox 三条链路统一。
+- 设置标题栏 Logo 改为黑色 PNG 的 alpha 遮罩 + `Accent` 填充，随主题/外观包自由换色，和标题文字一致；
+  设置窗/Overlay/托盘/`ApplicationIcon` 的外部可见图标统一黑色。
+- 设置分组标题 `//` 改为 `{DynamicResource SettingsSectionMarker}`，由外观包给 marker
+  （终末地 `//`、方舟 `◢`、武陵 `丨`）。
+- 新增设置页纹理层 Rectangle（`SettingsTextureBrush`，不挡文字/不吃鼠标），外观包可声明
+  `Texture/TextureDensity`。
+- 侧边栏选中态恢复到参考图：主题色 Accent 填充 + 行内左侧 3px/4px 强调条；方舟导航条从窗口最左
+  移回行内 14px；切换外观包后 `SettingsMotion.ResetNavCache()` 清理模板部件缓存并重放选中态。
+
+### 外观包 / 纹理
+
+- `AppearancePack` 新增 `SettingsAppearanceId`，三包分别指向 endfield/arknights/wuling；
+  `AppearanceRuntime.TryApply` 同步写 `Behavior.SettingsAppearanceId`，选卡片外观包即同步设置页外观。
+- `SettingsAppearancePack` 新增 `SectionMarker`/`Texture`/`TextureDensity`；
+  arknights 用 Hatch、wuling 用 Wuling 纸纹；endfield 保持无纹理。
+- `Settings.NormalizeDecoration` 增加 `Wuling`（别名 `paper`）；`OverlaySurface.BuildDecorationBrush`
+  新增武陵纸纹（宣纸纤维 + 淡墨短笔触，低对比）；`wuling.mptheme` 装饰切到 `Wuling`。
+- 保留信号青方舟 palette 与息壤绿武陵 palette；只说选中态的几何/强调修复，不改主题色。
+
+### 账号卡
+
+- `DisplayName`/`summary`/页脚/manifest/README 从“森空岛 · 账号状态”改为“游戏账号状态”，
+  森空岛只作为方舟/终末地的具体链路名出现在高级说明。
+- 设置页按普通玩家重排：选游戏 → 扫码或从剪贴板导入 → 只读显示；方舟突出扫码，
+  鸣潮突出库街区网页复制 + 自动查角色，米哈游突出米游社 Cookie + UID/区服；
+  `cred/salt/token` 等术语下沉到“高级”字段。
+- DPAPI、导入解析、库洛角色列表、只读约束、数据项/显示模型保持不变。
+
+### 版本与验证
+
+- 宿主 **2.50.0**；账号卡 **1.6.0**，歌词卡 **1.4.0**，数据仪表 1.2.0，音频可视化 1.0.0。
+- `dotnet build -c Release` 0 警告 0 错误（9 张卡）；`--selftest --isolated` 退出 0；纯逻辑测试 29/29；
+  `dotnet format --verify-no-changes` 通过；空 catch 棘轮 31/31。
+- 截图：浅色 Data 卡设置（标签深色、方框复选框、圆角下拉）；
+  方舟/武陵浅色设置页（信号青/息壤绿选中条在行内、marker 与纸纹可见）；歌词浅色设置（圆角输入/密码/统一复选框）。
+- 已知边界：非 `ICardFormControl` 的自绘编辑器（Chat/Command/DropStation）在切明暗/外观包时走整表重建，
+  可能丢焦点/滚动位置；黑色外部图标在深色任务栏对比度偏低（按“统一黑色”要求）。

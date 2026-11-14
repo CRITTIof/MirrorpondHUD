@@ -427,6 +427,13 @@ internal static class SettingsMotion
         element.BeginAnimation(UIElement.OpacityProperty, fade);
     }
 
+    /// <summary>
+    /// 切换导航项模板后清空模板部件缓存。换 ItemContainerStyle 时 ListBoxItem 实例通常不变，
+    /// 但 Fill / Bar / HoverFill 已被新模板重建；旧缓存继续写只会驱动已从可视树摘掉的元素，
+    /// 表现成“选中态没有底块 / 指示条”。调用方换完样式后调本方法，再重放 NavSelected。
+    /// </summary>
+    public static void ResetNavCache() => Navs.Clear();
+
     static NavSlot NavOf(DependencyObject item)
     {
         if (Navs.TryGetValue(item, out NavSlot cached)) return cached;

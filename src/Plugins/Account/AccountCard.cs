@@ -169,8 +169,8 @@ public sealed class AccountExtras
 }
 
 /// <summary>
-/// 森空岛 / 库街区 / 米游社账号状态卡：一次只显示一个游戏，数据项与样式都可配置。
-/// 全部只读 GET/POST 查询；不实现签到、抽卡、战斗等任何写接口，凭据只存本机。
+/// 游戏账号状态卡（方舟 / 终末地 / 鸣潮 / 原神 / 星铁 / 绝区零）：一次只显示一个游戏，
+/// 数据项与样式都可配置。全部只读查询；不实现签到、抽卡、战斗等任何写接口，凭据只存本机。
 /// </summary>
 public sealed class AccountCard : RichCardModuleBase, ICardSettingsModule, ICardEditorSection,
                                   ICardSelfTest, ICardSummary
@@ -206,7 +206,7 @@ public sealed class AccountCard : RichCardModuleBase, ICardSettingsModule, ICard
     };
 
     public override string Kind => "account";
-    public override string DisplayName => "森空岛 · 账号状态";
+    public override string DisplayName => "游戏账号状态";
     public override string Icon => Icons.Agent;
     public override int Order => 40;
     public override bool NeedsMouseInput => true;
@@ -256,7 +256,11 @@ public sealed class AccountCard : RichCardModuleBase, ICardSettingsModule, ICard
             onChanged?.Invoke();
         }
 
-        panel.Children.Add(Hint("只读展示所选游戏的动态数据，不签到、不抽卡、不修改账号。凭据只保存在本机。"));
+        // 先说怎么用，再说字段：普通玩家只需要「选游戏 → 导入/扫码 → 看数据」。
+        panel.Children.Add(Hint("用法：选游戏 → 从剪贴板导入或扫码 → 只读显示。\n"
+                                + "方舟 / 终末地：点「扫码登录」用森空岛 App 扫一下。\n"
+                                + "鸣潮：在库街区网页登录后复制登录信息，点「从剪贴板导入凭据」。\n"
+                                + "原神 / 星铁 / 绝区零：在米游社网页登录后复制 Cookie，点「从剪贴板导入凭据」。"));
 
         // ---------- 便捷导入：粘贴一次凭据（只解析 + 只读角色列表，不发游戏数据请求） ----------
         var importButton = new Button
@@ -266,7 +270,7 @@ public sealed class AccountCard : RichCardModuleBase, ICardSettingsModule, ICard
             HorizontalAlignment = HorizontalAlignment.Left,
             Margin = new Thickness(0, 0, 0, 4)
         };
-        var importState = Hint("支持 cURL / Cookie 头 / 裸 Cookie / JSON / token 头；只填识别出的字段，不会覆盖其它凭据。");
+        var importState = Hint("粘贴从网页或工具里复制的登录信息，会自动识别并加密保存；只填识别出的字段。");
         var roleHost = new StackPanel { Margin = new Thickness(0, 0, 0, 6) };
         panel.Children.Add(importButton);
         panel.Children.Add(importState);
@@ -333,9 +337,9 @@ public sealed class AccountCard : RichCardModuleBase, ICardSettingsModule, ICard
             Commit();
         }
 
-        // ---------- 凭据：随游戏重建 ----------
+        // ---------- 登录与绑定：随游戏重建 ----------
         var credHost = new StackPanel();
-        panel.Children.Add(Label("连接凭据"));
+        panel.Children.Add(Label("登录与绑定"));
         panel.Children.Add(credHost);
 
         void RebuildCredentials()
@@ -344,6 +348,7 @@ public sealed class AccountCard : RichCardModuleBase, ICardSettingsModule, ICard
             if (!string.IsNullOrWhiteSpace(extras.SecretError))
                 credHost.Children.Add(Hint("上次加密失败已清空的字段：" + extras.SecretError + "（明文不会保存，请重新填写）"));
             string game = AccountExtras.NormalizeGame(extras.Game);
+            credHost.Children.Add(Hint(CredentialHintFor(game)));
             if (game == AccountExtras.GameArknights || game == AccountExtras.GameEndfield)
                 BuildSklandCredentials(credHost, extras, settings, Commit);
             else if (game == AccountExtras.GameKuro)
@@ -488,15 +493,15 @@ public sealed class AccountCard : RichCardModuleBase, ICardSettingsModule, ICard
         loginRow.Children.Add(loginState);
         host.Children.Add(loginRow);
 
-        var cred = SecretEditor(host, "登录凭据 cred", () => extras.Cred,
+        var cred = SecretEditor(host, "登录凭据（高级）", () => extras.Cred,
             stored => { extras.Cred = stored; AccountSecrets.ClearFailure(extras, AccountSecrets.CredField); }, commit);
-        var salt = SecretEditor(host, "凭据密钥 salt", () => extras.Salt,
+        var salt = SecretEditor(host, "登录密钥（高级）", () => extras.Salt,
             stored => { extras.Salt = stored; AccountSecrets.ClearFailure(extras, AccountSecrets.SaltField); }, commit);
 
         var uid = new TextBox { Text = extras.Uid ?? "", Width = 160 };
-        host.Children.Add(Label("方舟 UID（可留空自动识别）"));
+        host.Children.Add(Label("角色 UID（可留空自动识别）"));
         host.Children.Add(uid);
-        host.Children.Add(Hint("cred / salt 输入框不回显已保存值：输入新值并离开输入框后才会加密保存。"));
+        host.Children.Add(Hint("高级：手动填登录凭据与登录密钥；已保存的内容不会回显，输入新值并离开输入框才会加密保存。"));
         uid.TextChanged += (s, e) =>
         {
             extras.Uid = (uid.Text ?? "").Trim();
@@ -529,19 +534,19 @@ public sealed class AccountCard : RichCardModuleBase, ICardSettingsModule, ICard
     // 鸣潮：库街区 token（DPAPI）+ 角色 / devCode（非敏感，正常回显）。
     static void BuildKuroCredentials(StackPanel host, AccountExtras extras, Action commit)
     {
-        SecretEditor(host, "库街区 token", () => extras.KuroToken,
+        SecretEditor(host, "登录凭据（token，高级）", () => extras.KuroToken,
             stored => { extras.KuroToken = stored; AccountSecrets.ClearFailure(extras, AccountSecrets.KuroTokenField); }, commit);
 
         var roleId = Field(extras.KuroRoleId);
         var serverId = Field(extras.KuroServerId);
         var devCode = Field(extras.KuroDevCode);
-        host.Children.Add(Label("鸣潮角色 roleId"));
+        host.Children.Add(Label("角色"));
         host.Children.Add(roleId);
-        host.Children.Add(Label("区服 serverId"));
+        host.Children.Add(Label("区服"));
         host.Children.Add(serverId);
-        host.Children.Add(Label("设备码 devCode（可留空自动生成）"));
+        host.Children.Add(Label("设备码（高级，通常留空）"));
         host.Children.Add(devCode);
-        host.Children.Add(Hint("库街区只读查询，不调用签到。serverId 传错时接口会返回空数据，卡片会直接显示失败原因。"));
+        host.Children.Add(Hint("在库街区网页登录后复制登录信息，点上面「从剪贴板导入凭据」；导入后会自动读取角色，多角色会让你选。"));
 
         void Sync()
         {
@@ -559,20 +564,20 @@ public sealed class AccountCard : RichCardModuleBase, ICardSettingsModule, ICard
     // 米哈游：Cookie（DPAPI，多行）+ role_id / server / DS2 版本号。
     static void BuildMiHoYoCredentials(StackPanel host, AccountExtras extras, Action commit)
     {
-        SecretEditor(host, "米游社 Cookie（ltoken_v2 + ltuid_v2，或 cookie_token）", () => extras.MiCookie,
+        SecretEditor(host, "网页登录 Cookie（高级）", () => extras.MiCookie,
             stored => { extras.MiCookie = stored; AccountSecrets.ClearFailure(extras, AccountSecrets.MiCookieField); },
             commit, multiline: true);
 
         var roleId = Field(extras.MiRoleId);
         var server = Field(extras.MiServer);
         var appVersion = Field(extras.MiAppVersion);
-        host.Children.Add(Label("角色 role_id"));
+        host.Children.Add(Label("角色 UID"));
         host.Children.Add(roleId);
-        host.Children.Add(Label("区服 server（如 cn_gf01 / cn_qd01）"));
+        host.Children.Add(Label("区服"));
         host.Children.Add(server);
-        host.Children.Add(Label("DS2 版本号 x-rpc-app_version（与 salt 成对）"));
+        host.Children.Add(Label("接口版本（高级，通常不用改）"));
         host.Children.Add(appVersion);
-        host.Children.Add(Hint("便笺只读、不签到。星铁 / 绝区零的便笺字段名尚未核实，卡片会按 current_X / max_X 自动配对并标注。"));
+        host.Children.Add(Hint("在米游社网页登录后复制 Cookie，点上面「从剪贴板导入凭据」；角色 UID 与区服需要填写。"));
 
         void Sync()
         {
@@ -709,7 +714,22 @@ public sealed class AccountCard : RichCardModuleBase, ICardSettingsModule, ICard
     public string Summary(CardSettings config)
     {
         AccountExtras extras = config is null ? new AccountExtras() : config.ExtrasAs<AccountExtras>(SettingsKey);
-        return "森空岛 · " + AccountExtras.GameLabelOf(extras.Game);
+        return AccountExtras.GameLabelOf(extras.Game);
+    }
+
+    /// <summary>每个游戏的绑定路径说明：只说玩家该做什么，cred / salt / token 等术语收进「高级」。</summary>
+    internal static string CredentialHintFor(string game)
+    {
+        switch (AccountExtras.NormalizeGame(game))
+        {
+            case AccountExtras.GameArknights:
+            case AccountExtras.GameEndfield:
+                return "推荐点上面「扫码登录」；也可以在网页登录后复制登录信息，点「从剪贴板导入凭据」。";
+            case AccountExtras.GameKuro:
+                return "在库街区网页登录后复制登录信息，点「从剪贴板导入凭据」，会自动读取角色；多角色会让你选。";
+            default:
+                return "在米游社网页登录后复制 Cookie，点「从剪贴板导入凭据」；角色 UID 与区服需要填写。";
+        }
     }
 
     // ==================== 自检（离线样例，不联网） ====================
@@ -718,6 +738,15 @@ public sealed class AccountCard : RichCardModuleBase, ICardSettingsModule, ICard
     {
         try
         {
+            // 命名：不再自称“森空岛”，统一叫“游戏账号状态”。
+            var namingCard = new CardSettings { Kind = "account" };
+            new AccountCard().InitializeCard(namingCard);
+            AccountCard namingModule = new();
+            if (namingModule.DisplayName != "游戏账号状态") return "账号卡：显示名仍是旧称呼";
+            if (namingModule.Summary(namingCard) != "明日方舟") return "账号卡：摘要没有显示当前游戏";
+            if (!AccountCard.CredentialHintFor(AccountExtras.GameKuro).Contains("库街区"))
+                return "账号卡：鸣潮绑定说明没有指向库街区";
+
             // 设置归一化：游戏 / 样式 / 数据项。
             if (AccountExtras.NormalizeGame(" ENDFIELD ") != AccountExtras.GameEndfield) return "账号卡：游戏归一化失败";
             if (AccountExtras.NormalizeGame("kuro") != AccountExtras.GameKuro) return "账号卡：鸣潮游戏值归一化失败";
@@ -1317,7 +1346,7 @@ public sealed class EndfieldSnapshot
             using JsonDocument doc = JsonDocument.Parse(json ?? "");
             JsonElement root = doc.RootElement;
             int code = SklandJson.Code(root);
-            if (code != 0) { error = SklandJson.Message(root, $"森空岛业务错误 {code}"); return null; }
+            if (code != 0) { error = SklandJson.Message(root, $"接口返回错误 {code}"); return null; }
 
             if (!root.TryGetProperty("data", out JsonElement data) || data.ValueKind != JsonValueKind.Object)
             { error = "响应缺少 data"; return null; }
@@ -1467,7 +1496,7 @@ internal sealed class AccountView : Grid
         Margin = new Thickness(Math.Max(12, _style.Padding), 8, Math.Max(12, _style.Padding), 8);
 
         var panel = new StackPanel();
-        panel.Children.Add(Text("森空岛 · 账号状态", Math.Max(10, _style.FontSize - 3), 0.6, false));
+        panel.Children.Add(Text("游戏账号状态", Math.Max(10, _style.FontSize - 3), 0.6, false));
         panel.Children.Add(SectionTitle(AccountExtras.GameLabelOf(_game)));
 
         _name = Text(_game switch
@@ -1692,12 +1721,12 @@ internal sealed class AccountView : Grid
     /// <summary>方舟 / 终末地：森空岛链路；凭据统一解密后再用，salt 自动 refresh 回写前重新加密。</summary>
     async Task RefreshSklandAsync(CancellationToken token)
     {
-        AccountSecret cred = AccountSecrets.ResolveSecret(_extras.Cred, "森空岛 cred");
-        AccountSecret salt = AccountSecrets.ResolveSecret(_extras.Salt, "森空岛 salt");
+        AccountSecret cred = AccountSecrets.ResolveSecret(_extras.Cred, "登录凭据");
+        AccountSecret salt = AccountSecrets.ResolveSecret(_extras.Salt, "登录密钥");
         if (!cred.Usable || !salt.Usable)
         {
             Fail(cred.State == AccountSecretState.Missing || salt.State == AccountSecretState.Missing
-                ? "未配置森空岛凭据（设置里扫码登录）"
+                ? "还没登录：点设置里的「扫码登录」，或从剪贴板导入。"
                 : FirstUnusable(cred, salt));
             return;
         }
@@ -1951,8 +1980,8 @@ internal sealed class AccountView : Grid
     /// <summary>失败原因直接写状态行，同时保留刷新说明。</summary>
     void UpdateFooter() =>
         _status.Text = _failure.Length > 0
-            ? _failure + "；森空岛只读 · 每 5 分钟刷新"
-            : "森空岛只读 · 每 5 分钟刷新";
+            ? _failure + "；只读 · 每 5 分钟刷新"
+            : "只读 · 每 5 分钟刷新";
 
     void IfNotDisposed(Action action)
     {

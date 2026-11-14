@@ -317,6 +317,8 @@ public partial class SettingsWindow
             case "Hatch": return 3;
             case "Halftone": return 4;
             case "Contour": return 5;
+            // 2.50：武陵纸纹（宣纸纤维 + 淡墨短笔触）；顺序与 XAML 的 DecorationCombo 一致。
+            case "Wuling": return 6;
             default: return 0;
         }
     }

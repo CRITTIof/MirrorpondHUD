@@ -1,8 +1,8 @@
 <h1 align="center">MirrorpondHUD · 镜潭一览</h1>
 
 <p align="center">
-  <b>Windows 桌面卡片叠层：系统数据、时钟、按键、命令行、媒体、歌词、明日方舟账号，各一张独立小窗，默认鼠标穿透。</b><br>
-  <sub>Always-on-top desktop cards with live stats, a clock, keystrokes, a terminal, media, lyrics and an Arknights profile.</sub>
+  <b>Windows 桌面卡片叠层：系统数据、时钟、按键、命令行、媒体、歌词、游戏账号，各一张独立小窗，默认鼠标穿透。</b><br>
+  <sub>Always-on-top desktop cards with live stats, a clock, keystrokes, a terminal, media, lyrics and game account profiles.</sub>
 </p>
 
 <p align="center">
@@ -19,7 +19,7 @@
 
 ## 功能
 
-- **卡片化**：信息与文本 / 数据仪表 / 命令行 / 媒体 / 歌词 / 森空岛账号 / AI 对话 / 文件中转站 / 音频可视化，九种卡片可增删、排序、常驻或绑定热键。
+- **卡片化**：信息与文本 / 数据仪表 / 命令行 / 媒体 / 歌词 / 游戏账号 / AI 对话 / 文件中转站 / 音频可视化，九种卡片可增删、排序、常驻或绑定热键。
 - **实时数据**：CPU / GPU / 内存 / 磁盘 / 网络 / 分区 / 时间 / 运行时长，PDH 采样，独立线程。
 - **模板内容**：`{cpu:0.0}%`、`{net_down}`、`{cpu_icon}` 等占位符，支持 .NET 格式串。
 - **外观**：主题令牌、外观包、字体 / 描边 / 圆角 / 投影 / 毛玻璃 / 卡片动效 / 粒子聚字；边缘条可选出场擦入。
@@ -35,7 +35,7 @@
 | 命令行 | 每张卡独立工具、目录与超时；内部小面板各自滚动 |
 | 媒体 | 图片 / GIF / 视频，系统解码失败自动改用 ffmpeg |
 | 歌词 | SMTC 当前播放；本地 LRC / LRCLIB；B 站 BV/链接、字幕（需登录 SESSDATA）或匿名 BGM；播放暂停在设置内 |
-| 森空岛账号 | 只读展示方舟/终末地/鸣潮/原神/星铁/绝区零；游戏与数据项可选、紧凑圆环/圆环/进度条；扫码/凭据/剪贴板导入 |
+| 游戏账号 | 只读展示方舟 / 终末地 / 鸣潮 / 原神 / 星铁 / 绝区零；游戏与数据项可选、紧凑圆环 / 圆环 / 进度条；扫码或网页登录后从剪贴板导入 |
 | AI 对话 | OpenAI 兼容接口，每张卡独立地址 / 模型 / Key（DPAPI） |
 | 文件中转站 | 拖入 / 复制 / 移动 / 批量移除，递归文件夹 |
 | 音频可视化 | WASAPI 系统音频回环；柱状 / 波形 / 环形三模式，精简频率/灵敏度/平滑/峰值设置 |

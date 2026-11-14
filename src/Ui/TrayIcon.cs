@@ -432,9 +432,9 @@ public sealed class TrayIcon : IDisposable
 
     static (Icon Icon, bool OwnsHandle) LoadIcon()
     {
-        // 深色任务栏用浅色版本，浅色任务栏用深色版本
-        // 2.45.5：亮色任务栏用 DeepYellow 品牌图标；暗色任务栏仍用白色线稿，避免黄底发闷。
-        string name = IsLightTaskbar() ? "assets/MirrorpondHUDLogoDeepYellow.ico" : "assets/logo-light.ico";
+        // 2.49.x：外部可见图标统一黑色品牌标识（与设置窗 / OverlayWindow / ApplicationIcon 同一份），
+        // 不再按任务栏明暗切两套彩色图；对比度交给图标自身的透明留白。
+        string name = "assets/MirrorpondHUDLogoBlack.ico";
         try
         {
             System.Windows.Resources.StreamResourceInfo info =
@@ -461,25 +461,6 @@ public sealed class TrayIcon : IDisposable
         // 连复制都失败（几乎不可能）：退回 Clone —— 它同样会复制句柄，可安全 Dispose。
         Log.Warn($"复制系统兜底图标失败 err={Marshal.GetLastWin32Error()}，改用 Clone 副本");
         return ((Icon)SystemIcons.Application.Clone(), false);
-    }
-
-    static bool IsLightTaskbar()
-    {
-        try
-        {
-            using (Microsoft.Win32.RegistryKey key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(
-                       @"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"))
-            {
-                object value = key is null ? null : key.GetValue("SystemUsesLightTheme");
-                if (value is int) return (int)value != 0;
-            }
-        }
-        catch (Exception ex)
-        {
-            // X-9：读不到系统主题时按深色任务栏处理（返回 false），但要把原因记下来。
-            Log.Warn($"读取任务栏明暗主题失败，按深色处理: {ex.Message}");
-        }
-        return false;
     }
 
     public void Dispose()

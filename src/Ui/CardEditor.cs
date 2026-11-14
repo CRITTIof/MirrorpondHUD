@@ -6,6 +6,7 @@ using System.Windows.Controls;
 using System.Windows.Media;
 using MirrorpondHUD.Cards;
 using MirrorpondHUD.Core;
+using MirrorpondHUD.Ui.Controls;
 
 namespace MirrorpondHUD.Ui;
 
@@ -113,6 +114,48 @@ public sealed class CardEditor : INotifyPropertyChanged
 
         var commit = _section as ICardEditorCommit;
         if (commit is not null) commit.CommitPendingEdits();
+    }
+
+    /// <summary>
+    /// 设置页明暗 / 外观包切换后刷新编辑器配色（P9）：把新的设置页样式推给样式感知控件。
+    ///
+    /// 返回 false = 这个区块不是 <see cref="ICardFormControl"/>（插件自绘、不走 UiKit 控件），
+    /// 仅靠 ApplyStyle 换不了色，调用方必须重建区块；返回 true = 已经刷新完或本来就还没创建。
+    /// 区块根是 <c>CardSettingsForm</c> 时按它的契约递归换肤，不再逐个遍历子控件重复 Apply。
+    /// </summary>
+    public bool UpdateEditorStyle(StyleSettings style, double cornerRadius)
+    {
+        if (style is not null) _settings.Style = style;
+        if (!_sectionCreated || _section is null) return true;   // 还没建：下次创建自然用新样式
+
+        int applied = 0;
+        ApplyEditorStyle(_section, style, cornerRadius, ref applied);
+        return applied > 0;
+    }
+
+    static void ApplyEditorStyle(DependencyObject root, StyleSettings style, double cornerRadius, ref int applied)
+    {
+        if (root is null) return;
+
+        if (root is ICardFormControl control)
+        {
+            try
+            {
+                control.ApplyStyle(style, cornerRadius);
+                applied++;
+            }
+            catch (Exception ex)
+            {
+                Log.Warn($"刷新卡片编辑器样式失败({root.GetType().Name}): {ex.Message}");
+            }
+
+            // CardSettingsForm.ApplyStyle 自带递归；再往下遍历只会把同一套样式重复应用一遍。
+            return;
+        }
+
+        int count = VisualTreeHelper.GetChildrenCount(root);
+        for (int i = 0; i < count; i++)
+            ApplyEditorStyle(VisualTreeHelper.GetChild(root, i), style, cornerRadius, ref applied);
     }
 
     /// <summary>
