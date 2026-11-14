@@ -122,7 +122,7 @@ public sealed class CardTree : Grid
     readonly ObservableCollection<CardTreeItem> _roots = new();
 
     ThemeTokens _tokens = ThemeResolver.Resolve(null);
-    Color _foreground = Color.FromRgb(0xE6, 0xED, 0xF3);
+    Color _foreground = CardPalette.FallbackForeground;
     FontFamily _font = new("Microsoft YaHei UI");
     double _fontSize = 13;
     double _radius = 8;
@@ -245,7 +245,7 @@ public sealed class CardTree : Grid
     {
         _tokens = ThemeResolver.Resolve(style);
         _foreground = CardPalette.TryColor(style is null ? null : style.Foreground,
-                                           Color.FromRgb(0xE6, 0xED, 0xF3));
+                                           CardPalette.FallbackForeground);
         _font = CardPalette.ResolveFont(style is null ? null : style.FontFamily);
         _fontSize = Math.Max(10, (style is null ? 15 : style.FontSize) - 1);
         _radius = Math.Max(0, Math.Min(12, cornerRadius));
@@ -503,7 +503,6 @@ public sealed class CardTimelineItem : INotifyPropertyChanged
     object _tag;
 
     ThemeTokens _tokens = ThemeResolver.Resolve(null);
-    Color _foreground = Color.FromRgb(0xE6, 0xED, 0xF3);
     SolidColorBrush _toneBrush;
     SolidColorBrush _lineBrush;
 
@@ -563,10 +562,10 @@ public sealed class CardTimelineItem : INotifyPropertyChanged
 
     public event PropertyChangedEventHandler PropertyChanged;
 
-    internal void ApplyTheme(ThemeTokens tokens, Color foreground)
+    // W5-05：删掉 ToneColor 之后前景色在这里就没有读者了，参数一并去掉（只写不读的字段是死代码）。
+    internal void ApplyTheme(ThemeTokens tokens)
     {
         _tokens = tokens ?? ThemeResolver.Resolve(null);
-        _foreground = foreground;
         UpdateBrushes();
     }
 
@@ -578,23 +577,9 @@ public sealed class CardTimelineItem : INotifyPropertyChanged
         Raise(nameof(LineBrush));
     }
 
-    Color ToneColor()
-    {
-        switch (_tone)
-        {
-            case CardTimelineTone.Accent:
-                return _tokens.Accent;
-            case CardTimelineTone.Danger:
-                return _tokens.Danger;
-            case CardTimelineTone.Success:
-                // 主题令牌没有独立“成功色”，用强调色表达成功语气。
-                return _tokens.Accent;
-            case CardTimelineTone.Warning:
-                return ThemeResolver.WithAlpha(_foreground, 0.85);
-            default:
-                return _tokens.Muted;
-        }
-    }
+    // W5-05：语气色统一由 CardDataStyle.ToneColor 决定 —— 原来这里把 Success 归到强调色、
+    // Warning 用前景 0.85，和状态行 / 徽标 / Toast 各说各话。
+    Color ToneColor() => CardDataStyle.ToneColor(_tokens, _tone);
 
     void Set<T>(ref T field, T value, string name)
     {
@@ -622,7 +607,7 @@ public sealed class CardTimeline : Grid
     readonly ObservableCollection<CardTimelineItem> _items = new();
 
     ThemeTokens _tokens = ThemeResolver.Resolve(null);
-    Color _foreground = Color.FromRgb(0xE6, 0xED, 0xF3);
+    Color _foreground = CardPalette.FallbackForeground;
     FontFamily _font = new("Microsoft YaHei UI");
     double _fontSize = 13;
     double _radius = 8;
@@ -689,7 +674,7 @@ public sealed class CardTimeline : Grid
                 {
                     CardTimelineItem item = value[i];
                     if (item is null) continue;
-                    item.ApplyTheme(_tokens, _foreground);
+                    item.ApplyTheme(_tokens);
                     _items.Add(item);
                 }
             }
@@ -727,7 +712,7 @@ public sealed class CardTimeline : Grid
             Tone = tone,
             Icon = icon
         };
-        item.ApplyTheme(_tokens, _foreground);
+        item.ApplyTheme(_tokens);
         _items.Add(item);
         return item;
     }
@@ -748,7 +733,7 @@ public sealed class CardTimeline : Grid
     {
         _tokens = ThemeResolver.Resolve(style);
         _foreground = CardPalette.TryColor(style is null ? null : style.Foreground,
-                                           Color.FromRgb(0xE6, 0xED, 0xF3));
+                                           CardPalette.FallbackForeground);
         _font = CardPalette.ResolveFont(style is null ? null : style.FontFamily);
         _fontSize = Math.Max(10, (style is null ? 15 : style.FontSize) - 1);
         _radius = Math.Max(0, Math.Min(12, cornerRadius));
@@ -760,7 +745,7 @@ public sealed class CardTimeline : Grid
             _tokens, _foreground, _radius, EndfieldVisuals.SelectionBar(style));
         CliScrollBars.Apply(this, _tokens.Scrollbar, _tokens.ScrollbarHot);
 
-        for (int i = 0; i < _items.Count; i++) _items[i].ApplyTheme(_tokens, _foreground);
+        for (int i = 0; i < _items.Count; i++) _items[i].ApplyTheme(_tokens);
 
         _emptyText.FontFamily = _font;
         _emptyText.FontSize = _fontSize;

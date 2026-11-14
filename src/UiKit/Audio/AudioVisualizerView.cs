@@ -121,13 +121,13 @@ public sealed class AudioVisualizerView : FrameworkElement, IDisposable
         _style = style ?? new StyleSettings();
         _cornerRadius = Math.Max(0, cornerRadius);
         ThemeTokens tokens = ThemeResolver.Resolve(_style);
-        Color foreground = CardPalette.TryColor(_style.Foreground, Color.FromRgb(0xE6, 0xED, 0xF3));
+        Color foreground = CardPalette.TryColor(_style.Foreground, CardPalette.FallbackForeground);
 
         _typeface = new Typeface(CardPalette.ResolveFont(_style.FontFamily),
                                  FontStyles.Normal, FontWeights.Normal, FontStretches.Normal);
 
         Color accent = tokens.Accent;
-        _barBrush = BuildVerticalGradient(CardPalette.WithAlpha(accent, 1.0), CardPalette.WithAlpha(accent, 0.42));
+        _barBrush = BuildVerticalGradient(ThemeResolver.WithAlpha(accent, 1.0), ThemeResolver.WithAlpha(accent, 0.42));
         _peakBrush = CardPalette.Brush(foreground, 0.88);
         _waveBrush = CardPalette.Brush(accent, 0.95);
         _waveMirrorBrush = CardPalette.Brush(accent, 0.32);

@@ -64,7 +64,7 @@ public sealed class CardFooter : Grid
     {
         StyleSettings s = style ?? new StyleSettings();
         ThemeTokens tokens = ThemeResolver.Resolve(s);
-        Color foreground = CardPalette.TryColor(s.Foreground, Color.FromRgb(0xE6, 0xED, 0xF3));
+        Color foreground = CardPalette.TryColor(s.Foreground, CardPalette.FallbackForeground);
         FontFamily mono = new FontFamily(tokens.MonoFont);
 
         double size = Math.Max(8, s.FontSize - 3);

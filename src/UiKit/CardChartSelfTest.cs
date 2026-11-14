@@ -72,7 +72,7 @@ public static class CardChartSelfTest
             return $"非法数值格式没有回退默认格式（得到 “{fallback}”）";
 
         // K-42：图表配色必须来自主题令牌，不能悄悄退回硬编码色。
-        if (ChartDraw.Foreground(style) != Color.FromRgb(0xE6, 0xED, 0xF3))
+        if (ChartDraw.Foreground(style) != CardPalette.FallbackForeground)
             return "ChartDraw.Foreground 没有取到主题前景色令牌";
 
         Render(spark, 240, 40);                                       // NaN / Infinity 安全

@@ -227,7 +227,7 @@ public sealed class CardInlineRing : Grid, ICardFormControl
     {
         StyleSettings s = style ?? new StyleSettings();
         ThemeTokens tokens = ThemeResolver.Resolve(s);
-        Color foreground = CardPalette.TryColor(s.Foreground, Color.FromRgb(0xE6, 0xED, 0xF3));
+        Color foreground = CardPalette.TryColor(s.Foreground, CardPalette.FallbackForeground);
         FontFamily family = CardPalette.ResolveFont(s.FontFamily);
         FontFamily mono = CardPalette.ResolveFont(tokens.MonoFont);
         double size = Math.Max(10, s.FontSize - 1);

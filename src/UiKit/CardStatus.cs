@@ -99,7 +99,7 @@ public sealed class CardStatus : Grid, IDisposable
         };
 
         _tokens = ThemeResolver.Resolve(null);
-        _foreground = Color.FromRgb(0xE6, 0xED, 0xF3);
+        _foreground = CardPalette.FallbackForeground;
         ApplyStyle(null);
     }
 
@@ -144,10 +144,13 @@ public sealed class CardStatus : Grid, IDisposable
     /// <summary>只切换“进行中”状态，保留当前文字；文字为空时补「处理中…」。</summary>
     public void SetBusy(bool busy)
     {
-        _busy = busy;
         if (busy)
         {
             if (string.IsNullOrEmpty(_text.Text)) _text.Text = "处理中…";
+            // W5-10：这里必须先置 Kind，再 StartSpin。旧实现先把 _busy 置真，StartSpin 首行
+            // `if (_busy) return;` 立刻退出（定时器不启动、首帧不写），接着 UpdateVisual 落到
+            // default 分支把图标画成「●」—— 忙态表现为一个静止的灰点。
+            _kind = CardStatusKind.Busy;
             StartSpin();
             UpdateVisual();
         }
@@ -158,6 +161,12 @@ public sealed class CardStatus : Grid, IDisposable
             UpdateVisual();
         }
     }
+
+    /// <summary>是否处于忙碌（转圈）态。</summary>
+    public bool IsBusy => _busy;
+
+    /// <summary>自检用：当前图标字形（忙碌态是转圈帧，见 W5-10）。</summary>
+    internal string IconGlyphForTest => _icon.Text ?? "";
 
     /// <summary>0~1 的确定进度；null 隐藏进度条。调用方自己管“先 SetBusy(true) 再 SetProgress”。</summary>
     public void SetProgress(double? value)
@@ -171,7 +180,7 @@ public sealed class CardStatus : Grid, IDisposable
     {
         _style = style ?? new StyleSettings();
         _tokens = ThemeResolver.Resolve(_style);
-        _foreground = CardPalette.TryColor(_style.Foreground, Color.FromRgb(0xE6, 0xED, 0xF3));
+        _foreground = CardPalette.TryColor(_style.Foreground, CardPalette.FallbackForeground);
 
         FontFamily family = CardPalette.ResolveFont(_style.FontFamily);
         double size = Math.Max(9, _style.FontSize - 2);
@@ -205,24 +214,29 @@ public sealed class CardStatus : Grid, IDisposable
             ? Visibility.Visible
             : Visibility.Collapsed;
 
+        // W5-05：状态色统一由 CardDataStyle.ToneColor 决定 —— 成功取主题成功色、
+        // 警告取主题警告色、信息取强调色，不再和徽标 / Toast / 时间线各说各话。
         switch (_kind)
         {
             case CardStatusKind.Error:
+            {
+                Color danger = CardDataStyle.ToneColor(_tokens, CardBadgeTone.Danger);
                 _icon.Text = "!";
-                _icon.Foreground = CardPalette.Brush(_tokens.Danger);
-                _text.Foreground = CardPalette.Brush(_tokens.Danger, 0.95);
+                _icon.Foreground = CardPalette.Brush(danger);
+                _text.Foreground = CardPalette.Brush(danger, 0.95);
                 break;
+            }
             case CardStatusKind.Warning:
                 _icon.Text = "!";
-                _icon.Foreground = CardPalette.Brush(_tokens.Warning);
+                _icon.Foreground = CardPalette.Brush(CardDataStyle.ToneColor(_tokens, CardBadgeTone.Warning));
                 break;
             case CardStatusKind.Success:
                 _icon.Text = "✓";
-                _icon.Foreground = CardPalette.Brush(_tokens.Success);
+                _icon.Foreground = CardPalette.Brush(CardDataStyle.ToneColor(_tokens, CardBadgeTone.Success));
                 break;
             case CardStatusKind.Info:
                 _icon.Text = "i";
-                _icon.Foreground = CardPalette.Brush(_tokens.Muted);
+                _icon.Foreground = CardPalette.Brush(CardDataStyle.ToneColor(_tokens, CardBadgeTone.Info));
                 break;
             case CardStatusKind.Busy:
                 if (!_busy) _icon.Text = Spin[0];

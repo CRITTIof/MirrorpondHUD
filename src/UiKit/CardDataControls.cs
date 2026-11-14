@@ -101,8 +101,7 @@ public sealed class CardBadge : Border, ICardFormControl
         _style = style ?? new StyleSettings();
         _corner = cornerRadius;
         ThemeTokens tokens = ThemeResolver.Resolve(_style);
-        Color foreground = CardPalette.TryColor(_style.Foreground, Color.FromRgb(0xE6, 0xED, 0xF3));
-        Color tone = CardDataStyle.ToneColor(tokens, foreground, _tone);
+        Color tone = CardDataStyle.ToneColor(tokens, _tone);
 
         CornerRadius = new CornerRadius(CardPalette.Corner(Math.Min(6, cornerRadius * 0.55), 2));
         Background = CardPalette.Brush(tone, 0.12);
@@ -192,8 +191,7 @@ public sealed class CardTag : Border, ICardFormControl
         _style = style ?? new StyleSettings();
         _corner = cornerRadius;
         ThemeTokens tokens = ThemeResolver.Resolve(_style);
-        Color foreground = CardPalette.TryColor(_style.Foreground, Color.FromRgb(0xE6, 0xED, 0xF3));
-        Color tone = CardDataStyle.ToneColor(tokens, foreground, _tone);
+        Color tone = CardDataStyle.ToneColor(tokens, _tone);
 
         CornerRadius = new CornerRadius(CardPalette.Corner(Math.Min(14, cornerRadius + 4), 6));
         Background = CardPalette.Brush(tone, 0.10);
@@ -325,8 +323,8 @@ public sealed class CardMetricTile : Border, ICardFormControl
         _style = style ?? new StyleSettings();
         _cornerRadius = cornerRadius;
         ThemeTokens tokens = ThemeResolver.Resolve(_style);
-        Color foreground = CardPalette.TryColor(_style.Foreground, Color.FromRgb(0xE6, 0xED, 0xF3));
-        Color tone = CardDataStyle.ToneColor(tokens, foreground, _tone);
+        Color foreground = CardPalette.TryColor(_style.Foreground, CardPalette.FallbackForeground);
+        Color tone = CardDataStyle.ToneColor(tokens, _tone);
 
         CornerRadius = new CornerRadius(CardPalette.Corner(Math.Min(14, cornerRadius), 4));
         Background = CardPalette.Brush(tokens.Panel);
@@ -361,7 +359,7 @@ public sealed class CardMetricTile : Border, ICardFormControl
     {
         ThemeTokens tokens = ThemeResolver.Resolve(_style);
         Color foreground = CardPalette.TryColor(_style is null ? null : _style.Foreground,
-            Color.FromRgb(0xE6, 0xED, 0xF3));
+            CardPalette.FallbackForeground);
         string marker;
         Color color;
         switch (_trend)
@@ -387,6 +385,11 @@ public sealed class CardMetricTile : Border, ICardFormControl
 public sealed class CardGauge : FrameworkElement, ICardFormControl
 {
     StyleSettings _style;
+
+    // W5-12：令牌与前景色在 ApplyStyle 里算一次（和 CardChartControls 的 _tokens 同一做法），
+    // OnRender 每帧只读字段 —— 原来每次重绘都要 new ThemeTokens + 最多 9 次 ColorCode.TryParse。
+    ThemeTokens _tokens = ThemeResolver.Resolve(null);
+    Color _foreground = CardPalette.FallbackForeground;
     CardBadgeTone _tone = CardBadgeTone.Accent;
     double _value;
     double _minimum;
@@ -416,6 +419,8 @@ public sealed class CardGauge : FrameworkElement, ICardFormControl
     {
         AutomationProperties.SetName(this, $"仪表 {_label} {_value}{_unit}".Trim());
         _style = style ?? new StyleSettings();
+        _tokens = ThemeResolver.Resolve(_style);
+        _foreground = CardPalette.TryColor(_style.Foreground, CardPalette.FallbackForeground);
         InvalidateVisual();
     }
 
@@ -433,11 +438,10 @@ public sealed class CardGauge : FrameworkElement, ICardFormControl
         double h = ActualHeight;
         if (w < 4 || h < 4) return;
 
-        StyleSettings style = _style ?? new StyleSettings();
-        ThemeTokens tokens = ThemeResolver.Resolve(style);
-        Color foreground = CardPalette.TryColor(style.Foreground, Color.FromRgb(0xE6, 0xED, 0xF3));
-        Color tone = CardDataStyle.ToneColor(tokens, foreground, _tone);
-        FontFamily family = CardPalette.ResolveFont(style.FontFamily);
+        ThemeTokens tokens = _tokens;
+        Color foreground = _foreground;
+        Color tone = CardDataStyle.ToneColor(tokens, _tone);
+        FontFamily family = CardPalette.ResolveFont(_style?.FontFamily);
 
         double thickness = Math.Max(3, Math.Min(w, h) * 0.055);
         double pad = thickness + 4;
@@ -509,6 +513,10 @@ public sealed class CardGauge : FrameworkElement, ICardFormControl
 public sealed class CardProgressRing : FrameworkElement, ICardFormControl
 {
     StyleSettings _style;
+
+    // W5-12：同 CardGauge —— 令牌 / 前景色在 ApplyStyle 缓存，OnRender 只读。
+    ThemeTokens _tokens = ThemeResolver.Resolve(null);
+    Color _foreground = CardPalette.FallbackForeground;
     CardBadgeTone _tone = CardBadgeTone.Accent;
     double _value;
     double _minimum;
@@ -585,6 +593,8 @@ public sealed class CardProgressRing : FrameworkElement, ICardFormControl
     {
         AutomationProperties.SetName(this, $"进度 {_label} {_value}".Trim());
         _style = style ?? new StyleSettings();
+        _tokens = ThemeResolver.Resolve(_style);
+        _foreground = CardPalette.TryColor(_style.Foreground, CardPalette.FallbackForeground);
         InvalidateVisual();
     }
 
@@ -612,11 +622,10 @@ public sealed class CardProgressRing : FrameworkElement, ICardFormControl
         double h = ActualHeight;
         if (w < 4 || h < 4) return;
 
-        StyleSettings style = _style ?? new StyleSettings();
-        ThemeTokens tokens = ThemeResolver.Resolve(style);
-        Color foreground = CardPalette.TryColor(style.Foreground, Color.FromRgb(0xE6, 0xED, 0xF3));
-        Color tone = CardDataStyle.ToneColor(tokens, foreground, _tone);
-        FontFamily family = CardPalette.ResolveFont(style.FontFamily);
+        ThemeTokens tokens = _tokens;
+        Color foreground = _foreground;
+        Color tone = CardDataStyle.ToneColor(tokens, _tone);
+        FontFamily family = CardPalette.ResolveFont(_style?.FontFamily);
 
         double thickness = RingThicknessFor(w, h, _ringThickness);
         double radius = RingRadiusFor(w, h, thickness);
@@ -916,6 +925,9 @@ public sealed class CardTable : Grid, ICardFormControl
     ListCollectionView _view;
     IList _externalItems;
     StyleSettings _style;
+
+    // W5-12：表头按列重建时原来每列都 ThemeResolver.Resolve 一次，这里随 ApplyStyle 缓存。
+    ThemeTokens _tokens = ThemeResolver.Resolve(null);
     double _cornerRadius = 8;
     string _emptyTextValue = "暂无数据";
     int _sortIndex = -1;
@@ -1127,7 +1139,8 @@ public sealed class CardTable : Grid, ICardFormControl
         _cornerRadius = cornerRadius;
 
         ThemeTokens tokens = ThemeResolver.Resolve(_style);
-        Color foreground = CardPalette.TryColor(_style.Foreground, Color.FromRgb(0xE6, 0xED, 0xF3));
+        _tokens = tokens;
+        Color foreground = CardPalette.TryColor(_style.Foreground, CardPalette.FallbackForeground);
         FontFamily family = CardPalette.ResolveFont(_style.FontFamily);
         double size = Math.Max(9, _style.FontSize - 1);
 
@@ -1231,7 +1244,7 @@ public sealed class CardTable : Grid, ICardFormControl
                 HorizontalAlignment = Alignment(column.Alignment),
                 FontFamily = CardPalette.ResolveFont(_style is null ? null : _style.FontFamily),
                 FontSize = Math.Max(9, (_style is null ? 13 : _style.FontSize) - 2),
-                Foreground = CardPalette.Brush(ThemeResolver.Resolve(_style).Muted)
+                Foreground = CardPalette.Brush(_tokens.Muted)
             };
             var host = new Border
             {
@@ -1383,20 +1396,55 @@ public sealed class CardTable : Grid, ICardFormControl
 /// <summary>数据控件共用的颜色 / 文本工具。</summary>
 internal static class CardDataStyle
 {
-    public static Color ToneColor(ThemeTokens tokens, Color foreground, CardBadgeTone tone)
+    /// <summary>
+    /// W5-05：状态色的<b>唯一</b>映射。成功 / 警告 / 危险一律取主题令牌（用户能在主题里配），
+    /// 强调 / 信息取 <see cref="ThemeTokens.Accent"/>，中性取 <see cref="ThemeTokens.Muted"/>。
+    ///
+    /// 此前同一语义有四套实现：状态行读令牌、徽标把 Success 归到强调蓝、Toast 硬编码
+    /// <c>#3FB950</c> / <c>#D29922</c>、时间线把 Success 归强调色 —— 用户在同一张卡片上
+    /// 能看到两个不同的“成功”色。现在 <see cref="CardStatus"/>、<see cref="CardBadge"/> /
+    /// <see cref="CardTag"/> / <see cref="CardMetricTile"/> / <see cref="CardGauge"/> /
+    /// <see cref="CardProgressRing"/>、<see cref="CardToast"/>、<see cref="CardTimelineItem"/>
+    /// 都转调这里。
+    ///
+    /// 默认观感不变：<see cref="ThemeTokens.Success"/> 未配置时等于 Accent、
+    /// <see cref="ThemeTokens.Warning"/> 未配置时等于前景 0.9。
+    /// </summary>
+    public static Color ToneColor(ThemeTokens tokens, CardBadgeTone tone)
     {
         switch (tone)
         {
+            case CardBadgeTone.Success: return tokens.Success;
+            case CardBadgeTone.Warning: return tokens.Warning;
+            case CardBadgeTone.Danger: return tokens.Danger;
             case CardBadgeTone.Info:
-            case CardBadgeTone.Success:
-            case CardBadgeTone.Accent:
-                return tokens.Accent;
-            case CardBadgeTone.Warning:
-                return foreground;
-            case CardBadgeTone.Danger:
-                return tokens.Danger;
-            default:
-                return tokens.Muted;
+            case CardBadgeTone.Accent: return tokens.Accent;
+            default: return tokens.Muted;
+        }
+    }
+
+    /// <summary>W5-05：Toast 语气 → 上面那份状态色映射（只翻译枚举，不另写颜色）。</summary>
+    public static Color ToneColor(ThemeTokens tokens, CardToastTone tone)
+    {
+        switch (tone)
+        {
+            case CardToastTone.Success: return ToneColor(tokens, CardBadgeTone.Success);
+            case CardToastTone.Warning: return ToneColor(tokens, CardBadgeTone.Warning);
+            case CardToastTone.Danger: return ToneColor(tokens, CardBadgeTone.Danger);
+            default: return ToneColor(tokens, CardBadgeTone.Info);
+        }
+    }
+
+    /// <summary>W5-05：时间线语气 → 上面那份状态色映射（只翻译枚举，不另写颜色）。</summary>
+    public static Color ToneColor(ThemeTokens tokens, CardTimelineTone tone)
+    {
+        switch (tone)
+        {
+            case CardTimelineTone.Accent: return ToneColor(tokens, CardBadgeTone.Accent);
+            case CardTimelineTone.Success: return ToneColor(tokens, CardBadgeTone.Success);
+            case CardTimelineTone.Warning: return ToneColor(tokens, CardBadgeTone.Warning);
+            case CardTimelineTone.Danger: return ToneColor(tokens, CardBadgeTone.Danger);
+            default: return ToneColor(tokens, CardBadgeTone.Neutral);
         }
     }
 
@@ -1404,7 +1452,16 @@ internal static class CardDataStyle
                                     Brush brush, Visual owner)
     {
         double pixelsPerDip = 1.0;
-        try { pixelsPerDip = VisualTreeHelper.GetDpi(owner).PixelsPerDip; } catch { }
+        try
+        {
+            pixelsPerDip = VisualTreeHelper.GetDpi(owner).PixelsPerDip;
+        }
+        catch (InvalidOperationException ex)
+        {
+            // W5-14：owner 还没接进合成树时 GetDpi 会抛这个（唯一真实原因），此时按 1.0 画。
+            // 降级原因必须进日志；用 Debug 是因为它可能每帧命中，Warn 会刷爆日志队列。
+            Log.Debug($"读取 DPI 失败，按 1.0 绘制文字：{ex.Message}");
+        }
 
         return new FormattedText(
             text ?? "",

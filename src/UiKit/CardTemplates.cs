@@ -62,8 +62,8 @@ internal static class CardTemplates
         return built;
     }
 
-    /// <summary>颜色 → 可直接嵌进 XAML 属性值的 #AARRGGBB 文本。</summary>
-    public static string Hex(Color color) => $"#{color.A:X2}{color.R:X2}{color.G:X2}{color.B:X2}";
+    /// <summary>颜色 → 可直接嵌进 XAML 属性值的 #AARRGGBB 文本（实现统一在 <see cref="CardPalette.Hex"/>）。</summary>
+    public static string Hex(Color color) => CardPalette.Hex(color);
 
     /// <summary>画刷 → 缓存键片段；非纯色画刷退回类型名（它本来也不该出现在这类模板里）。</summary>
     public static string KeyOf(Brush brush) =>

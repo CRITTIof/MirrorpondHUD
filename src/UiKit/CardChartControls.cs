@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Globalization;
@@ -18,21 +18,16 @@ internal static class ChartDraw
 
     /// <summary>卡片前景色（所有灰阶文字的基准）。</summary>
     public static Color Foreground(StyleSettings style) => CardPalette.TryColor(style is null ? null : style.Foreground,
-                                    Color.FromRgb(0xE6, 0xED, 0xF3));
+                                    CardPalette.FallbackForeground);
 
-    public static SolidColorBrush Brush(Color color)
-    {
-        var brush = new SolidColorBrush(color);
-        brush.Freeze();
-        return brush;
-    }
+    /// <summary>W5-02：画刷工厂统一到 <see cref="CardPalette.Brush"/>（512 项缓存 + 冻结复用，K-30）。</summary>
+    public static SolidColorBrush Brush(Color color) => CardPalette.Brush(color);
 
-    public static Pen Pen(Color color, double thickness)
-    {
-        var pen = new Pen(Brush(color), Math.Max(0.5, thickness));
-        pen.Freeze();
-        return pen;
-    }
+    /// <summary>
+    /// W5-13：Pen 只由（颜色, 粗细）决定，缓存放在 <see cref="CardPalette.Pen"/>（换肤后自然换键）。
+    /// 效果等价于「ApplyStyle 时建缓存」，但连每序列自定义颜色的画笔也一起覆盖。
+    /// </summary>
+    public static Pen Pen(Color color, double thickness) => CardPalette.Pen(color, thickness);
 
     public static FormattedText Text(string text, FontFamily family, double size,
                                      Brush brush, double pixelsPerDip) => new FormattedText(text ?? "",
@@ -509,7 +504,7 @@ public class CardLineChart : FrameworkElement
     readonly ReadOnlyCollection<CardChartSeries> _seriesView;
     readonly ReadOnlyCollection<string> _labelsView;
     ThemeTokens _tokens = ThemeResolver.Resolve(null);
-    Color _foreground = Color.FromRgb(0xE6, 0xED, 0xF3);
+    Color _foreground = CardPalette.FallbackForeground;
     FontFamily _font = HudFont.Default;
     double _fontSize = 12;
     bool _autoScale = true;
@@ -752,7 +747,7 @@ public class CardBarChart : FrameworkElement
     readonly ReadOnlyCollection<CardChartSeries> _seriesView;
     readonly ReadOnlyCollection<string> _labelsView;
     ThemeTokens _tokens = ThemeResolver.Resolve(null);
-    Color _foreground = Color.FromRgb(0xE6, 0xED, 0xF3);
+    Color _foreground = CardPalette.FallbackForeground;
     FontFamily _font = HudFont.Default;
     double _fontSize = 12;
     double _radius = 8;

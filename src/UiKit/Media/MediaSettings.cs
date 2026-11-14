@@ -1,3 +1,4 @@
+using System.Windows.Media;
 using MirrorpondHUD.Core;
 
 namespace MirrorpondHUD.Ui.Controls.Media;
@@ -103,6 +104,22 @@ public sealed class MediaSettings
                 return "None";
             default:
                 return "Contain";
+        }
+    }
+
+    /// <summary>
+    /// W5-04：Fit 取值 → WPF <see cref="Stretch"/> 的唯一映射。图片（<see cref="CardMediaView"/>）
+    /// 与子窗视频（<see cref="VideoWindow"/>）共用这一份 —— 以后新增 Fit 取值不会再出现
+    /// 「图片按新规则、子窗视频按旧规则」的画面差异。
+    /// </summary>
+    public static Stretch ToStretch(string fit)
+    {
+        switch (NormalizeFit(fit))
+        {
+            case "Cover": return Stretch.UniformToFill;
+            case "Fill": return Stretch.Fill;
+            case "None": return Stretch.None;
+            default: return Stretch.Uniform;
         }
     }
 }

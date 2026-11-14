@@ -40,7 +40,7 @@ public sealed class CardDropOverlay : Border
         Panel.SetZIndex(this, 100);
 
         _tokens = ThemeResolver.Resolve(null);
-        _foreground = Color.FromRgb(0xE6, 0xED, 0xF3);
+        _foreground = CardPalette.FallbackForeground;
         UpdateColors();
     }
 
@@ -60,7 +60,7 @@ public sealed class CardDropOverlay : Border
     {
         StyleSettings s = style ?? new StyleSettings();
         _tokens = ThemeResolver.Resolve(s);
-        _foreground = CardPalette.TryColor(s.Foreground, Color.FromRgb(0xE6, 0xED, 0xF3));
+        _foreground = CardPalette.TryColor(s.Foreground, CardPalette.FallbackForeground);
         _background = CardPalette.TryColor(s.Background, Color.FromRgb(0x0D, 0x11, 0x17));
         _corner = cornerRadius;
 
@@ -75,20 +75,11 @@ public sealed class CardDropOverlay : Border
         Color tint = _accepted ? _tokens.Accent : _tokens.Danger;
 
         // 覆盖层要盖住底下的空状态 / 列表文字，所以用“卡片底色混一点强调色”的不透明底，
-        // 不能只铺一层半透明高亮（会透出底下的字，叠字很难看）。
-        var brush = new SolidColorBrush(Blend(_background, tint, 0.22));
-        brush.Freeze();
-        Background = brush;
+        // 不能只铺一层半透明高亮（会透出底下的字，叠字很难看）。用户把卡片底色写成
+        // #AARRGGBB 时也要强制不透明，否则这层高亮会透出底下的字。
+        Color opaque = Color.FromArgb(255, _background.R, _background.G, _background.B);
+        Background = CardPalette.Brush(CardPalette.Blend(opaque, tint, 0.22));
         BorderBrush = CardPalette.Brush(tint, 0.85);
         _text.Foreground = _accepted ? CardPalette.Brush(_foreground, 0.95) : CardPalette.Brush(_tokens.Danger);
-    }
-
-    static Color Blend(Color a, Color b, double amount)
-    {
-        double t = Math.Max(0.0, Math.Min(1.0, amount));
-        return Color.FromRgb(
-            (byte)Math.Round(a.R * (1 - t) + b.R * t),
-            (byte)Math.Round(a.G * (1 - t) + b.G * t),
-            (byte)Math.Round(a.B * (1 - t) + b.B * t));
     }
 }

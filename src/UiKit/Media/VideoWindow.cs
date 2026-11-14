@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
@@ -83,7 +83,7 @@ internal sealed class VideoWindow : IDisposable
         // Open 只能放弃继续，调用方（TryStartVideo）随后把 MediaFailed 的路径走完。
         if (_window is null) return;
 
-        _video.Stretch = ParseStretch(settings is null ? "Contain" : settings.Fit);
+        _video.Stretch = MediaSettings.ToStretch(settings is null ? "Contain" : settings.Fit);
         _video.IsMuted = settings is null || settings.Muted;
         _video.Volume = _video.IsMuted ? 0 : 1;
 
@@ -550,17 +550,6 @@ internal sealed class VideoWindow : IDisposable
     }
 
     public bool IsPlacing => _placing;
-
-    static Stretch ParseStretch(string fit)
-    {
-        switch (MediaSettings.NormalizeFit(fit))
-        {
-            case "Cover": return Stretch.UniformToFill;
-            case "Fill": return Stretch.Fill;
-            case "None": return Stretch.None;
-            default: return Stretch.Uniform;
-        }
-    }
 
     [DllImport("gdi32.dll")]
     static extern IntPtr CreateRoundRectRgn(int left, int top, int right, int bottom, int width, int height);

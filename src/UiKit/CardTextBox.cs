@@ -25,7 +25,7 @@ public class CardTextBox : TextBox
     {
         if (style is null) return;
 
-        Color foreground = CardPalette.TryColor(style.Foreground, Color.FromRgb(0xE6, 0xED, 0xF3));
+        Color foreground = CardPalette.TryColor(style.Foreground, CardPalette.FallbackForeground);
 
         // K-30：统一走调色板（按颜色缓存 + Freeze），不再为每个实例新建等价画刷。
         Foreground = CardPalette.Brush(foreground);

@@ -143,7 +143,7 @@ public sealed class CardSlider : Grid, ICardFormControl
     {
         _style = style ?? new StyleSettings();
         _tokens = ThemeResolver.Resolve(_style);
-        _foreground = CardPalette.TryColor(_style.Foreground, Color.FromRgb(0xE6, 0xED, 0xF3));
+        _foreground = CardPalette.TryColor(_style.Foreground, CardPalette.FallbackForeground);
 
         FontFamily family = CardPalette.ResolveFont(_style.FontFamily);
         _label.FontFamily = family;
@@ -222,7 +222,7 @@ public sealed class CardToggle : CheckBox, ICardFormControl
     {
         StyleSettings s = style ?? new StyleSettings();
         ThemeTokens tokens = ThemeResolver.Resolve(s);
-        Color foreground = CardPalette.TryColor(s.Foreground, Color.FromRgb(0xE6, 0xED, 0xF3));
+        Color foreground = CardPalette.TryColor(s.Foreground, CardPalette.FallbackForeground);
 
         FontFamily = CardPalette.ResolveFont(s.FontFamily);
         FontSize = Math.Max(10, s.FontSize - 1);
@@ -336,7 +336,7 @@ public sealed class CardSelect : Grid, ICardFormControl
     {
         StyleSettings s = style ?? new StyleSettings();
         ThemeTokens tokens = ThemeResolver.Resolve(s);
-        Color foreground = CardPalette.TryColor(s.Foreground, Color.FromRgb(0xE6, 0xED, 0xF3));
+        Color foreground = CardPalette.TryColor(s.Foreground, CardPalette.FallbackForeground);
         FontFamily family = CardPalette.ResolveFont(s.FontFamily);
 
         _label.FontFamily = family;
@@ -524,7 +524,7 @@ public sealed class CardNumberInput : Grid, ICardFormControl
     {
         _style = style ?? new StyleSettings();
         _tokens = ThemeResolver.Resolve(_style);
-        _foreground = CardPalette.TryColor(_style.Foreground, Color.FromRgb(0xE6, 0xED, 0xF3));
+        _foreground = CardPalette.TryColor(_style.Foreground, CardPalette.FallbackForeground);
         FontFamily family = CardPalette.ResolveFont(_style.FontFamily);
 
         _label.FontFamily = family;
@@ -559,7 +559,7 @@ public sealed class CardColorPicker : Grid, ICardFormControl
     readonly Border _preview;
     readonly CardTextBox _box;
     bool _updating;
-    Color _foreground = Color.FromRgb(0xE6, 0xED, 0xF3);
+    Color _foreground = CardPalette.FallbackForeground;
     Color _danger = Color.FromRgb(0xD1, 0x43, 0x43);
 
     public CardColorPicker(string label = null, string value = "#FF2F6FEB")
@@ -618,7 +618,7 @@ public sealed class CardColorPicker : Grid, ICardFormControl
     {
         StyleSettings s = style ?? new StyleSettings();
         ThemeTokens tokens = ThemeResolver.Resolve(s);
-        Color foreground = CardPalette.TryColor(s.Foreground, Color.FromRgb(0xE6, 0xED, 0xF3));
+        Color foreground = CardPalette.TryColor(s.Foreground, CardPalette.FallbackForeground);
         FontFamily family = CardPalette.ResolveFont(s.FontFamily);
 
         _label.FontFamily = family;
@@ -652,16 +652,11 @@ public sealed class CardColorPicker : Grid, ICardFormControl
         if (handler is not null) handler(value);
     }
 
-    static bool TryParseColor(string text, out Color color)
-    {
-        if (!ColorCode.TryParse(text, out var a, out var r, out var g, out var b))
-        {
-            color = Colors.Transparent;
-            return false;
-        }
-        color = Color.FromArgb(a, r, g, b);
-        return true;
-    }
+    /// <summary>
+    /// W5-06：颜色文本校验统一走 <see cref="CardPalette.TryParseColorText"/>（可省略 <c>#</c>、
+    /// 6 位 RRGGBB 或 8 位 AARRGGBB），与系统取色器同一套规则。
+    /// </summary>
+    static bool TryParseColor(string text, out Color color) => CardPalette.TryParseColorText(text, out color);
 }
 
 /// <summary>主题化分段选择：一排可点按钮，始终只有一个选中。</summary>
@@ -757,7 +752,7 @@ public sealed class CardSegmentedControl : Grid, ICardFormControl
     {
         StyleSettings s = style ?? new StyleSettings();
         ThemeTokens tokens = ThemeResolver.Resolve(s);
-        Color foreground = CardPalette.TryColor(s.Foreground, Color.FromRgb(0xE6, 0xED, 0xF3));
+        Color foreground = CardPalette.TryColor(s.Foreground, CardPalette.FallbackForeground);
         FontFamily family = CardPalette.ResolveFont(s.FontFamily);
 
         _style = s;
@@ -817,7 +812,7 @@ public sealed class CardFormRow : Grid, ICardFormControl
     public void ApplyStyle(StyleSettings style, double cornerRadius)
     {
         StyleSettings s = style ?? new StyleSettings();
-        Color foreground = CardPalette.TryColor(s.Foreground, Color.FromRgb(0xE6, 0xED, 0xF3));
+        Color foreground = CardPalette.TryColor(s.Foreground, CardPalette.FallbackForeground);
         _label.FontFamily = CardPalette.ResolveFont(s.FontFamily);
         _label.FontSize = Math.Max(10, s.FontSize - 1);
         _label.Foreground = CardPalette.Brush(foreground, 0.72);
@@ -920,7 +915,7 @@ public sealed class CardSettingsForm : StackPanel, ICardFormControl
     public void ApplyStyle(StyleSettings style, double cornerRadius)
     {
         StyleSettings s = style ?? new StyleSettings();
-        Color foreground = CardPalette.TryColor(s.Foreground, Color.FromRgb(0xE6, 0xED, 0xF3));
+        Color foreground = CardPalette.TryColor(s.Foreground, CardPalette.FallbackForeground);
         FontFamily family = CardPalette.ResolveFont(s.FontFamily);
 
         foreach (CardFormRow row in _rows) row.ApplyStyle(s, cornerRadius);

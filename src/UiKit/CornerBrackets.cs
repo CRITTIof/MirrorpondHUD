@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Windows;
 using System.Windows.Media;
 
@@ -32,6 +32,35 @@ public sealed class CornerBrackets : FrameworkElement
             double next = Math.Max(4, value);
             if (Math.Abs(_horizontalArm - next) < 0.01 && Math.Abs(_verticalArm - next) < 0.01) return;
             _horizontalArm = next;
+            _verticalArm = next;
+            InvalidateVisual();
+        }
+    }
+
+    /// <summary>
+    /// 横臂长度。W5-01：对话形态是「长横短竖」，而命令行面板比状态行还要窄一档，
+    /// 两处设计参数确实不同 —— 所以差异做成可配属性，而不是让调用方自己再画一套。
+    /// </summary>
+    public double HorizontalArm
+    {
+        get => _horizontalArm;
+        set
+        {
+            double next = Math.Max(4, value);
+            if (Math.Abs(_horizontalArm - next) < 0.01) return;
+            _horizontalArm = next;
+            InvalidateVisual();
+        }
+    }
+
+    /// <summary>竖臂长度（见 <see cref="HorizontalArm"/>）。</summary>
+    public double VerticalArm
+    {
+        get => _verticalArm;
+        set
+        {
+            double next = Math.Max(4, value);
+            if (Math.Abs(_verticalArm - next) < 0.01) return;
             _verticalArm = next;
             InvalidateVisual();
         }
@@ -92,8 +121,20 @@ public sealed class CornerBrackets : FrameworkElement
 
     protected override void OnRender(DrawingContext dc)
     {
-        double w = ActualWidth;
-        double h = ActualHeight;
+        base.OnRender(dc);
+        DrawInto(dc, new Rect(0, 0, ActualWidth, ActualHeight));
+    }
+
+    /// <summary>
+    /// 把角括号画进调用方给的矩形。给「已经自绘表面」的控件复用（W5-01 的 CliEntryPanel）：
+    /// 它们不能把本控件挂进自己的可视树，但也不该再抄一份 8 条 DrawLine —— 几何、线宽、
+    /// 颜色只有这一份实现，差异全部走 <see cref="HorizontalArm"/> / <see cref="VerticalArm"/> /
+    /// <see cref="Thickness"/> / <see cref="Offset"/>。
+    /// </summary>
+    internal void DrawInto(DrawingContext dc, Rect bounds)
+    {
+        double w = bounds.Width;
+        double h = bounds.Height;
         if (w <= 1 || h <= 1) return;
 
         double offset = Math.Min(_offset, Math.Min(w, h) / 4);
@@ -102,14 +143,11 @@ public sealed class CornerBrackets : FrameworkElement
         double vArm = Math.Min(_verticalArm, maxArm);
         if (hArm <= 1 || vArm <= 1) return;
 
-        double x0 = offset;
-        double y0 = offset;
-        double x1 = w - offset;
-        double y1 = h - offset;
-        var brush = new SolidColorBrush(_color);
-        brush.Freeze();
-        var pen = new Pen(brush, _thickness);
-        pen.Freeze();
+        double x0 = bounds.X + offset;
+        double y0 = bounds.Y + offset;
+        double x1 = bounds.X + w - offset;
+        double y1 = bounds.Y + h - offset;
+        Pen pen = CardPalette.Pen(_color, _thickness);
 
         // 左上
         dc.DrawLine(pen, new Point(x0, y0), new Point(x0 + hArm, y0));

@@ -100,7 +100,7 @@ public sealed class CardMediaView : Grid, IDisposable
     double _padY = 12;
     double _speed = 1;
     bool _playing = true;
-    Color _foreground = Color.FromRgb(0xE6, 0xED, 0xF3);
+    Color _foreground = CardPalette.FallbackForeground;
     double _clipWidth;
     double _clipHeight;
     double _clipRadius = -1;
@@ -250,7 +250,7 @@ public sealed class CardMediaView : Grid, IDisposable
         _header.ApplyStyle(style, _cornerRadius);
         _header.Margin = new Thickness(_padX, Math.Max(8, _padY * 0.55), _padX, Math.Max(6, _padY * 0.35));
 
-        _rule.Background = Solid(_foreground, 0.14);
+        _rule.Background = CardPalette.Brush(_foreground, 0.14);
         _rule.Margin = new Thickness(_padX, 0, _padX, Math.Max(8, _padY * 0.55));
 
         _hostFrame.Margin = new Thickness(_padX, 0, _padX, Math.Max(8, _padY * 0.6));
@@ -261,8 +261,8 @@ public sealed class CardMediaView : Grid, IDisposable
         _metaFooter.Margin = new Thickness(_padX, 4, _padX, Math.Max(10, _padY * 0.9));
         _metaFooter.ApplyStyle(style);
         _brackets.ChatStyle = EndfieldVisuals.ChatBrackets(style);
-        _brackets.ApplyStyle(Solid(_foreground, 0.62).Color);
-        _message.Foreground = Solid(_foreground, 0.55);
+        _brackets.ApplyStyle(ThemeResolver.WithAlpha(_foreground, 0.62));
+        _message.Foreground = CardPalette.Brush(_foreground, 0.55);
         if (_message.Visibility == Visibility.Visible)
             _brackets.Visibility = EndfieldVisuals.CornerBrackets(style)
                 ? Visibility.Visible : Visibility.Collapsed;
@@ -271,16 +271,9 @@ public sealed class CardMediaView : Grid, IDisposable
         ApplySize();
     }
 
-    static SolidColorBrush Solid(Color color, double alpha)
-    {
-        var brush = new SolidColorBrush(Color.FromArgb((byte)Math.Round(alpha * 255), color.R, color.G, color.B));
-        brush.Freeze();
-        return brush;
-    }
-
     static Color ParseColor(string text)
     {
-        Color fallback = Color.FromRgb(0xE6, 0xED, 0xF3);
+        Color fallback = CardPalette.FallbackForeground;
         return ColorCode.TryParse(text, out var a, out var r, out var g, out var b)
             ? Color.FromArgb(a, r, g, b)
             : fallback;
@@ -492,7 +485,7 @@ public sealed class CardMediaView : Grid, IDisposable
             {
                 if (gif.CanvasSize.Width > 0 && gif.CanvasSize.Height > 0) _natural = gif.CanvasSize;
                 gif.AttachTarget(_image);
-                _image.Stretch = ParseStretch(_settings.Fit);
+                _image.Stretch = MediaSettings.ToStretch(_settings.Fit);
                 _gif = gif;
                 // K-18：新解出来的动图本来就在第一帧，显式 restart 只为表达"从头开始"。
                 _gif.Play(restart: true);
@@ -543,7 +536,7 @@ public sealed class CardMediaView : Grid, IDisposable
 
         _natural = new Size(still.PixelWidth, still.PixelHeight);
         _image.Source = still;
-        _image.Stretch = ParseStretch(_settings.Fit);
+        _image.Stretch = MediaSettings.ToStretch(_settings.Fit);
         ApplySize();
     }
 
@@ -836,7 +829,7 @@ public sealed class CardMediaView : Grid, IDisposable
             int width = DecodeWidth(aspect);
             int height = Math.Max(16, (int)Math.Round(width * aspect));
 
-            _image.Stretch = ParseStretch(_settings.Fit);
+            _image.Stretch = MediaSettings.ToStretch(_settings.Fit);
             _image.Source = null;
 
             _player.Start(ffmpeg, path, width, height, info.Fps,
@@ -916,7 +909,7 @@ public sealed class CardMediaView : Grid, IDisposable
             _frameBitmap.WritePixels(new Int32Rect(0, 0, frame.Width, frame.Height),
                                      frame.Buffer, frame.Width * 4, 0);
             _message.Visibility = Visibility.Collapsed;
-            _image.Stretch = ParseStretch(_settings.Fit);
+            _image.Stretch = MediaSettings.ToStretch(_settings.Fit);
         }
         catch (Exception ex)
         {
@@ -1312,7 +1305,7 @@ public sealed class CardMediaView : Grid, IDisposable
 
     void ApplyFit()
     {
-        Stretch stretch = ParseStretch(_settings.Fit);
+        Stretch stretch = MediaSettings.ToStretch(_settings.Fit);
         _image.Stretch = stretch;
         if (_videoWindow is not null) _videoWindow.Video.Stretch = stretch;
     }
@@ -1343,17 +1336,6 @@ public sealed class CardMediaView : Grid, IDisposable
 
         Action handler = LayoutChanged;
         if (handler is not null) handler();
-    }
-
-    static Stretch ParseStretch(string fit)
-    {
-        switch (MediaSettings.NormalizeFit(fit))
-        {
-            case "Cover": return Stretch.UniformToFill;
-            case "Fill": return Stretch.Fill;
-            case "None": return Stretch.None;
-            default: return Stretch.Uniform;
-        }
     }
 
     void ShowMessage(string text)

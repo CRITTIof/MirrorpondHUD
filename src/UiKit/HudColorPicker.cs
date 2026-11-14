@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Windows;
@@ -19,8 +19,11 @@ namespace MirrorpondHUD.Ui.Controls;
 /// </summary>
 public static class HudColorPicker
 {
-    /// <summary>当前值解析失败时的回退色：明确的蓝，用户一眼能看出“这不是我原来的颜色”。</summary>
-    public const string FallbackColor = "#2F6FEB";
+    /// <summary>
+    /// 当前值解析失败时的回退色：明确的蓝，用户一眼能看出“这不是我原来的颜色”。
+    /// 与 <see cref="ThemeResolver.DefaultAccent"/> 是同一个常量（W5-06：不再各写一份）。
+    /// </summary>
+    public const string FallbackColor = ThemeResolver.DefaultAccent;
 
     /// <summary>
     /// 打开取色器并返回 <c>#RRGGBB</c>；取消（Esc / 关闭键 / 确定失败）返回 null。
@@ -793,16 +796,21 @@ internal static class ColorPickerMath
         return value < 0 ? value + 360.0 : value;
     }
 
-    /// <summary>严格 <c>#RRGGBB</c>：只接受 6 位十六进制，允许省略 #（用户手输常漏）。</summary>
+    /// <summary>
+    /// 颜色文本 → <see cref="Color"/>。规则统一在 <see cref="CardPalette.TryParseColorText"/>（W5-06）：
+    /// 可省略 <c>#</c>，6 位 = RRGGBB、8 位 = AARRGGBB。取色器只输出不透明色，所以这里丢掉 alpha。
+    /// 旧实现只认 6 位，于是 <c>FF2F6FEB</c> 被截成 <c>#FF2F6E</c>（前 6 位当 RGB），
+    /// 而表单取色器对同一串判非法 —— 同一个应用对同一输入给了两种结论。
+    /// </summary>
     internal static bool TryParseHex(string text, out Color color)
     {
-        color = Colors.Black;
-        string value = (text ?? "").Trim();
-        if (value.StartsWith("#", StringComparison.Ordinal)) value = value.Substring(1);
-        if (value.Length != 6) return false;
-        if (!int.TryParse(value, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out int rgb)) return false;
+        if (!CardPalette.TryParseColorText(text, out Color parsed))
+        {
+            color = Colors.Black;
+            return false;
+        }
 
-        color = Color.FromRgb((byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb);
+        color = Color.FromRgb(parsed.R, parsed.G, parsed.B);
         return true;
     }
 

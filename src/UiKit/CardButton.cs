@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
@@ -84,7 +84,7 @@ public class CardButton : Button
         if (style is null) return;
 
         ThemeTokens tokens = ThemeResolver.Resolve(style);
-        _foreground = CardPalette.TryColor(style.Foreground, Color.FromRgb(0xE6, 0xED, 0xF3));
+        _foreground = CardPalette.TryColor(style.Foreground, CardPalette.FallbackForeground);
         _accent = tokens.Accent;
         _danger = tokens.Danger;
 
@@ -147,31 +147,31 @@ public class CardButton : Button
         if (_active)
         {
             _baseFill = _accent;
-            _hoverFill = Blend(_accent, Colors.White, 0.10);
-            _pressFill = Blend(_accent, Colors.Black, 0.10);
+            _hoverFill = CardPalette.Blend(_accent, Colors.White, 0.10);
+            _pressFill = CardPalette.Blend(_accent, Colors.Black, 0.10);
             _textColor = Contrast(_accent);
         }
         else if (Tone == CardButtonTone.Primary)
         {
             _baseFill = _accent;
-            _hoverFill = Blend(_accent, Colors.White, 0.12);
-            _pressFill = Blend(_accent, Colors.Black, 0.12);
+            _hoverFill = CardPalette.Blend(_accent, Colors.White, 0.12);
+            _pressFill = CardPalette.Blend(_accent, Colors.Black, 0.12);
             _textColor = Contrast(_accent);
         }
         else if (Tone == CardButtonTone.Danger)
         {
-            _baseFill = WithAlpha(_danger, 0.12);
-            _hoverFill = WithAlpha(_danger, 0.20);
-            _pressFill = WithAlpha(_danger, 0.28);
+            _baseFill = ThemeResolver.WithAlpha(_danger, 0.12);
+            _hoverFill = ThemeResolver.WithAlpha(_danger, 0.20);
+            _pressFill = ThemeResolver.WithAlpha(_danger, 0.28);
             _textColor = _danger;
         }
         else
         {
             // 次级行动：深色块 + 文字，不再围一圈描边。
-            _baseFill = WithAlpha(_foreground, 0.06);
-            _hoverFill = WithAlpha(_foreground, 0.12);
-            _pressFill = WithAlpha(_foreground, 0.18);
-            _textColor = WithAlpha(_foreground, 0.88);
+            _baseFill = ThemeResolver.WithAlpha(_foreground, 0.06);
+            _hoverFill = ThemeResolver.WithAlpha(_foreground, 0.12);
+            _pressFill = ThemeResolver.WithAlpha(_foreground, 0.18);
+            _textColor = ThemeResolver.WithAlpha(_foreground, 0.88);
         }
 
         ApplyTextAndSurface(_baseFill, Colors.Transparent, _textColor);
@@ -189,8 +189,8 @@ public class CardButton : Button
 
         if (_active)
         {
-            background = WithAlpha(_accent, 0.22);
-            border = WithAlpha(_accent, 0.72);
+            background = ThemeResolver.WithAlpha(_accent, 0.22);
+            border = ThemeResolver.WithAlpha(_accent, 0.72);
             text = _accent;
         }
         else
@@ -198,21 +198,21 @@ public class CardButton : Button
             switch (Tone)
             {
                 case CardButtonTone.Primary:
-                    background = WithAlpha(_accent, 0.10);
-                    border = WithAlpha(_accent, 0.42);
+                    background = ThemeResolver.WithAlpha(_accent, 0.10);
+                    border = ThemeResolver.WithAlpha(_accent, 0.42);
                     text = _accent;
                     break;
 
                 case CardButtonTone.Danger:
                     background = Colors.Transparent;
-                    border = WithAlpha(_danger, 0.38);
+                    border = ThemeResolver.WithAlpha(_danger, 0.38);
                     text = _danger;
                     break;
 
                 default:
                     background = Colors.Transparent;
-                    border = WithAlpha(_foreground, 0.20);
-                    text = WithAlpha(_foreground, 0.84);
+                    border = ThemeResolver.WithAlpha(_foreground, 0.20);
+                    text = ThemeResolver.WithAlpha(_foreground, 0.84);
                     break;
             }
         }
@@ -290,9 +290,9 @@ public class CardButton : Button
     {
         switch (Tone)
         {
-            case CardButtonTone.Primary: return WithAlpha(_accent, 0.18);
-            case CardButtonTone.Danger: return WithAlpha(_danger, 0.14);
-            default: return WithAlpha(_foreground, 0.10);
+            case CardButtonTone.Primary: return ThemeResolver.WithAlpha(_accent, 0.18);
+            case CardButtonTone.Danger: return ThemeResolver.WithAlpha(_danger, 0.14);
+            default: return ThemeResolver.WithAlpha(_foreground, 0.10);
         }
     }
 
@@ -300,9 +300,9 @@ public class CardButton : Button
     {
         switch (Tone)
         {
-            case CardButtonTone.Primary: return WithAlpha(_accent, 0.30);
-            case CardButtonTone.Danger: return WithAlpha(_danger, 0.26);
-            default: return WithAlpha(_foreground, 0.18);
+            case CardButtonTone.Primary: return ThemeResolver.WithAlpha(_accent, 0.30);
+            case CardButtonTone.Danger: return ThemeResolver.WithAlpha(_danger, 0.26);
+            default: return ThemeResolver.WithAlpha(_foreground, 0.18);
         }
     }
 
@@ -342,15 +342,6 @@ public class CardButton : Button
         InvalidateVisual();
     }
 
-    static Color Blend(Color baseColor, Color other, double amount)
-    {
-        double t = Math.Max(0, Math.Min(1, amount));
-        return Color.FromArgb(
-            baseColor.A,
-            (byte)Math.Round(baseColor.R + (other.R - baseColor.R) * t),
-            (byte)Math.Round(baseColor.G + (other.G - baseColor.G) * t),
-            (byte)Math.Round(baseColor.B + (other.B - baseColor.B) * t));
-    }
 
     static Color Contrast(Color background)
     {
@@ -358,11 +349,6 @@ public class CardButton : Button
         return luminance > 0.58 ? Color.FromRgb(0x14, 0x14, 0x14) : Colors.White;
     }
 
-    static Color WithAlpha(Color color, double alpha)
-    {
-        byte a = (byte)Math.Round(Math.Max(0.0, Math.Min(1.0, alpha)) * 255.0);
-        return Color.FromArgb(a, color.R, color.G, color.B);
-    }
 
     static FontFamily ResolveFont(string name) => HudFont.Resolve(name);
 
@@ -392,9 +378,9 @@ public class CardButton : Button
     static ControlTemplate BuildLegacyTemplate(double radius, Color hover, Color pressed, Color focus)
     {
         string r = radius.ToString("0.##", CultureInfo.InvariantCulture);
-        string hoverHex = ToHex(hover);
-        string pressedHex = ToHex(pressed);
-        string focusHex = ToHex(focus);
+        string hoverHex = CardPalette.Hex(hover);
+        string pressedHex = CardPalette.Hex(pressed);
+        string focusHex = CardPalette.Hex(focus);
 
         string xaml =
             "<ControlTemplate TargetType=\"Button\" " +
@@ -430,6 +416,4 @@ public class CardButton : Button
         return CardTemplates.Get($"CardButton.Legacy|{r}|{hoverHex}|{pressedHex}|{focusHex}",
                                  () => (ControlTemplate)XamlReader.Parse(xaml), "卡片按钮旧模板");
     }
-
-    static string ToHex(Color color) => $"#{color.A:X2}{color.R:X2}{color.G:X2}{color.B:X2}";
 }

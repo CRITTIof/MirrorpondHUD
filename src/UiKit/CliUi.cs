@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Windows;
 using System.Windows.Controls;
@@ -17,17 +17,61 @@ namespace MirrorpondHUD.Ui.Controls;
 /// </summary>
 public static class CardPalette
 {
+    /// <summary>
+    /// W5-07：样式没给前景色 / 给了非法值时的兜底前景。全程序集只此一份 ——
+    /// 之前 UiKit 20 个文件里复制了 51 处字面量，调一个「深色卡片上的文字基色」要改 20 个文件。
+    /// 派生灰阶（Muted/Border/Panel）仍由 <see cref="ThemeResolver"/> 在
+    /// <see cref="StyleSettings.Foreground"/> 为空时按纯白派生，两者语义不同，这里不合并。
+    /// </summary>
+    public static readonly Color FallbackForeground = Color.FromRgb(0xE6, 0xED, 0xF3);
+
+    /// <summary>
+    /// 配置里的颜色令牌 → <see cref="Color"/>，非法值回落 <paramref name="fallback"/>。
+    /// 这里刻意保持<b>严格</b>（必须带 <c>#</c>，见 <see cref="ColorCode"/>）：落盘的令牌由
+    /// <see cref="Settings"/> 归一化成 <c>#RRGGBB</c> / <c>#AARRGGBB</c>，能放宽的只有用户手输框，
+    /// 那条规则在 <see cref="TryParseColorText"/> 里。两处语义不同，不能合成一个出口。
+    /// </summary>
     public static Color TryColor(string hex, Color fallback)
     {
         if (!ColorCode.TryParse(hex, out var a, out var r, out var g, out var b)) return fallback;
         return Color.FromArgb(a, r, g, b);
     }
 
-    public static Color WithAlpha(Color color, double alpha)
+    /// <summary>
+    /// W5-06：UiKit 内颜色文本的唯一校验入口。规则与 <see cref="ColorCode"/> 同一语义，
+    /// 但允许省略 <c>#</c>（表单取色器与系统取色器的手输框都按这一条走）：
+    /// 6 位 = RRGGBB、8 位 = AARRGGBB。此前两套规则对同一串 <c>FF2F6FEB</c> 给出两种结论 ——
+    /// 系统取色器把它截成 <c>#FF2F6E</c>，表单取色器判红框。
+    /// </summary>
+    public static bool TryParseColorText(string text, out Color color)
     {
-        byte a = (byte)Math.Round(Math.Max(0.0, Math.Min(1.0, alpha)) * 255.0);
-        return Color.FromArgb(a, color.R, color.G, color.B);
+        color = Colors.Transparent;
+        string value = (text ?? "").Trim();
+        if (value.Length == 0) return false;
+        if (value[0] != '#') value = "#" + value;
+
+        if (!ColorCode.TryParse(value, out byte a, out byte r, out byte g, out byte b)) return false;
+        color = Color.FromArgb(a, r, g, b);
+        return true;
     }
+
+    /// <summary>
+    /// W5-02：两色线性插值（amount 0~1），结果保留<b>底色</b>的 alpha —— 沿用按钮悬停 / 按下
+    /// 填充的旧行为（半透明强调色不该被悄悄变成不透明）。需要不透明结果时，调用方先把底色
+    /// 换成不透明色再混（例如拖放覆盖层必须盖住底下的字）。
+    /// </summary>
+    public static Color Blend(Color baseColor, Color other, double amount)
+    {
+        double t = Math.Max(0.0, Math.Min(1.0, amount));
+        return Color.FromArgb(
+            baseColor.A,
+            (byte)Math.Round(baseColor.R + (other.R - baseColor.R) * t),
+            (byte)Math.Round(baseColor.G + (other.G - baseColor.G) * t),
+            (byte)Math.Round(baseColor.B + (other.B - baseColor.B) * t));
+    }
+
+    /// <summary>W5-02：颜色 → 可直接嵌进 XAML 属性值的 <c>#AARRGGBB</c> 文本（全程序集唯一实现）。</summary>
+    public static string Hex(Color color) => $"#{color.A:X2}{color.R:X2}{color.G:X2}{color.B:X2}";
 
     /// <summary>按最终颜色缓存已冻结的画刷：同一套令牌在每次换肤 / 每帧绘制里复用同一个实例（K-30）。</summary>
     static readonly Dictionary<uint, SolidColorBrush> BrushCache = new();
@@ -36,7 +80,7 @@ public static class CardPalette
     // 超限整表清空即可，不需要 LRU。
     const int BrushCacheCapacity = 512;
 
-    public static SolidColorBrush Brush(Color color, double alpha) => Brush(WithAlpha(color, alpha));
+    public static SolidColorBrush Brush(Color color, double alpha) => Brush(ThemeResolver.WithAlpha(color, alpha));
 
     /// <summary>令牌通常是「已带 alpha」的最终颜色，直接刷。</summary>
     public static SolidColorBrush Brush(Color color)
@@ -60,6 +104,33 @@ public static class CardPalette
     }
 
     public static FontFamily ResolveFont(string name) => HudFont.Resolve(name);
+
+    // 画笔只由（颜色, 粗细）决定，和画刷一样按二元组缓存：换肤后颜色变了自然换键，
+    // 超限整表清空。图表 / 角括号这类每帧绘制的路径不再每次 new Pen + Freeze。
+    static readonly Dictionary<long, Pen> PenCache = new();
+
+    const int PenCacheCapacity = 256;
+
+    public static Pen Pen(Color color, double thickness)
+    {
+        double width = Math.Max(0.5, thickness);
+        long key = ((long)Math.Round(width * 100.0) << 32)
+                   | (((long)color.A << 24) | ((long)color.R << 16) | ((long)color.G << 8) | color.B);
+        lock (PenCache)
+        {
+            if (PenCache.TryGetValue(key, out var cached)) return cached;
+        }
+
+        var pen = new Pen(Brush(color), width);
+        pen.Freeze();
+
+        lock (PenCache)
+        {
+            if (PenCache.Count >= PenCacheCapacity) PenCache.Clear();
+            PenCache[key] = pen;
+        }
+        return pen;
+    }
 
     /// <summary>
     /// M2：圆角下限只在「用户确实要圆角」时生效。cornerRadius = 0 必须真的得到 0，
@@ -210,6 +281,12 @@ public sealed class CliEntryPanel : Border
 
     readonly ScrollViewer _scroller;
     readonly StackPanel _body;
+
+    // W5-01：四角 L 括号只由 CornerBrackets 画。原来这里在 OnRender 里手绘 8 条 DrawLine，
+    // 参数 22/16/1.4 + alpha150 与控件的对话形态 26/18/1.6 已经分叉。
+    // 命令行面板本来就比状态行窄一档，所以这里用控件的可配属性下调，而不是另开一套绘制。
+    readonly CornerBrackets _brackets;
+
     Color _foreground;
     double _fontSize;
     FontFamily _mono;
@@ -249,36 +326,33 @@ public sealed class CliEntryPanel : Border
         CornerRadius = new CornerRadius(CardPalette.Corner(corner - 3, 3));
         Padding = new Thickness(8, 6, 4, 6);
         Margin = new Thickness(0, 0, 0, 6);
+
+        _brackets = new CornerBrackets
+        {
+            ChatStyle = true,
+            HorizontalArm = 22,
+            VerticalArm = 16,
+            Thickness = 1.4,
+            Offset = 4
+        };
+        UpdateBrackets();
     }
 
     /// <summary>2.46.3：AI 对话设计稿的每轮角括号（长横短竖）；只画视觉，不参与命中。</summary>
     protected override void OnRender(DrawingContext dc)
     {
         base.OnRender(dc);
-        if (!string.Equals(_style?.BracketStyle, "Chat", StringComparison.OrdinalIgnoreCase)) return;
+        if (!EndfieldVisuals.ChatBrackets(_style)) return;
 
         double w = ActualWidth;
         double h = ActualHeight;
         if (w < 24 || h < 20) return;
 
-        const double inset = 4;
-        const double hArm = 22;
-        const double vArm = 16;
-        var brush = new SolidColorBrush(Color.FromArgb(150, _foreground.R, _foreground.G, _foreground.B));
-        brush.Freeze();
-        var pen = new Pen(brush, 1.4);
-        pen.Freeze();
-        double x0 = inset, y0 = inset, x1 = w - inset, y1 = h - inset;
-
-        dc.DrawLine(pen, new Point(x0, y0), new Point(x0 + hArm, y0));
-        dc.DrawLine(pen, new Point(x0, y0), new Point(x0, y0 + vArm));
-        dc.DrawLine(pen, new Point(x1 - hArm, y0), new Point(x1, y0));
-        dc.DrawLine(pen, new Point(x1, y0), new Point(x1, y0 + vArm));
-        dc.DrawLine(pen, new Point(x0, y1 - vArm), new Point(x0, y1));
-        dc.DrawLine(pen, new Point(x0, y1), new Point(x0 + hArm, y1));
-        dc.DrawLine(pen, new Point(x1 - hArm, y1), new Point(x1, y1));
-        dc.DrawLine(pen, new Point(x1, y1 - vArm), new Point(x1, y1));
+        _brackets.DrawInto(dc, new Rect(0, 0, w, h));
     }
+
+    /// <summary>括号颜色跟着前景色走，并按对话设计稿压一层 alpha（150/255，沿用原手绘版观感）。</summary>
+    void UpdateBrackets() => _brackets.ApplyStyle(ThemeResolver.WithAlpha(_foreground, 150.0 / 255.0));
 
     /// <summary>往里加一段文字，返回这个 TextBlock（流式回答要就地改它）。</summary>
     public TextBlock AddText(string text, double alpha, bool bold, double sizeDelta, double bottomMargin)
@@ -318,6 +392,7 @@ public sealed class CliEntryPanel : Border
         BorderBrush = CardPalette.Brush(tokens.Border);
         CornerRadius = new CornerRadius(CardPalette.Corner(corner - 3, 3));
         CliScrollBars.Apply(_scroller, tokens.Scrollbar, tokens.ScrollbarHot);
+        UpdateBrackets();
         InvalidateVisual();
 
         foreach (UIElement child in _body.Children)
@@ -412,7 +487,7 @@ public abstract class CliPanelView : Grid, ICliFocusTarget
         Tokens = ThemeResolver.Resolve(StyleSet);
         MonoFamily = new FontFamily(Tokens.MonoFont);
         Corner = settings?.Overlay?.CornerRadius ?? 10;
-        Foreground = CardPalette.TryColor(StyleSet.Foreground, Color.FromRgb(0xE6, 0xED, 0xF3));
+        Foreground = CardPalette.TryColor(StyleSet.Foreground, CardPalette.FallbackForeground);
         FontSize = Math.Max(10, StyleSet.FontSize - 1);
         Pad = Math.Max(10, StyleSet.Padding * 0.85);
 
@@ -604,7 +679,7 @@ public abstract class CliPanelView : Grid, ICliFocusTarget
 
         Tokens = ThemeResolver.Resolve(StyleSet);
         MonoFamily = new FontFamily(Tokens.MonoFont);
-        Foreground = CardPalette.TryColor(StyleSet.Foreground, Color.FromRgb(0xE6, 0xED, 0xF3));
+        Foreground = CardPalette.TryColor(StyleSet.Foreground, CardPalette.FallbackForeground);
         FontSize = Math.Max(10, StyleSet.FontSize - 1);
         Pad = Math.Max(10, StyleSet.Padding * 0.85);
         Corner = settings.Overlay is null ? 10 : settings.Overlay.CornerRadius;
@@ -803,7 +878,12 @@ public abstract class CliPanelView : Grid, ICliFocusTarget
             Keyboard.Focus(Input);
             Input.CaretIndex = (Input.Text ?? "").Length;
         }
-        catch { }
+        catch (Exception ex)
+        {
+            // W5-14：这里原来是个空 catch，聚焦失败（窗口未激活 / 键盘焦点被别的 HWND 拿走）
+            // 完全不可见。命令行是热键唤起的，“弹出来却打不了字”必须能查。
+            Log.Warn($"命令行输入框聚焦失败：{ex.Message}");
+        }
     }
 
     public virtual void Cancel() { }

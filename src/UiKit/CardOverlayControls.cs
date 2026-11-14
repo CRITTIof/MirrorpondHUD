@@ -185,10 +185,10 @@ public class CardModal : Grid
         StyleSettings s = style ?? new StyleSettings();
         ThemeTokens tokens = ThemeResolver.Resolve(s);
         Color background = CardPalette.TryColor(s.Background, Color.FromRgb(0x0D, 0x11, 0x17));
-        Color foreground = CardPalette.TryColor(s.Foreground, Color.FromRgb(0xE6, 0xED, 0xF3));
+        Color foreground = CardPalette.TryColor(s.Foreground, CardPalette.FallbackForeground);
 
         // 遮罩：卡片底色往黑里压，再半透明盖住内容；不改变宿主窗口本身的透明度。
-        Color mask = Blend(background, Colors.Black, 0.55);
+        Color mask = CardPalette.Blend(background, Colors.Black, 0.55);
         _backdrop.Background = CardPalette.Brush(mask, 0.62);
 
         // 面板保持不透明：浮层上的字不能和底下的卡片内容叠在一起。
@@ -278,17 +278,6 @@ public class CardModal : Grid
         e.Handled = true;
         Close();
     }
-
-    internal static Color Blend(Color a, Color b, double amount)
-    {
-        double t = Math.Max(0.0, Math.Min(1.0, amount));
-        return Color.FromRgb(
-            (byte)Math.Round(a.R * (1 - t) + b.R * t),
-            (byte)Math.Round(a.G * (1 - t) + b.G * t),
-            (byte)Math.Round(a.B * (1 - t) + b.B * t));
-    }
-
-    internal static string Hex(Color color) => $"#{color.A:X2}{color.R:X2}{color.G:X2}{color.B:X2}";
 }
 
 /// <summary>
@@ -440,7 +429,7 @@ public class CardDialog : CardModal
         _style = style ?? new StyleSettings();
         _corner = cornerRadius;
 
-        Color foreground = CardPalette.TryColor(_style.Foreground, Color.FromRgb(0xE6, 0xED, 0xF3));
+        Color foreground = CardPalette.TryColor(_style.Foreground, CardPalette.FallbackForeground);
         FontFamily font = CardPalette.ResolveFont(_style.FontFamily);
 
         _title.FontFamily = font;
@@ -497,8 +486,8 @@ public class CardDialog : CardModal
 /// 卡片内浮层（Popup）：独立 HWND 里放一个主题化 Border + 调用方内容。
 /// StaysOpen=false：点外面自动关；Close() 会停掉淡入动画并清掉透明度。
 ///
-/// 没有 Loaded 的目标也能安全调用 <see cref="ShowAt"/>：目标还没进可视树时退化成绝对坐标，
-/// 不会因为 Popup 定位去 PointToScreen 而抛异常。
+/// 没有 Loaded 的目标也能安全调用 <see cref="ShowAt"/>：目标还没进可视树时退化成
+/// 「屏幕工作区落位」（W5-11），不会因为 Popup 定位去 PointToScreen 而抛异常。
 /// </summary>
 public class CardPopover : Popup
 {
@@ -532,7 +521,7 @@ public class CardPopover : Popup
     protected ThemeTokens Tokens => _tokens;
 
     /// <summary>
-    /// 在目标元素旁边打开；目标未 Loaded / 不在可视树也能调用（退化成绝对坐标，不抛异常）。
+    /// 在目标元素旁边打开；目标未 Loaded / 不在可视树也能调用（按屏幕工作区落位，不抛异常）。
     /// </summary>
     public void ShowAt(FrameworkElement target, PlacementMode placement = PlacementMode.Bottom)
     {
@@ -541,13 +530,17 @@ public class CardPopover : Popup
         PlacementTarget = target;
         Placement = placement;
 
-        // 没进可视树的目标没有 PresentationSource：Popup 定位会去 PointToScreen 抛
-        // InvalidOperationException。这里退化成绝对坐标，调用方不用先等 Loaded。
+        // 没进可视树的目标没有 PresentationSource：Popup 的相对定位会去 PointToScreen 抛
+        // InvalidOperationException。W5-11：旧实现退化成 Absolute + 偏移 0，浮层会跑到屏幕
+        // 左上角 (0,0)（多屏 / 有任务栏时甚至落在工作区外）。这里改成按屏幕工作区落位并记日志，
+        // 调用方若需要精确贴着目标，可以在目标 Loaded 之后再调一次 ShowAt。
         if (PresentationSource.FromVisual(target) is null)
         {
+            Rect work = SystemParameters.WorkArea;
             Placement = PlacementMode.Absolute;
-            HorizontalOffset = 0;
-            VerticalOffset = 0;
+            HorizontalOffset = work.Left + Math.Max(24, work.Width / 2);
+            VerticalOffset = work.Top + Math.Max(24, work.Height / 2);
+            Log.Debug($"浮层目标尚未进入可视树，按屏幕工作区落位：{HorizontalOffset:0.#},{VerticalOffset:0.#}");
         }
 
         try
@@ -598,7 +591,7 @@ public class CardPopover : Popup
         _tokens = ThemeResolver.Resolve(s);
 
         Color background = CardPalette.TryColor(s.Background, Color.FromRgb(0x0D, 0x11, 0x17));
-        Color foreground = CardPalette.TryColor(s.Foreground, Color.FromRgb(0xE6, 0xED, 0xF3));
+        Color foreground = CardPalette.TryColor(s.Foreground, CardPalette.FallbackForeground);
 
         _border.Background = CardPalette.Brush(background, 1.0);
         _border.BorderBrush = CardPalette.Brush(_tokens.Border);
@@ -702,7 +695,7 @@ public sealed class CardTooltip : CardPopover, IDisposable
     protected override void OnStyleChanged(StyleSettings style, double cornerRadius)
     {
         StyleSettings s = style ?? new StyleSettings();
-        Color foreground = CardPalette.TryColor(s.Foreground, Color.FromRgb(0xE6, 0xED, 0xF3));
+        Color foreground = CardPalette.TryColor(s.Foreground, CardPalette.FallbackForeground);
 
         _text.FontFamily = CardPalette.ResolveFont(s.FontFamily);
         _text.FontSize = Math.Max(11, s.FontSize - 1);
@@ -865,7 +858,7 @@ public sealed class CardContextMenu : ContextMenu
         _tokens = ThemeResolver.Resolve(_style);
 
         Color background = CardPalette.TryColor(_style.Background, Color.FromRgb(0x0D, 0x11, 0x17));
-        Color foreground = CardPalette.TryColor(_style.Foreground, Color.FromRgb(0xE6, 0xED, 0xF3));
+        Color foreground = CardPalette.TryColor(_style.Foreground, CardPalette.FallbackForeground);
 
         FontFamily font = CardPalette.ResolveFont(_style.FontFamily);
         FontFamily monoFont = CardPalette.ResolveFont(_tokens.MonoFont);
@@ -875,16 +868,16 @@ public sealed class CardContextMenu : ContextMenu
         Foreground = CardPalette.Brush(foreground, 0.92);
 
         _normalTemplate = ParseTemplate(MenuTemplateFormat
-            .Replace("%HOVER%", CardModal.Hex(ThemeResolver.WithAlpha(_tokens.Accent, 0.16))));
+            .Replace("%HOVER%", CardPalette.Hex(ThemeResolver.WithAlpha(_tokens.Accent, 0.16))));
         _dangerTemplate = ParseTemplate(MenuTemplateFormat
-            .Replace("%HOVER%", CardModal.Hex(ThemeResolver.WithAlpha(_tokens.Danger, 0.16))));
+            .Replace("%HOVER%", CardPalette.Hex(ThemeResolver.WithAlpha(_tokens.Danger, 0.16))));
         _headerTemplate = ParseTemplate(HeaderTemplate);
         _separatorTemplate = ParseTemplate(SeparatorFormat
-            .Replace("%LINE%", CardModal.Hex(_tokens.Border)));
+            .Replace("%LINE%", CardPalette.Hex(_tokens.Border)));
 
         Template = ParseTemplate(MenuPanelFormat
-            .Replace("%BACKGROUND%", CardModal.Hex(background))
-            .Replace("%BORDER%", CardModal.Hex(_tokens.Border)));
+            .Replace("%BACKGROUND%", CardPalette.Hex(background))
+            .Replace("%BORDER%", CardPalette.Hex(_tokens.Border)));
 
         // 已经加进去的条目也要跟着换肤（先加 Add、后调 ApplyStyle 的用例）。
         foreach (object entry in Items)
@@ -898,7 +891,7 @@ public sealed class CardContextMenu : ContextMenu
 
     void StyleItem(CardMenuItem item)
     {
-        Color foreground = CardPalette.TryColor(_style.Foreground, Color.FromRgb(0xE6, 0xED, 0xF3));
+        Color foreground = CardPalette.TryColor(_style.Foreground, CardPalette.FallbackForeground);
         item.FontFamily = FontFamily;
         item.FontSize = FontSize;
 
@@ -1145,11 +1138,11 @@ public sealed class CardToast : Border
         _corner = cornerRadius;
         _tokens = ThemeResolver.Resolve(_style);
 
-        Color foreground = CardPalette.TryColor(_style.Foreground, Color.FromRgb(0xE6, 0xED, 0xF3));
+        Color foreground = CardPalette.TryColor(_style.Foreground, CardPalette.FallbackForeground);
         Color background = CardPalette.TryColor(_style.Background, Color.FromRgb(0x0D, 0x11, 0x17));
 
-        Color tint = ToneColor(_style);
-        Color fill = CardModal.Blend(background, tint, 0.18);
+        Color tint = ToneColor();
+        Color fill = CardPalette.Blend(background, tint, 0.18);
 
         Background = CardPalette.Brush(fill, 0.98);
         BorderBrush = CardPalette.Brush(tint, 0.55);
@@ -1240,25 +1233,17 @@ public sealed class CardToast : Border
         if (_tokens is null) return;
 
         Color background = CardPalette.TryColor(_style.Background, Color.FromRgb(0x0D, 0x11, 0x17));
-        Color tint = ToneColor(_style);
-        Background = CardPalette.Brush(CardModal.Blend(background, tint, 0.18), 0.98);
+        Color tint = ToneColor();
+        Background = CardPalette.Brush(CardPalette.Blend(background, tint, 0.18), 0.98);
         BorderBrush = CardPalette.Brush(tint, 0.55);
     }
 
-    Color ToneColor(StyleSettings style)
-    {
-        switch (_tone)
-        {
-            case CardToastTone.Success:
-                return Color.FromRgb(0x3F, 0xB9, 0x50);
-            case CardToastTone.Warning:
-                return Color.FromRgb(0xD2, 0x99, 0x22);
-            case CardToastTone.Danger:
-                return ThemeResolver.Resolve(style).Danger;
-            default:
-                return ThemeResolver.Resolve(style).Accent;
-        }
-    }
+    /// <summary>
+    /// W5-05：语气色统一由 <see cref="CardDataStyle.ToneColor"/> 决定，且只读 ApplyStyle 缓存的令牌。
+    /// 原来这里硬编码 <c>#3FB950</c> / <c>#D29922</c>，主题里配的 success / warning 完全不起作用，
+    /// 每刷新一次语气还要重新 Resolve 两遍令牌。
+    /// </summary>
+    Color ToneColor() => CardDataStyle.ToneColor(_tokens, _tone);
 
     void OnActionClick(object sender, RoutedEventArgs e)
     {

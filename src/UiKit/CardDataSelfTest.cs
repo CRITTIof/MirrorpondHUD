@@ -73,6 +73,27 @@ public static class CardDataSelfTest
         Render(gauge, 140, 96);
         if (gauge.ActualWidth <= 0 || gauge.ActualHeight <= 0) return "CardGauge 布局失败";
 
+        // W5-10：SetBusy(true) 必须真的进入忙碌态并画出转圈首帧。
+        // 旧实现先把 _busy 置真，StartSpin 首行 `if (_busy) return;` 立刻退出，
+        // 接着 UpdateVisual 落到 default 分支把图标画成「●」—— 忙态是一个静止的灰点。
+        var busyStatus = new CardStatus();
+        busyStatus.ApplyStyle(style, 8);
+        busyStatus.SetBusy(true);
+        if (!busyStatus.IsBusy) return "CardStatus.SetBusy(true) 没有进入忙碌态";
+        if (busyStatus.Kind != CardStatusKind.Busy)
+            return $"CardStatus.SetBusy(true) 后 Kind 不是 Busy：{busyStatus.Kind}";
+        if (busyStatus.Text != "处理中…") return $"CardStatus.SetBusy(true) 没补默认文字：{busyStatus.Text}";
+        if (busyStatus.IconGlyphForTest == "●" || busyStatus.IconGlyphForTest.Length == 0)
+            return $"CardStatus.SetBusy(true) 没有画出转圈首帧：{busyStatus.IconGlyphForTest}";
+
+        // W5-10 回归：SetBusy(false) 的行为必须不变（停止 + 回常态 + 图标回到「●」）。
+        busyStatus.SetBusy(false);
+        if (busyStatus.IsBusy) return "CardStatus.SetBusy(false) 没有退出忙碌态";
+        if (busyStatus.Kind != CardStatusKind.Normal)
+            return $"CardStatus.SetBusy(false) 后 Kind 不是 Normal：{busyStatus.Kind}";
+        if (busyStatus.IconGlyphForTest != "●")
+            return $"CardStatus.SetBusy(false) 后图标不是常态点：{busyStatus.IconGlyphForTest}";
+
         var ring = new CardProgressRing { Value = 76, Label = "完成", Width = 100, Height = 100 };
         ring.ApplyStyle(style, 10);
         Render(ring, 100, 100);

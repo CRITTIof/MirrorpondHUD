@@ -168,7 +168,7 @@ public sealed class CardList : Grid
         _lastStyle = s;
 
         ThemeTokens tokens = ThemeResolver.Resolve(s);
-        Color foreground = CardPalette.TryColor(s.Foreground, Color.FromRgb(0xE6, 0xED, 0xF3));
+        Color foreground = CardPalette.TryColor(s.Foreground, CardPalette.FallbackForeground);
 
         _list.FontFamily = CardPalette.ResolveFont(s.FontFamily);
         _list.FontSize = Math.Max(10, s.FontSize - 1);

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Windows;
@@ -685,14 +685,14 @@ internal sealed class HudDialogButton : Button
                 case HudDialogButtonTone.Primary:
                     // 信号黄只作填充，字是墨色：对比 16.6:1（endfield.md §3.2）。
                     fill = IsPressed
-                        ? Mix(_theme.AccentColor, Colors.Black, 0.12)
-                        : IsMouseOver ? Mix(_theme.AccentColor, Colors.White, 0.12) : _theme.AccentColor;
+                        ? CardPalette.Blend(_theme.AccentColor, Colors.Black, 0.12)
+                        : IsMouseOver ? CardPalette.Blend(_theme.AccentColor, Colors.White, 0.12) : _theme.AccentColor;
                     border = Colors.Transparent;
                     break;
 
                 case HudDialogButtonTone.Danger:
                     // 危险确认统一“红描边 + 红字”，不做红填充：与主行动的实心黄保持两套清晰语气。
-                    fill = IsMouseOver ? CardPalette.WithAlpha(_theme.DangerColor, 0.12) : Colors.Transparent;
+                    fill = IsMouseOver ? ThemeResolver.WithAlpha(_theme.DangerColor, 0.12) : Colors.Transparent;
                     border = _theme.DangerColor;
                     break;
 
@@ -781,15 +781,6 @@ internal sealed class HudDialogButton : Button
     {
         base.OnLostKeyboardFocus(e);
         InvalidateVisual();
-    }
-
-    static Color Mix(Color from, Color to, double amount)
-    {
-        double t = Math.Max(0, Math.Min(1, amount));
-        return Color.FromRgb(
-            (byte)Math.Round(from.R + (to.R - from.R) * t),
-            (byte)Math.Round(from.G + (to.G - from.G) * t),
-            (byte)Math.Round(from.B + (to.B - from.B) * t));
     }
 }
 

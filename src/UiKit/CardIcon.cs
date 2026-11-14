@@ -59,7 +59,7 @@ public sealed class CardIcon : TextBlock, ICardFormControl
     public void ApplyStyle(StyleSettings style, double cornerRadius)
     {
         StyleSettings s = style ?? new StyleSettings();
-        Color foreground = CardPalette.TryColor(s.Foreground, Color.FromRgb(0xE6, 0xED, 0xF3));
+        Color foreground = CardPalette.TryColor(s.Foreground, CardPalette.FallbackForeground);
 
         FontFamily = LucideIcons.FontFamily;
         FontSize = Math.Max(6, Size);
