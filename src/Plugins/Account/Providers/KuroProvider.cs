@@ -34,6 +34,16 @@ internal sealed class KuroSnapshot
     }
 }
 
+/// <summary>库洛账号下的一个鸣潮角色（findRoleList 只读结果）。</summary>
+internal sealed class KuroRole
+{
+    public string RoleId = "";
+    public string RoleName = "";
+    public string ServerId = "";
+    public string ServerName = "";
+    public int Level;
+}
+
 /// <summary>
 /// 鸣潮只读客户端（库街区）。按 docs/research/kuro-account-data-research.md：
 ///  · POST /aki/roleBox/akiBox/baseData（token + source + devCode，body gameId=3 / roleId / serverId）；
@@ -143,6 +153,130 @@ internal static class KuroProvider
         catch (Exception ex)
         {
             snapshot.Detail = Append(snapshot.Detail, "角色列表解析失败：" + ex.Message);
+        }
+    }
+
+    /// <summary>
+    /// 库街区角色列表（只读）：POST /user/role/findRoleList，body {"gameId":3}。
+    /// 只用于导入时让用户选角色，不触发任何游戏数据请求。
+    /// </summary>
+    internal static async Task<(List<KuroRole> Roles, string Error)> FindRolesAsync(
+        string token, string devCode, CancellationToken cancel)
+    {
+        if (string.IsNullOrWhiteSpace(token)) return (null, "未填写库街区 token");
+        string effectiveDevCode = string.IsNullOrWhiteSpace(devCode) ? Guid.NewGuid().ToString("N") : devCode.Trim();
+        (string json, string error) = await PostAsync(
+            "/user/role/findRoleList", "{\"gameId\":3}", token, effectiveDevCode, cancel);
+        if (json is null) return (null, error);
+
+        List<KuroRole> roles = ParseRoleList(json, out string parseError);
+        return roles is null ? (null, parseError) : (roles, null);
+    }
+
+    /// <summary>
+    /// 解析角色列表 data：容器字段在不同版本里叫 roleList / list / roles，
+    /// 统一按「字段名优先 + 结构兜底」找。空数组是合法结果（账号没有绑定鸣潮角色），不是错误。
+    /// </summary>
+    internal static List<KuroRole> ParseRoleList(string json, out string error)
+    {
+        error = null;
+        try
+        {
+            using JsonDocument doc = JsonDocument.Parse(json ?? "");
+            List<KuroRole> roles = ReadRoles(doc.RootElement, out bool found);
+            if (found) return roles;
+
+            // 兜底：任何「第一个元素含 roleId + serverId」的数组。
+            foreach (JsonElement array in ArraysWithRoleObjects(doc.RootElement))
+            {
+                roles = new List<KuroRole>();
+                AppendRoles(array, roles);
+                return roles;
+            }
+            error = "响应里没有角色列表（roleList）";
+            return null;
+        }
+        catch (Exception ex)
+        {
+            error = "解析库洛角色列表失败: " + ex.Message;
+            return null;
+        }
+    }
+
+    static List<KuroRole> ReadRoles(JsonElement node, out bool found)
+    {
+        found = false;
+        if (node.ValueKind == JsonValueKind.Object)
+        {
+            foreach (JsonProperty property in node.EnumerateObject())
+            {
+                if (property.Name is "roleList" or "list" or "roles"
+                    && property.Value.ValueKind == JsonValueKind.Array)
+                {
+                    var roles = new List<KuroRole>();
+                    AppendRoles(property.Value, roles);
+                    found = true;
+                    return roles;
+                }
+            }
+            foreach (JsonProperty property in node.EnumerateObject())
+            {
+                List<KuroRole> nested = ReadRoles(property.Value, out bool nestedFound);
+                if (nestedFound) { found = true; return nested; }
+            }
+        }
+        else if (node.ValueKind == JsonValueKind.Array)
+        {
+            foreach (JsonElement item in node.EnumerateArray())
+            {
+                List<KuroRole> nested = ReadRoles(item, out bool nestedFound);
+                if (nestedFound) { found = true; return nested; }
+            }
+        }
+        return new List<KuroRole>();
+    }
+
+    static void AppendRoles(JsonElement array, List<KuroRole> roles)
+    {
+        foreach (JsonElement item in array.EnumerateArray())
+        {
+            if (item.ValueKind != JsonValueKind.Object) continue;
+            var role = new KuroRole
+            {
+                RoleId = Text(item, "roleId"),
+                RoleName = Text(item, "roleName"),
+                ServerId = Text(item, "serverId"),
+                ServerName = Text(item, "serverName"),
+                Level = Int(item, "gameLevel")
+            };
+            if (role.Level <= 0) role.Level = Int(item, "level");
+            if (role.RoleId.Length == 0) continue;
+            roles.Add(role);
+        }
+    }
+
+    static IEnumerable<JsonElement> ArraysWithRoleObjects(JsonElement node)
+    {
+        if (node.ValueKind == JsonValueKind.Object)
+        {
+            foreach (JsonProperty property in node.EnumerateObject())
+                foreach (JsonElement found in ArraysWithRoleObjects(property.Value))
+                    yield return found;
+        }
+        else if (node.ValueKind == JsonValueKind.Array)
+        {
+            bool hasRole = node.GetArrayLength() > 0;
+            if (hasRole)
+            {
+                JsonElement first = node[0];
+                hasRole = first.ValueKind == JsonValueKind.Object
+                          && first.TryGetProperty("roleId", out _)
+                          && first.TryGetProperty("serverId", out _);
+            }
+            if (hasRole) yield return node;
+            foreach (JsonElement item in node.EnumerateArray())
+                foreach (JsonElement found in ArraysWithRoleObjects(item))
+                    yield return found;
         }
     }
 

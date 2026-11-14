@@ -1178,3 +1178,26 @@ P2 87 项与 P3 62 项覆盖玻璃线程、媒体状态机、文本布局、插�
 ### 版本
 
 - 宿主 **2.49.5**；音频可视化卡 **1.0.0**，`appVersion=2.49.5`；`contractsVersion=2.49.5`。
+
+---
+
+## 26. v2.49.6（账号凭据剪贴板/cURL 导入与库洛角色列表，未推送）
+
+### 便捷导入
+
+- 新增 `Providers/AccountImportParser.cs`（纯函数）：识别 cURL（cmd `^` 续行 / bash `\` 续行 / `$'...'` 引号）、
+  `Cookie:` 头、裸 Cookie 串、JSON 片段、`token:`/`Authorization: Bearer` 头。
+- 米哈游 Cookie 映射 `ltuid_v2` / `ltoken_v2` / `cookie_token` / `account_id` 等，保留原始 cookie；
+  库洛 token 做形状校验，避免把 cookie 段误当 token；森空岛 cred/salt 兼容 JSON/query/头。
+- `KuroProvider.FindRolesAsync`：`POST /user/role/findRoleList`（`gameId:3`）只读获取
+  roleId/roleName/serverId/serverName/gameLevel；单角色自动填，多角色在设置页列出让用户选，
+  空列表/失败可见；所有敏感写入仍走 `AccountSecrets.ProtectPlain`。
+- 设置页顶部新增「从剪贴板导入凭据」与状态行；导入只做解析 + 库洛角色列表，不触发游戏数据请求。
+- 自检（离线）：5 类输入形态、续行/引号、Cookie 映射、JSON 字段、DPAPI 保护与解回、加密失败不写明文、
+  roleList 单/多/空/坏 JSON。
+
+### 版本与验证
+
+- 宿主 **2.49.6**；账号卡 **1.5.0**，`appVersion=2.49.6`。
+- Account 项目单编 0 警告 0 错误；全量 build / `--selftest --isolated` 在主题扩展同时落盘后仍为 0/0 与退出 0。
+- 未验证：`findRoleList` 未用真实 token 联调；cURL `$'...'` 只展开 `\'`/`\\`；多角色页内列表未做滚动。

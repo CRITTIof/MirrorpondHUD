@@ -258,6 +258,20 @@ public sealed class AccountCard : RichCardModuleBase, ICardSettingsModule, ICard
 
         panel.Children.Add(Hint("只读展示所选游戏的动态数据，不签到、不抽卡、不修改账号。凭据只保存在本机。"));
 
+        // ---------- 便捷导入：粘贴一次凭据（只解析 + 只读角色列表，不发游戏数据请求） ----------
+        var importButton = new Button
+        {
+            Content = "从剪贴板导入凭据",
+            Padding = new Thickness(10, 3, 10, 3),
+            HorizontalAlignment = HorizontalAlignment.Left,
+            Margin = new Thickness(0, 0, 0, 4)
+        };
+        var importState = Hint("支持 cURL / Cookie 头 / 裸 Cookie / JSON / token 头；只填识别出的字段，不会覆盖其它凭据。");
+        var roleHost = new StackPanel { Margin = new Thickness(0, 0, 0, 6) };
+        panel.Children.Add(importButton);
+        panel.Children.Add(importState);
+        panel.Children.Add(roleHost);
+
         var gameSelect = new CardSelect("显示游戏", AccountExtras.GameNames) { Margin = new Thickness(0, 0, 0, 6) };
         gameSelect.SelectedItem = AccountExtras.GameLabelOf(extras.Game);
         gameSelect.ApplyStyle(settings is null ? null : settings.Style,
@@ -360,6 +374,107 @@ public sealed class AccountCard : RichCardModuleBase, ICardSettingsModule, ICard
 
         RebuildItems();
         RebuildCredentials();
+
+        importButton.Click += async (s, e) =>
+        {
+            try
+            {
+                await ImportFromClipboardAsync();
+            }
+            catch (Exception ex)
+            {
+                importState.Text = "导入失败：" + ex.Message;
+                Log.Warn("账号卡：导入凭据异常: " + ex.Message);
+            }
+        };
+
+        async Task ImportFromClipboardAsync()
+        {
+            string text;
+            try
+            {
+                text = Clipboard.ContainsText() ? Clipboard.GetText() : "";
+            }
+            catch (Exception ex)
+            {
+                importState.Text = "读剪贴板失败（可能被其它程序占用）：" + ex.Message;
+                Log.Warn("账号卡：读剪贴板失败: " + ex.Message);
+                return;
+            }
+            if (string.IsNullOrWhiteSpace(text)) { importState.Text = "剪贴板为空"; return; }
+
+            AccountImportResult parsed = AccountImportParser.Parse(text);
+            if (!string.IsNullOrEmpty(parsed.Error)) { importState.Text = parsed.Error; return; }
+
+            AccountImportApplied applied = AccountImportParser.Apply(parsed, extras);
+            if (applied.Failed.Count > 0)
+            {
+                importState.Text = "加密失败，未写入：" + string.Join("、", applied.Failed) + "（明文不会保存，详见日志）";
+                Log.Error("账号卡：导入凭据加密失败，未写入：" + string.Join("、", applied.Failed));
+                return;
+            }
+
+            Commit();
+            RebuildCredentials();
+            string summary = "识别到：" + string.Join(" / ", parsed.Recognized);
+            importState.Text = summary;
+
+            // 只有识别到库洛 token 才去查角色列表；这一步只读，不请求游戏数据。
+            if (parsed.KuroToken.Length == 0) return;
+            importState.Text = summary + "；正在读取鸣潮角色…";
+            await LoadKuroRolesAsync(parsed.KuroToken, parsed.KuroDevCode);
+        }
+
+        async Task LoadKuroRolesAsync(string tokenPlain, string devCode)
+        {
+            roleHost.Children.Clear();
+            (List<KuroRole> roles, string error) = await KuroProvider.FindRolesAsync(tokenPlain, devCode, CancellationToken.None);
+            if (roles is null)
+            {
+                importState.Text += "；库洛角色列表失败：" + error;
+                Log.Warn("账号卡：库洛角色列表失败: " + error);
+                return;
+            }
+            if (roles.Count == 0)
+            {
+                importState.Text += "；这个账号没有绑定鸣潮角色";
+                return;
+            }
+            if (roles.Count == 1)
+            {
+                KuroRole only = roles[0];
+                extras.KuroRoleId = only.RoleId;
+                extras.KuroServerId = only.ServerId;
+                Commit();
+                RebuildCredentials();
+                importState.Text += $"；已填入鸣潮角色 {only.RoleName}（{only.ServerName}）";
+                return;
+            }
+
+            importState.Text += $"；库洛角色 {roles.Count} 个，请选择";
+            foreach (KuroRole role in roles)
+            {
+                var pick = new Button
+                {
+                    Content = role.RoleName + " · " + role.ServerName + " · Lv." + role.Level,
+                    Padding = new Thickness(8, 2, 8, 2),
+                    Margin = new Thickness(0, 2, 0, 2),
+                    HorizontalAlignment = HorizontalAlignment.Left
+                };
+                KuroRole captured = role;
+                pick.Click += (s, e) =>
+                {
+                    extras.KuroRoleId = captured.RoleId;
+                    extras.KuroServerId = captured.ServerId;
+                    Commit();
+                    roleHost.Children.Clear();
+                    RebuildCredentials();
+                    importState.Text = $"已选择鸣潮角色 {captured.RoleName}（{captured.ServerName}）";
+                };
+                roleHost.Children.Add(pick);
+            }
+        }
+
         return panel;
     }
 
@@ -700,6 +815,101 @@ public sealed class AccountCard : RichCardModuleBase, ICardSettingsModule, ICard
             {
                 AccountSecrets.SimulateFailureForTest = simulateBefore;
             }
+
+            // 便捷导入：5 种形态（cURL / Cookie 头 / 裸 Cookie / JSON / token 头）+ 续行与引号。
+            const string curlCmd = """
+                curl "https://zonai.skland.com/api/v1/game/player/info" ^
+                 -H "Cookie: ltoken_v2=selftest-ltoken; ltuid_v2=123456; account_id=654321" ^
+                 -H "token: eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJzZWxmdGVzdCJ9.signature-abcdefghijklmnop"
+                """;
+            AccountImportResult curlParsed = AccountImportParser.Parse(curlCmd);
+            if (curlParsed.Error.Length > 0) return "账号卡：cURL ^ 续行形态解析失败: " + curlParsed.Error;
+            if (!curlParsed.MiCookieKeys.Contains("ltoken_v2") || !curlParsed.MiCookieKeys.Contains("ltuid_v2")
+                || !curlParsed.MiCookieKeys.Contains("account_id"))
+                return "账号卡：Cookie 字段映射失败";
+            if (curlParsed.MiCookie.IndexOf("ltoken_v2=selftest-ltoken", StringComparison.Ordinal) < 0)
+                return "账号卡：Cookie 值没有原样保留";
+            if (curlParsed.KuroToken.Length == 0) return "账号卡：cURL 里的 token 没有识别";
+
+            const string curlBash = """
+                curl 'https://x' \
+                 -H $'Cookie: cookie_token=selftest-cookie; ltuid_v2=42'
+                """;
+            AccountImportResult bashParsed = AccountImportParser.Parse(curlBash);
+            if (bashParsed.Error.Length > 0 || bashParsed.MiCookie.Length == 0)
+                return "账号卡：cURL 反斜杠续行 + $'...' 形态解析失败";
+
+            const string cookieHeader = "Cookie: ltoken_v2=selftest-header; ltuid_v2=7";
+            AccountImportResult headerParsed = AccountImportParser.Parse(cookieHeader);
+            if (headerParsed.MiCookie.Length == 0) return "账号卡：Cookie 头形态解析失败";
+
+            const string bareCookie = "ltuid_v2=8; ltoken_v2=selftest-bare";
+            AccountImportResult bareParsed = AccountImportParser.Parse(bareCookie);
+            if (bareParsed.MiCookie.Length == 0) return "账号卡：裸 Cookie 形态解析失败";
+
+            const string jsonSample = """
+                {"cred":"selftest-cred","salt":"selftest-salt","token":"eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJzZWxmdGVzdDIifQ.signature-abcdefghijklmnop","devCode":"selftest-dev"}
+                """;
+            AccountImportResult jsonParsed = AccountImportParser.Parse(jsonSample);
+            if (jsonParsed.SklandCred != "selftest-cred" || jsonParsed.SklandSalt != "selftest-salt")
+                return "账号卡：JSON 形态的 cred / salt 解析失败";
+            if (jsonParsed.KuroToken.Length == 0 || jsonParsed.KuroDevCode != "selftest-dev")
+                return "账号卡：JSON 形态的 token / devCode 解析失败";
+
+            const string tokenHeader = "token: eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJzZWxmdGVzdDMifQ.signature-abcdefghijklmnop";
+            AccountImportResult tokenParsed = AccountImportParser.Parse(tokenHeader);
+            if (tokenParsed.KuroToken.Length == 0) return "账号卡：token 头形态解析失败";
+
+            AccountImportResult unknown = AccountImportParser.Parse("这是一段没有凭据的文字");
+            if (unknown.Error.Length == 0) return "账号卡：未知输入没有报错";
+            if (unknown.MiCookie.Length > 0 || unknown.KuroToken.Length > 0)
+                return "账号卡：未知输入不应猜出凭据";
+
+            // 敏感写入必须走 ProtectPlain；加密失败时不写明文。
+            var importExtras = new AccountExtras();
+            AccountImportApplied importApplied = AccountImportParser.Apply(jsonParsed, importExtras);
+            if (!SecretStore.IsProtected(importExtras.Cred) || !SecretStore.IsProtected(importExtras.Salt)
+                || !SecretStore.IsProtected(importExtras.KuroToken))
+                return "账号卡：导入的敏感字段没有 DPAPI 加密";
+            if (!SecretStore.TryUnprotect(importExtras.Cred, out string importedCred) || importedCred != "selftest-cred")
+                return "账号卡：导入后的 cred 解不出原值";
+            if (importApplied.Fields.Count != 3) return "账号卡：导入写入字段数不对";
+
+            bool simulateImport = AccountSecrets.SimulateFailureForTest;
+            try
+            {
+                AccountSecrets.SimulateFailureForTest = true;
+                var failImport = new AccountExtras();
+                AccountImportApplied failApplied = AccountImportParser.Apply(jsonParsed, failImport);
+                if (failImport.Cred.Length != 0 || failImport.KuroToken.Length != 0 || failApplied.Failed.Count == 0)
+                    return "账号卡：导入加密失败时仍写了明文";
+            }
+            finally
+            {
+                AccountSecrets.SimulateFailureForTest = simulateImport;
+            }
+
+            // 库洛角色列表：单 / 多 / 空 / 失败。
+            List<KuroRole> singleRoles = KuroProvider.ParseRoleList(
+                """{"roleList":[{"roleId":"1001","roleName":"甲","serverId":"1","serverName":"官服","gameLevel":57}]}""",
+                out string singleRoleError);
+            if (singleRoleError is not null || singleRoles is null || singleRoles.Count != 1
+                || singleRoles[0].RoleId != "1001" || singleRoles[0].ServerId != "1" || singleRoles[0].Level != 57)
+                return "账号卡：库洛角色列表单角色解析失败";
+
+            List<KuroRole> multiRoles = KuroProvider.ParseRoleList(
+                """{"data":{"list":[{"roleId":"1","roleName":"甲","serverId":"1","serverName":"官服"},{"roleId":"2","roleName":"乙","serverId":"2","serverName":"渠道"}]}}""",
+                out string multiRoleError);
+            if (multiRoleError is not null || multiRoles is null || multiRoles.Count != 2)
+                return "账号卡：库洛角色列表多角色解析失败";
+
+            List<KuroRole> emptyRoles = KuroProvider.ParseRoleList("""{"roleList":[]}""", out string emptyRoleError);
+            if (emptyRoleError is not null || emptyRoles is null || emptyRoles.Count != 0)
+                return "账号卡：库洛角色列表空数组应解析为空列表";
+
+            List<KuroRole> brokenRoles = KuroProvider.ParseRoleList("not-json", out string brokenRoleError);
+            if (brokenRoles is not null || string.IsNullOrEmpty(brokenRoleError))
+                return "账号卡：库洛角色列表坏 JSON 没有报错";
 
             var gameCard = new CardSettings { Kind = "account" };
             gameCard.SetExtras(AccountCard.SettingsKey, new AccountExtras { Game = "ENDFIELD", MeterStyle = "Bar" });
