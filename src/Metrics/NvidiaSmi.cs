@@ -94,7 +94,9 @@ internal sealed class NvidiaSmi
             }
             if (result.TimedOut)
             {
-                Log.Warn($"nvidia-smi 超时（{ProbeTimeoutMs}ms），已结束进程");
+                // W2-08：超时也是「持续失败」的一种，必须走同一个节流器。
+                // 直接 Log.Warn 会在驱动挂起 / 安全软件拦截时每 4.5s 刷一条同样的 WARN。
+                _probeThrottle.Failure($"nvidia-smi 超时（{ProbeTimeoutMs}ms），已结束进程");
                 return;
             }
             if (result.ExitCode != 0)

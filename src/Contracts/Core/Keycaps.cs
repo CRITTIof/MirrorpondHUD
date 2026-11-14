@@ -18,9 +18,6 @@ public static class Keycaps
 
     static readonly Dictionary<string, char> Map = Build();
 
-    [Obsolete("C-19：死代码，且区间判定与 Icons 的结论矛盾；后续版本移除。")]
-    public static bool IsKeycap(char c) => c >= First && c <= Last;
-
     /// <summary>
     /// 把 <see cref="KeyHistory.Render"/> 的输出（如 "Ctrl A×6 Enter"）换成键帽字符。
     /// 重复折叠的 "×6" 后缀保留为普通文字，跟在键帽后面。

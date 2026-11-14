@@ -56,6 +56,18 @@ public sealed class MetricEngine : IDisposable
     volatile bool _adapterDirty;
     DateTime _nextAdapterCheckUtc = DateTime.MinValue;
 
+    // W2-06：分区快照缓存 + 采样线程私有缓冲。
+    //  · 剩余空间是分钟级变化量，采样默认 500ms 一轮，每轮 DriveInfo.GetDrives() 再加
+    //    逐分区 AvailableFreeSpace/TotalSize 是纯设备 IO（2–10 次/秒），按 5s 缓存；
+    //  · 已发布的 List 绝不原地 Clear/Add：旧快照可能正被 UI 线程/卡片读（P1-9 的同一类问题）。
+    //    内容没变就沿用上一次发布的实例，变了才换新 List。
+    const int DriveCacheMs = 5000;
+    static readonly object DriveCacheLock = new();
+    static List<DriveSample> _driveCache = new();
+    static DateTime _driveCacheNextUtc = DateTime.MinValue;
+    readonly List<DriveSample> _driveScratch = new();
+    List<DriveSample> _drivePublished;
+
     public event Action<MetricsSnapshot> Updated;
 
     public string ResolvedAdapter => _resolvedAdapter;
@@ -190,8 +202,7 @@ public sealed class MetricEngine : IDisposable
 
         SampleMemory(snap);
 
-        if (s.Data.ShowDisk) snap.Drives = ReadDrives(s.Data.DiskDrives);
-
+        if (s.Data.ShowDisk) SampleDrives(snap, s);
         if (s.Data.ShowNvidia)
         {
             _nvidia.Sample(s.Data.NvidiaIntervalMs);
@@ -345,7 +356,12 @@ public sealed class MetricEngine : IDisposable
 
         _resolvedAdapter = best;
         if (!string.IsNullOrEmpty(wanted) && !string.Equals(wanted, best, StringComparison.OrdinalIgnoreCase))
+        {
+            // W2-07：配置的网卡不在实例列表里 = 实例集合可能变了（拔插 / 换 USB 网卡），
+            // 让设置页下次枚举丢掉缓存重查，不必干等 60s 兜底过期。
+            PdhQuery.InvalidateInstanceCache();
             Log.Warn($"配置的网卡未找到: {wanted}，自动改用: {best}");
+        }
     }
 
     static bool HasName(List<InstanceValue> list, string name)
@@ -376,7 +392,42 @@ public sealed class MetricEngine : IDisposable
         snap.MemPercent = status.MemoryLoad;
     }
 
+    /// <summary>
+    /// 当前固定分区的快照（按白名单过滤）；缓存见 <see cref="GetDriveSnapshot"/>。
+    /// 返回的 List 是本次调用私有的，调用方可以持有/改写。
+    /// </summary>
     public static List<DriveSample> ReadDrives(List<string> whitelist)
+    {
+        List<DriveSample> all = GetDriveSnapshot();
+        if (whitelist is null || whitelist.Count == 0) return new List<DriveSample>(all);
+
+        var result = new List<DriveSample>(all.Count);
+        for (int i = 0; i < all.Count; i++)
+            if (whitelist.Contains(all[i].Name)) result.Add(all[i]);
+        return result;
+    }
+
+    /// <summary>
+    /// W2-06：分区快照缓存。返回的 List 构建后不再改动，可以安全发布给 MetricsSnapshot。
+    /// 枚举在锁外做（单次卷查询可能几十毫秒，UI 线程的设置页不能陪着等），锁里只换引用。
+    /// </summary>
+    static List<DriveSample> GetDriveSnapshot()
+    {
+        lock (DriveCacheLock)
+        {
+            if (DateTime.UtcNow < _driveCacheNextUtc) return _driveCache;
+        }
+
+        List<DriveSample> fresh = EnumerateFixedDrives();
+        lock (DriveCacheLock)
+        {
+            _driveCache = fresh;
+            _driveCacheNextUtc = DateTime.UtcNow.AddMilliseconds(DriveCacheMs);
+        }
+        return fresh;
+    }
+
+    static List<DriveSample> EnumerateFixedDrives()
     {
         var result = new List<DriveSample>();
         const double gb = 1024.0 * 1024.0 * 1024.0;
@@ -388,8 +439,6 @@ public sealed class MetricEngine : IDisposable
                 try
                 {
                     if (!drive.IsReady || drive.DriveType != DriveType.Fixed) continue;
-                    if (whitelist is not null && whitelist.Count > 0 && !whitelist.Contains(drive.Name))
-                        continue;
 
                     result.Add(new DriveSample
                     {
@@ -411,6 +460,42 @@ public sealed class MetricEngine : IDisposable
         }
 
         return result;
+    }
+
+    /// <summary>
+    /// 采样侧填充分区：从缓存快照过滤到私有缓冲，内容与上一轮相同就复用上一次发布的 List
+    /// （采样线程单线程，但已发布的快照会被 UI 线程读，所以绝不能原地 Clear/Add）。
+    /// </summary>
+    void SampleDrives(MetricsSnapshot snap, Settings s)
+    {
+        List<DriveSample> all = GetDriveSnapshot();
+        List<string> whitelist = s.Data.DiskDrives;
+        bool filtered = whitelist is not null && whitelist.Count > 0;
+
+        _driveScratch.Clear();
+        for (int i = 0; i < all.Count; i++)
+        {
+            DriveSample drive = all[i];
+            if (filtered && !whitelist.Contains(drive.Name)) continue;
+            _driveScratch.Add(drive);
+        }
+
+        if (_drivePublished is null || !SameDrives(_drivePublished, _driveScratch))
+            _drivePublished = new List<DriveSample>(_driveScratch);
+
+        snap.Drives = _drivePublished;
+    }
+
+    static bool SameDrives(List<DriveSample> a, List<DriveSample> b)
+    {
+        if (a.Count != b.Count) return false;
+        for (int i = 0; i < a.Count; i++)
+        {
+            if (!string.Equals(a[i].Name, b[i].Name, StringComparison.Ordinal)) return false;
+            if (a[i].FreeGb != b[i].FreeGb) return false;
+            if (a[i].TotalGb != b[i].TotalGb) return false;
+        }
+        return true;
     }
 
     public static string[] GetFixedDrives()
