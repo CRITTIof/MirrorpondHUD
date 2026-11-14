@@ -244,7 +244,10 @@ public partial class SettingsWindow : Window
 
         bool maximized = WindowState == WindowState.Maximized;
         WindowFrame.Margin = new Thickness(0);
-        WindowFrame.CornerRadius = new CornerRadius(maximized ? 0 : 22);
+        // W4-03：圆角与裁切同源，都读外观包的 WindowRadius（Theme.xaml 默认 22，endfield = 4）。
+        // 写死 22/21 会让外观包的几何令牌失效，边框与内容裁切还会错开 1px。
+        double radius = FrameCornerRadius();
+        WindowFrame.CornerRadius = new CornerRadius(maximized ? 0 : radius);
 
         double width = FrameContent.ActualWidth;
         double height = FrameContent.ActualHeight;
@@ -254,10 +257,14 @@ public partial class SettingsWindow : Window
             return;
         }
 
-        var clip = new RectangleGeometry(new Rect(0, 0, width, height), 21, 21);
+        var clip = new RectangleGeometry(new Rect(0, 0, width, height), radius, radius);
         clip.Freeze();
         FrameContent.Clip = clip;
     }
+
+    /// <summary>设置窗圆角令牌；资源缺失时按 Theme.xaml 的默认 22 收口。</summary>
+    double FrameCornerRadius() =>
+        TryFindResource("SettingsWindowRadius") is CornerRadius radius ? radius.TopLeft : 22;
 
     void TryDisableSystemWindowFrame()
     {
@@ -596,6 +603,11 @@ public partial class SettingsWindow : Window
                         ?? TryFindResource("SettingsNavItem") as Style;
             if (nav is not null) NavList.ItemContainerStyle = nav;
         }
+
+        // W4-03：外观包换了 WindowRadius 之后，边框圆角与内容裁切要一起重算。
+        UpdateFrameClip();
+        // W4-22：卡片标题栏圆角同源，也要按新令牌刷新。
+        foreach (CardEditor editor in _editors) editor.RefreshHeaderCorner();
     }
 
     void UpdateSettingsTheme(Settings settings)

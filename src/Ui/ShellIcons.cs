@@ -18,7 +18,7 @@ namespace MirrorpondHUD.Ui;
 ///
 /// - 图标：默认按扩展名取（<c>SHGFI_USEFILEATTRIBUTES</c>，不碰磁盘 / 网络盘），按“扩展名 + 尺寸”缓存；
 /// - 缩略图：<c>IShellItemImageFactory</c>，在**独立 STA 线程**上跑，避免网络盘 / 慢文件把 UI 卡住；
-/// - 缓存有上限；同一路径换文件后缩略图可能旧，需要时调 <see cref="ClearCache"/>。
+/// - 缓存有上限，按「扩展名 / 路径 + 尺寸」区分；进程退出即失效。
 /// </summary>
 public static class ShellIcons
 {
@@ -92,15 +92,6 @@ public static class ShellIcons
             }
             return image;
         }, TaskScheduler.Default);
-    }
-
-    public static void ClearCache()
-    {
-        lock (Gate)
-        {
-            Icons.Clear();
-            Thumbnails.Clear();
-        }
     }
 
     static string IconKey(string path, int size, bool extensionOnly)

@@ -22,6 +22,9 @@ public partial class SettingsWindow
         _suppress = true;
         try
         {
+            // W4-04：状态行先清空，后面的设备枚举失败提示才不会被无条件覆盖。
+            StatusText.Text = "";
+
             if (!TryClone(s, out var working, out var cloneError))
             {
                 // 绝不能用 new Settings() 顶上：那会让用户看到全默认值，一点保存就把默认值写盘。
@@ -71,7 +74,6 @@ public partial class SettingsWindow
             string glassMode = Settings.NormalizeGlassMode(s.Style.GlassMode);
             GlassModeCombo.SelectedIndex = glassMode == "Compat" ? 2 : glassMode == "DesktopFeed" ? 1 : 0;
             GlassSourceCombo.SelectedIndex = GlassSourceIndex(s.Style.GlassSource);
-            AcrylicCheck.IsEnabled = true;
             AcrylicCheck.IsChecked = s.Style.Acrylic;
             GlassBlurSlider.Value = s.Style.BlurRadius;
             GlassFpsSlider.Value = s.Style.BlurFps;
@@ -198,7 +200,6 @@ public partial class SettingsWindow
                 ValidateHotkeyBox(pair.Value);
 
             PathText.Text = ConfigStore.Path;
-            StatusText.Text = "";
 
             // P-9：插件加载失败必须有一个用户能看到的入口，而不是只在日志里。
             CardPluginLoadReport pluginReport = CardPluginLoader.LastLoadReport;
@@ -260,7 +261,8 @@ public partial class SettingsWindow
         string mode = Settings.NormalizeTextAlign(value);
         if (mode == "Center") return 1;
         if (mode == "Right") return 2;
-        if (mode == "Card") return 3;
+        if (mode == "Justify") return 3;
+        if (mode == "Card") return 4;
         return 0;
     }
 

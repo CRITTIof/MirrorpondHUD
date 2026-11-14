@@ -267,33 +267,7 @@ public sealed class HotkeyManager : IDisposable
     {
         if (!_actionToId.TryGetValue(action, out var id)) return;
         _actionToId.Remove(action);
-
-        if (!_idToActions.TryGetValue(id, out var actions)) return;
-
-        actions.RemoveAll(a => string.Equals(a, action, StringComparison.OrdinalIgnoreCase));
-        if (actions.Count > 0) return;
-
-        _idToActions.Remove(id);
-        if (_window is not null)
-        {
-            if (UnregisterHotKey(_window.Handle, id))
-            {
-                // S-13：注销成功的 id 立刻回池，下一次改键复用而不是继续自增。
-                ReleaseId(id);
-            }
-            else
-            {
-                // 注销失败时 id 可能仍被 OS 占着：不回池，避免下次注册到同一个 id 后
-                // 两个动作互相顶掉。窗口销毁时 OS 会兜底回收。
-                Log.Warn($"注销热键失败（id={id}）err={Marshal.GetLastWin32Error()}，该 id 不复用");
-            }
-        }
-
-        if (_idToKey.TryGetValue(id, out var key))
-        {
-            _idToKey.Remove(id);
-            _keyToId.Remove(key);
-        }
+        RemoveActionFromId(action, id);
     }
 
     public void UnregisterAll()

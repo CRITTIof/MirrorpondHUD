@@ -427,8 +427,9 @@ public partial class SettingsWindow
 
         _selectedFont = fonts.FirstOrDefault(
                             f => string.Equals(f.Family, family, StringComparison.OrdinalIgnoreCase))
+                        // W4-05：兜底与 Settings.Normalize 的迁移方向一致（思源黑体），不再退回微软雅黑。
                         ?? fonts.FirstOrDefault(
-                            f => string.Equals(f.Family, "Microsoft YaHei UI", StringComparison.OrdinalIgnoreCase))
+                            f => string.Equals(f.Family, HudFont.DefaultName, StringComparison.OrdinalIgnoreCase))
                         ?? fonts.FirstOrDefault();
 
         FontCombo.IsEnabled = true;

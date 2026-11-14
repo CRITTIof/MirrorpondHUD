@@ -45,7 +45,8 @@
                         </Grid>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsSelected" Value="True">
-                                <Setter Property="Foreground" Value="#1D1D1D" />
+                                <!-- W4-10：与 Theme.xaml 的导航模板同源，跟随主题 / 外观包的强调色前景。 -->
+                                <Setter Property="Foreground" Value="{DynamicResource AccentText}" />
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -662,7 +663,7 @@
                             </Grid.ColumnDefinitions>
                             <TextBlock Text="字号" VerticalAlignment="Center" />
                             <StackPanel Grid.Column="1" Orientation="Horizontal">
-                                <Slider x:Name="FontSizeSlider" Width="260" Minimum="8" Maximum="48" TickFrequency="1" IsSnapToTickEnabled="False" />
+                                <Slider x:Name="FontSizeSlider" Width="260" Minimum="6" Maximum="96" TickFrequency="1" IsSnapToTickEnabled="False" />
                                 <TextBox x:Name="FontSizeValue" Width="58" Margin="10,0,0,0" TextAlignment="Right" />
                             </StackPanel>
                         </Grid>
@@ -696,7 +697,7 @@
                             </Grid.ColumnDefinitions>
                             <TextBlock Text="图标字号" VerticalAlignment="Center" />
                             <StackPanel Grid.Column="1" Orientation="Horizontal">
-                                <Slider x:Name="IconScaleSlider" Width="260" Minimum="0.6" Maximum="2.2" />
+                                <Slider x:Name="IconScaleSlider" Width="260" Minimum="0.5" Maximum="3" />
                                 <TextBox x:Name="IconScaleValue" Width="58" Margin="10,0,0,0" TextAlignment="Right" />
                                 <TextBlock Text="× 正文字号。1.0 与文字等高，默认 1.15 略大一圈；按字形墨迹垂直居中"
                                            Style="{StaticResource Hint}" VerticalAlignment="Center"
@@ -714,6 +715,8 @@
                                 <ComboBoxItem Content="左对齐" Tag="Left" />
                                 <ComboBoxItem Content="居中" Tag="Center" />
                                 <ComboBoxItem Content="右对齐" Tag="Right" />
+                                <!-- W4-02：主题文件与渲染端都支持 Justify，设置页必须能显示与保存。 -->
+                                <ComboBoxItem Content="两端对齐" Tag="Justify" />
                                 <ComboBoxItem Content="跟随卡片对齐方式" Tag="Card" />
                             </ComboBox>
                         </Grid>
@@ -725,7 +728,7 @@
                             </Grid.ColumnDefinitions>
                             <TextBlock Text="内边距" VerticalAlignment="Center" />
                             <StackPanel Grid.Column="1" Orientation="Horizontal">
-                                <Slider x:Name="PaddingSlider" Width="260" Minimum="2" Maximum="40" />
+                                <Slider x:Name="PaddingSlider" Width="260" Minimum="0" Maximum="80" />
                                 <TextBox x:Name="PaddingValue" Width="58" Margin="10,0,0,0" TextAlignment="Right" />
                             </StackPanel>
                         </Grid>
@@ -737,7 +740,7 @@
                             </Grid.ColumnDefinitions>
                             <TextBlock Text="行高" VerticalAlignment="Center" />
                             <StackPanel Grid.Column="1" Orientation="Horizontal">
-                                <Slider x:Name="LineHeightSlider" Width="260" Minimum="0" Maximum="60" />
+                                <Slider x:Name="LineHeightSlider" Width="260" Minimum="0" Maximum="120" />
                                 <TextBox x:Name="LineHeightValue" Width="58" Margin="10,0,0,0" TextAlignment="Right" />
                             </StackPanel>
                         </Grid>
@@ -756,7 +759,7 @@
                                         BorderBrush="{DynamicResource BorderSoft}" BorderThickness="1" Margin="8,0,8,0" />
                                 <Button Content="选择…" Click="PickOutlineColorClick" />
                                 <TextBlock Text="粗细" VerticalAlignment="Center" Margin="18,0,8,0" />
-                                <Slider x:Name="OutlineSlider" Width="120" Minimum="0.4" Maximum="6" />
+                                <Slider x:Name="OutlineSlider" Width="120" Minimum="0.2" Maximum="10" />
                                 <TextBox x:Name="OutlineValue" Width="58" Margin="8,0,0,0" TextAlignment="Right" />
                             </StackPanel>
                         </Grid>
@@ -866,7 +869,7 @@
                                     <ComboBoxItem Content="圆角" Tag="Round" />
                                     <ComboBoxItem Content="切角" Tag="Cut" />
                                 </ComboBox>
-                                <Slider x:Name="CornerSlider" Width="220" Minimum="0" Maximum="30" />
+                                <Slider x:Name="CornerSlider" Width="220" Minimum="0" Maximum="60" />
                                 <TextBox x:Name="CornerValue" Width="58" Margin="10,0,0,0" TextAlignment="Right" />
                                 <TextBlock x:Name="CornerHint" Text="系统亚克力由 DWM 底板决定圆角，这里不可调"
                                            Style="{StaticResource Hint}" VerticalAlignment="Center"
@@ -1187,7 +1190,7 @@
                             </Grid.ColumnDefinitions>
                             <TextBlock Text="循环时长" VerticalAlignment="Center" />
                             <StackPanel Grid.Column="1" Orientation="Horizontal">
-                                <Slider x:Name="LoopDurationSlider" Width="260" Minimum="600" Maximum="10000" />
+                                <Slider x:Name="LoopDurationSlider" Width="260" Minimum="600" Maximum="20000" />
                                 <TextBox x:Name="LoopDurationValue" Width="58" Margin="10,0,0,0" TextAlignment="Right" />
                                 <TextBlock Text="ms" VerticalAlignment="Center" Margin="6,0,0,0" />
                             </StackPanel>
@@ -1505,7 +1508,7 @@
                             </Grid.ColumnDefinitions>
                             <TextBlock Text="固定宽度" VerticalAlignment="Center" />
                             <StackPanel Grid.Column="1" Orientation="Horizontal">
-                                <Slider x:Name="FixedWidthSlider" Width="260" Minimum="0" Maximum="1600" />
+                                <Slider x:Name="FixedWidthSlider" Width="260" Minimum="0" Maximum="4000" />
                                 <TextBox x:Name="FixedWidthValue" Width="58" Margin="10,0,0,0" TextAlignment="Right" />
                             </StackPanel>
                         </Grid>
@@ -1600,7 +1603,7 @@
                     <StackPanel x:Name="CardHotkeyPanel" />
 
                     <TextBlock x:Name="HotkeyHint" Style="{StaticResource Hint}" Margin="0,16,0,0" TextWrapping="Wrap"
-                               Text="留空 = 不启用该热键。热键被其它程序占用时，程序会自动退到 Ctrl+Alt+原键 并记入日志。" />
+                               Text="留空 = 不启用该热键。热键被其它程序占用时不会生效并记入日志；只填单个按键（不带修饰键）时，程序会再尝试一次 Ctrl+Alt+原键。" />
                 </StackPanel>
                 </ScrollViewer>
             </TabItem>

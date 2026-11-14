@@ -671,15 +671,4 @@ public partial class SettingsWindow
 
         combo.SelectedIndex = -1;
     }
-
-    // ==================== 卡片内部（历史拆分后保留的辅助方法） ====================
-    // 卡片自己的设置区块已迁到 CardEditor.cs；这里保留按 Tag / DataContext 取编辑器的
-    // 通用辅助方法，行为与拆分前一致。
-
-    static CardEditor EditorOf(object sender)
-    {
-        var element = sender as FrameworkElement;
-        if (element is null) return null;
-        return element.Tag as CardEditor ?? element.DataContext as CardEditor;
-    }
 }

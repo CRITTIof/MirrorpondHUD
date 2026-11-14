@@ -70,11 +70,11 @@ public partial class SettingsWindow
         flags.Normalize();
     }
 
-    /// <summary>页脚模板只在「编号与页脚」开启时有意义，关闭时整行收起，保持设置页干净。</summary>
     void ScrollbarStyleChanged(object sender, SelectionChangedEventArgs e) => UiChanged();
 
     void BracketStyleChanged(object sender, SelectionChangedEventArgs e) => UiChanged();
 
+    /// <summary>页脚模板只在「编号与页脚」开启时有意义，关闭时整行收起，保持设置页干净。</summary>
     void UpdateEndfieldUiState()
     {
         if (FooterTextBoxRow is null) return;

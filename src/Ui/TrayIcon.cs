@@ -476,10 +476,10 @@ public sealed class TrayIcon : IDisposable
         }
         catch (Exception ex)
         {
-            // X-9：读不到系统主题时仍按深色任务栏处理，但要把原因记下来。
+            // X-9：读不到系统主题时按深色任务栏处理（返回 false），但要把原因记下来。
             Log.Warn($"读取任务栏明暗主题失败，按深色处理: {ex.Message}");
         }
-        return true;
+        return false;
     }
 
     public void Dispose()

@@ -88,7 +88,9 @@ internal sealed class OverlayIntro : IDisposable
         }
 
         _card = FirstLiveCard();
-        if (_card is null || !settings.Behavior.IntroEnabled)
+        // W4-20：「减少动效」/ Off 档 / 截图模式也要约束启动打字动画，否则关掉动效后
+        // 启动仍会逐字播一遍，与设置项语义矛盾。
+        if (_card is null || !settings.Behavior.IntroEnabled || !CardMotion.Enabled)
         {
             _phase = Phase.Live;
             _renderNow();

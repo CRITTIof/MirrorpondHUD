@@ -268,10 +268,23 @@ public sealed class CardEditor : INotifyPropertyChanged
     /// <summary>
     /// 卡片标题栏的圆角：展开时只有上面两个角是圆的（下面接内容），
     /// 折叠时四个角都圆，否则底部会露出直角。
+    /// W4-22：半径走外观包的 SettingsCardRadius 令牌（Theme.xaml 默认 8，endfield = 4）。
     /// </summary>
-    public CornerRadius HeaderCorner => _expanded
-                ? new CornerRadius(8, 8, 0, 0)
+    public CornerRadius HeaderCorner
+    {
+        get
+        {
+            CornerRadius radius = Application.Current?.TryFindResource("SettingsCardRadius") is CornerRadius token
+                ? token
                 : new CornerRadius(8);
+            return _expanded
+                ? new CornerRadius(radius.TopLeft, radius.TopRight, 0, 0)
+                : radius;
+        }
+    }
+
+    /// <summary>设置页外观包切换后重取圆角令牌（W4-22）；窗口负责在应用外观后调用。</summary>
+    internal void RefreshHeaderCorner() => Raise("HeaderCorner");
 
     public string Name
     {
