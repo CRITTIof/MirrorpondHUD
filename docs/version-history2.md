@@ -1115,3 +1115,32 @@ P2 87 项与 P3 62 项覆盖玻璃线程、媒体状态机、文本布局、插�
 - 已知边界：旧配置 `AppearanceId=endfield-ink/paper` 在设置页显示“自定义（当前外观）”，
   需重新选择“终末地”才收敛；账号 DPAPI 失败会清空旧凭据、需重填；紧凑圆环 34 DIP 采用 19 段
   而非固定 28 段，换取可辨认的段间隙。
+
+---
+
+## 24. v2.49.4（歌词卡 B 站字幕/BGM 与播放暂停，未推送）
+
+### B 站接入
+
+- 新增 `src/Plugins/Lyrics/BilibiliClient.cs`：`view?bvid=` → aid/cid/pages/时长/subtitle.list；
+  `player/v2` → `need_login_subtitle` / `subtitles[]` / `bgm_info.music_title`；多 P 按分 P 标题与时长选 cid。
+  不实现 WBI 签名，HTTP 412 / code -403 映射为“B 站暂时拒绝了请求，稍后重试”。
+- 字幕：有 SESSDATA 且 `subtitle_url` 非空时，带 Referer + 同一 Cookie 下载 JSON，`body[{from,to,content}]`
+  转 `LyricLine`；未登录时用 `subtitle.list` 与 `need_login_subtitle` 给出准确降级文案，不伪造字幕。
+- 匿名 BGM：`bgm_info.music_title` 清洗《》后走 LRCLIB `/api/get`，404 再走 `/api/search`；这是无登录时
+  比口播字幕更贴“歌词”的主路径。
+- 设置新增手动 BV 号/完整链接、自动标题匹配（默认关，30s 限流 + 32 条 LRU）、可选 SESSDATA
+  （仅存 `SecretStore` DPAPI 串，明文丢弃）、播放/暂停按钮。
+- SMTC 标题变化 1.2s 防抖，手动 BV 优先；时长首次变化 / 换片补一次解析；失败原因进状态行，不静默。
+- 播放/暂停只在设置里提供：`NeedsMouseInput` 保持 false，避免为单个按钮让整张歌词卡挡住桌面点击；
+  控制前读 `PlaybackInfo.Controls`，不支持则置灰并显示原因；不做 B 站无语义的上/下一首。
+- 自检（内嵌 JSON，不联网）：BV/URL/非法 BV、view 多 P、need_login、无字幕、字幕→LyricLine、
+  ketang 过滤、时长硬门槛、标题清洗、-404/-412 映射、自动匹配 LRU 上限。
+
+### 版本与验证
+
+- 宿主 **2.49.4**；歌词卡 **1.3.0**，`appVersion=2.49.4`。
+- `dotnet build -c Release` 0 警告 0 错误；`--selftest --isolated` 退出 0；纯逻辑测试 29/29；
+  `dotnet format --verify-no-changes` 通过。
+- 未验证：真实 SESSDATA 字幕下载（无登录态）、SMTC 实际标题匹配、搜索 412、b23 短链跳转；
+  代码路径按调研文档实现，失败会显示真实原因。

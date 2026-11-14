@@ -31,6 +31,15 @@ public sealed class LyricsExtras
 
     /// <summary>2.48.1（P1-5）：没有时间轴时是否按每行 4 秒估算滚动；默认只静态显示。</summary>
     public bool EstimatePlainLines;
+
+    /// <summary>B 站：手动 BV 号或完整视频 URL；空 = 不启用 B 站链路（自动匹配另开）。</summary>
+    public string BiliBv = "";
+
+    /// <summary>B 站可选 SESSDATA，必须是 SecretStore（DPAPI）加密后的串；明文一律丢弃。</summary>
+    public string BiliSessData = "";
+
+    /// <summary>B 站：按标题 + UP 主 + 时长自动匹配；默认关闭，30s 限流。</summary>
+    public bool BiliAutoMatch;
 }
 
 /// <summary>
@@ -46,6 +55,8 @@ public sealed class LyricsCard : RichCardModuleBase, ICardSettingsModule, ICardE
     public override string DisplayName => "歌词";
     public override string Icon => Icons.Play;
     public override int Order => 35;
+    // 卡片保持鼠标穿透：宿主只能整窗切换 Interactive（WS_EX_TRANSPARENT + ContentHitTestVisible），
+    // 无法只让某个按钮接收点击；把播放/暂停放在设置里，避免整卡挡住桌面点击与拖拽。
     public override bool NeedsMouseInput => false;
 
     public override FrameworkElement CreateContent(CardRenderContext context)
@@ -82,6 +93,13 @@ public sealed class LyricsCard : RichCardModuleBase, ICardSettingsModule, ICardE
         extras.Source = NormalizeSource(extras.Source);
         extras.LrcPath = (extras.LrcPath ?? "").Trim();
         extras.OffsetMs = Math.Max(-30000, Math.Min(30000, extras.OffsetMs));
+        extras.BiliBv = (extras.BiliBv ?? "").Trim();
+        if (!string.IsNullOrEmpty(extras.BiliSessData) && !SecretStore.IsProtected(extras.BiliSessData))
+        {
+            // 明文的 SESSDATA 绝不落盘：旧配置 / 手改 JSON 一律按“未设置”处理并留日志。
+            Log.Warn("歌词卡 B 站 SESSDATA 不是加密存储，已丢弃（请在设置里重新输入）");
+            extras.BiliSessData = "";
+        }
         config.SetExtras(SettingsKey, extras);
     }
 
@@ -161,6 +179,128 @@ public sealed class LyricsCard : RichCardModuleBase, ICardSettingsModule, ICardE
         };
         panel.Children.Add(estimateRow);
 
+        // ---------- B 站（可选） ----------
+        panel.Children.Add(new TextBlock
+        {
+            Text = "B 站（可选）",
+            FontWeight = FontWeights.SemiBold,
+            Margin = new Thickness(0, 14, 0, 4)
+        });
+
+        var bvRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 4) };
+        bvRow.Children.Add(new TextBlock { Text = "BV 号 / 链接", VerticalAlignment = VerticalAlignment.Center, Width = 78 });
+        var bv = new TextBox { Width = 300, Text = extras.BiliBv ?? "" };
+        bvRow.Children.Add(bv);
+        panel.Children.Add(bvRow);
+        panel.Children.Add(new TextBlock
+        {
+            Text = "填一次 BV 号可避免自动匹配误判；也可以直接粘贴完整视频链接。",
+            TextWrapping = TextWrapping.Wrap,
+            Opacity = 0.6,
+            Margin = new Thickness(78, 0, 0, 6)
+        });
+
+        var autoRow = new CheckBox
+        {
+            Content = "按标题自动匹配 B 站视频",
+            IsChecked = extras.BiliAutoMatch
+        };
+        panel.Children.Add(autoRow);
+        panel.Children.Add(new TextBlock
+        {
+            Text = "按标题 + UP 主 + 时长匹配；30 秒限流，匹配不确定时不会乱用字幕。",
+            TextWrapping = TextWrapping.Wrap,
+            Opacity = 0.6,
+            Margin = new Thickness(22, 0, 0, 6)
+        });
+
+        var sessRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 4, 0, 2) };
+        sessRow.Children.Add(new TextBlock { Text = "SESSDATA", VerticalAlignment = VerticalAlignment.Center, Width = 78 });
+        var sess = new PasswordBox { Width = 200 };
+        var sessSave = new Button { Content = "保存", Margin = new Thickness(6, 0, 0, 0), Padding = new Thickness(9, 2, 9, 2) };
+        var sessClear = new Button { Content = "清除", Margin = new Thickness(6, 0, 0, 0), Padding = new Thickness(9, 2, 9, 2) };
+        sessRow.Children.Add(sess);
+        sessRow.Children.Add(sessSave);
+        sessRow.Children.Add(sessClear);
+        panel.Children.Add(sessRow);
+
+        var sessStatus = new TextBlock
+        {
+            Text = SecretStore.IsProtected(extras.BiliSessData) ? "已保存（本机加密）" : "未设置",
+            Opacity = 0.6,
+            Margin = new Thickness(78, 0, 0, 0)
+        };
+        panel.Children.Add(sessStatus);
+        panel.Children.Add(new TextBlock
+        {
+            Text = "仅用于 B 站字幕；本机 DPAPI 加密保存，不会写入日志。",
+            TextWrapping = TextWrapping.Wrap,
+            Opacity = 0.6,
+            Margin = new Thickness(78, 0, 0, 0)
+        });
+
+        // 播放 / 暂停：卡片默认鼠标穿透（宿主只能整窗切换 Interactive，无法局部命中），
+        // 所以控制放在可交互的设置里，避免“按钮看得见但点不到”，也不挡住桌面点击。
+        var playRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 10, 0, 2) };
+        var playButton = new Button { Content = "播放 / 暂停", Padding = new Thickness(9, 2, 9, 2) };
+        var playStatus = new TextBlock
+        {
+            Opacity = 0.6,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(8, 0, 0, 0)
+        };
+        playRow.Children.Add(playButton);
+        playRow.Children.Add(playStatus);
+        panel.Children.Add(playRow);
+        panel.Children.Add(new TextBlock
+        {
+            Text = "控制当前播放会话；B 站网页不支持上/下一首。",
+            TextWrapping = TextWrapping.Wrap,
+            Opacity = 0.6,
+            Margin = new Thickness(0, 0, 0, 0)
+        });
+
+        playButton.Click += async (s, e) =>
+        {
+            playButton.IsEnabled = false;
+            bool supported = true;
+            try
+            {
+                GlobalSystemMediaTransportControlsSessionManager manager =
+                    await GlobalSystemMediaTransportControlsSessionManager.RequestAsync();
+                GlobalSystemMediaTransportControlsSession session = manager?.GetCurrentSession();
+                if (session is null)
+                {
+                    playStatus.Text = "未检测到播放会话";
+                    return;
+                }
+
+                // 先探测能力，不盲目调用；false 是正常分支（源应用没注册该命令）。
+                GlobalSystemMediaTransportControlsSessionPlaybackControls controls =
+                    session.GetPlaybackInfo()?.Controls;
+                if (controls is null || (!controls.IsPlayEnabled && !controls.IsPauseEnabled))
+                {
+                    supported = false;
+                    playStatus.Text = "当前会话不支持控制";
+                    return;
+                }
+
+                bool ok = await session.TryTogglePlayPauseAsync();
+                playStatus.Text = ok ? "已发送播放 / 暂停" : "当前会话不支持控制";
+                if (!ok) supported = false;
+            }
+            catch (Exception ex)
+            {
+                supported = false;
+                playStatus.Text = "控制失败：" + ex.Message;
+                Log.Warn("歌词卡播放控制失败: " + ex.Message);
+            }
+            finally
+            {
+                playButton.IsEnabled = supported;
+            }
+        };
+
         void Commit()
         {
             extras.Source = source.SelectedIndex == 1 ? "Local" : source.SelectedIndex == 2 ? "Lrclib" : "Auto";
@@ -169,6 +309,8 @@ public sealed class LyricsCard : RichCardModuleBase, ICardSettingsModule, ICardE
                 ? Math.Max(-30000, Math.Min(30000, ms)) : 0;
             extras.Particle = particleRow.IsChecked == true;
             extras.EstimatePlainLines = estimateRow.IsChecked == true;
+            extras.BiliBv = (bv.Text ?? "").Trim();
+            extras.BiliAutoMatch = autoRow.IsChecked == true;
             config.SetExtras(SettingsKey, extras);
             onChanged?.Invoke();
         }
@@ -180,6 +322,39 @@ public sealed class LyricsCard : RichCardModuleBase, ICardSettingsModule, ICardE
         particleRow.Unchecked += (s, e) => Commit();
         estimateRow.Checked += (s, e) => Commit();
         estimateRow.Unchecked += (s, e) => Commit();
+        bv.TextChanged += (s, e) => Commit();
+        autoRow.Checked += (s, e) => Commit();
+        autoRow.Unchecked += (s, e) => Commit();
+
+        // SESSDATA 单独走“保存 / 清除”：只在点击保存时加密，不回显、不自动写盘。
+        sessSave.Click += (s, e) =>
+        {
+            string plain = sess.Password ?? "";
+            if (plain.Length == 0)
+            {
+                sessStatus.Text = "请输入 SESSDATA";
+                return;
+            }
+            if (!SecretStore.TryProtect(plain, out string stored))
+            {
+                sessStatus.Text = "加密失败：" + (string.IsNullOrWhiteSpace(SecretStore.LastError)
+                    ? "DPAPI 不可用" : SecretStore.LastError);
+                return;
+            }
+
+            extras.BiliSessData = stored;
+            sess.Password = "";
+            config.SetExtras(SettingsKey, extras);
+            onChanged?.Invoke();
+            sessStatus.Text = "已保存（本机加密）";
+        };
+        sessClear.Click += (s, e) =>
+        {
+            extras.BiliSessData = "";
+            config.SetExtras(SettingsKey, extras);
+            onChanged?.Invoke();
+            sessStatus.Text = "已清除";
+        };
         return panel;
     }
 
@@ -196,13 +371,28 @@ public sealed class LyricsCard : RichCardModuleBase, ICardSettingsModule, ICardE
             if (!System.IO.File.Exists(path)) return "本地歌词文件不存在: " + path;
         }
         if (extras.OffsetMs < -30000 || extras.OffsetMs > 30000) return "时间偏移必须在 -30000 到 30000 毫秒之间";
+
+        string bv = (extras.BiliBv ?? "").Trim();
+        if (bv.Length > 0
+            && BilibiliClient.ParseBvid(bv) is null
+            && bv.IndexOf("b23.tv", StringComparison.OrdinalIgnoreCase) < 0)
+            return "B 站 BV 号无法识别：请填写 BV 号或完整视频链接";
+        if (!string.IsNullOrEmpty(extras.BiliSessData) && !SecretStore.IsProtected(extras.BiliSessData))
+            return "B 站 SESSDATA 未加密保存，请重新输入";
         return null;
     }
 
     public string Summary(CardSettings config)
     {
         LyricsExtras extras = config is null ? new LyricsExtras() : config.ExtrasAs<LyricsExtras>(SettingsKey);
-        return extras.Source == "Local" ? "本地 LRC" : extras.Source == "Lrclib" ? "LRCLIB" : "自动 · SMTC";
+        string baseText = extras.Source == "Local" ? "本地 LRC" : extras.Source == "Lrclib" ? "LRCLIB" : "自动 · SMTC";
+        string bv = (extras.BiliBv ?? "").Trim();
+        if (bv.Length > 0)
+        {
+            string parsed = BilibiliClient.ParseBvid(bv);
+            return baseText + " · B 站 " + (parsed ?? "链接");
+        }
+        return extras.BiliAutoMatch ? baseText + " · B 站自动匹配" : baseText;
     }
 
     public string RunSelfTest()
@@ -222,8 +412,13 @@ public sealed class LyricsCard : RichCardModuleBase, ICardSettingsModule, ICardE
         // 2.49.1：LRCLIB 的《虚拟》全篇是繁体，远端结果必须转成软件 UI 的简体。
         bool scriptOk = ChineseText.ToSimplified("載著我飛呀飛呀飛 越過了意義")
                         == "载着我飞呀飞呀飞 越过了意义";
-        return parserOk && gbk == "中文" && scriptOk
-            ? null : "LRC 解析器细节、GB18030 回退或繁转简失败";
+
+        // 2.49.x：B 站 view/player/字幕/搜索全部用内嵌 JSON 断言，不依赖网络。
+        string biliError = BilibiliClient.RunSelfTest();
+
+        if (!parserOk || gbk != "中文" || !scriptOk)
+            return "LRC 解析器细节、GB18030 回退或繁转简失败";
+        return biliError is null ? null : "B 站解析 / 匹配自检失败：" + biliError;
     }
 
     static string NormalizeSource(string value) =>
@@ -285,6 +480,19 @@ internal sealed class LyricsView : Grid
     bool _playClockSet;
     double _playClockPosition;
 
+    // 2.49.x B 站链路：手动 BV 优先；自动匹配默认关闭（30s 限流 + LRU 缓存）。
+    readonly bool _biliEnabled;
+    readonly string _biliManualInput;
+    readonly bool _biliAutoMatch;
+    readonly string _sessData;
+    bool _biliPending;
+    DateTime _biliDueUtc = DateTime.MinValue;
+    DateTime _lastAutoMatchUtc = DateTime.MinValue;
+    string _pendingTitle = "";
+    string _pendingArtist = "";
+    string _biliHint = "";
+    double _lastBiliDuration = -1;
+
     public LyricsView(Settings settings, CardSettings config)
     {
         _settings = settings ?? new Settings();
@@ -293,6 +501,12 @@ internal sealed class LyricsView : Grid
         _extras = config is null ? new LyricsExtras() : config.ExtrasAs<LyricsExtras>(LyricsCard.SettingsKey);
         _particleEnabled = _extras.Particle && _settings.Behavior is not null && !_settings.Behavior.ReduceMotion;
         _particleColor = CardPalette.TryColor(_style.Foreground, Colors.White);
+
+        _biliManualInput = (_extras.BiliBv ?? "").Trim();
+        _biliAutoMatch = _extras.BiliAutoMatch;
+        _biliEnabled = _biliManualInput.Length > 0 || _biliAutoMatch;
+        // SESSDATA 只在内存里短暂存在；磁盘上是 DPAPI 串，解密失败按未登录处理。
+        _sessData = DecryptSessData(_extras.BiliSessData);
 
         Width = Math.Max(320, Math.Min(520, _style.FixedWidth > 0 ? _style.FixedWidth : 420));
         Background = Brushes.Transparent;
@@ -340,6 +554,7 @@ internal sealed class LyricsView : Grid
         _status = MakeText(Math.Max(9, _style.FontSize - 4), 0.48, false);
         _status.HorizontalAlignment = HorizontalAlignment.Right;
         _status.TextTrimming = TextTrimming.CharacterEllipsis;
+
         // P0-10：两列，时间 Auto、状态 *；单格时 TextTrimming 不生效，长错误会压到时间上。
         bottom.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         bottom.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -457,8 +672,8 @@ internal sealed class LyricsView : Grid
                     _fallbackAnchorUtc = DateTime.UtcNow;
                     _wasPlaying = false;
                     SetHeader(title, artist);
-                    // P0-3：取词不阻塞时钟；失败由退避重试接管（P0-4 / P0-6）。
-                    StartLyricsLoad(title, artist);
+                    // P0-3：取词不阻塞时钟；B 站链路要先等标题/时长稳定 1.2s 再解析，避免误匹配。
+                    ScheduleLyricsLoad(title, artist);
                 }
             }
 
@@ -519,6 +734,29 @@ internal sealed class LyricsView : Grid
             _position = position;
             _duration = duration;
             if (_disposed || !IsVisible) return;
+
+            // B 站链路防抖：标题 / 时长稳定 1.2s 后再解析，避免滚动标题或临时属性触发误匹配。
+            if (_biliEnabled)
+            {
+                // 时长是自动匹配的第二硬信号：首次拿到时长（或标题不变但时长换了）且还没歌词时补一次解析。
+                if (_lines.Count == 0 && !_biliPending
+                    && Math.Abs(duration - _lastBiliDuration) > 2.0)
+                {
+                    _lastBiliDuration = duration;
+                    ScheduleLyricsLoad(_titleText, _artistText);
+                }
+                else if (_lines.Count > 0)
+                {
+                    _lastBiliDuration = duration;
+                }
+            }
+
+            if (_biliPending && DateTime.UtcNow >= _biliDueUtc)
+            {
+                _biliPending = false;
+                StartLyricsLoad(_pendingTitle, _pendingArtist);
+            }
+
             UpdateLine(position);
             UpdateProgress();
             _smtcLog.Success();
@@ -553,6 +791,7 @@ internal sealed class LyricsView : Grid
         _particle.Reset();
         _lineIndex = -2;
         _current.Visibility = Visibility.Visible;
+        _biliHint = "";
         if (string.IsNullOrWhiteSpace(title)) return;
 
         _ = LoadLyricsAsync(key, title, artist, _lyricsGeneration);
@@ -566,7 +805,291 @@ internal sealed class LyricsView : Grid
         _ = LoadLyricsAsync(_lyricsKey, _titleText, _artistText, ++_lyricsGeneration);
     }
 
+    enum BiliLoadOutcome
+    {
+        /// <summary>已有结论（歌词 / 明确失败原因），不再走 LRCLIB。</summary>
+        Handled,
+        /// <summary>没有结论（例如自动匹配没找到），继续按 SMTC 标题走 LRCLIB。</summary>
+        Continue
+    }
+
     bool Stale(int generation) => _disposed || generation != _lyricsGeneration;
+
+    /// <summary>SESSDATA 只在内存里解密一次；失败按未登录处理，绝不记录明文。</summary>
+    static string DecryptSessData(string stored)
+    {
+        if (string.IsNullOrEmpty(stored)) return "";
+        if (!SecretStore.IsProtected(stored))
+        {
+            Log.Warn("歌词卡 B 站 SESSDATA 未加密，已忽略");
+            return "";
+        }
+        if (SecretStore.TryUnprotect(stored, out string plain)) return plain;
+
+        Log.Warn("歌词卡 B 站 SESSDATA 解密失败，按未登录处理" +
+                 (string.IsNullOrWhiteSpace(SecretStore.LastError) ? "" : ": " + SecretStore.LastError));
+        return "";
+    }
+
+    /// <summary>
+    /// 标题 / UP 主变化后的取词入口：B 站链路要等 1.2s（防抖）再解析，
+    /// 避免浏览器滚动标题 / 临时属性把自动匹配带偏；未启用 B 站时保持原有即时行为。
+    /// </summary>
+    void ScheduleLyricsLoad(string title, string artist)
+    {
+        _pendingTitle = title ?? "";
+        _pendingArtist = artist ?? "";
+
+        if (!_biliEnabled || string.IsNullOrWhiteSpace(_pendingTitle))
+        {
+            _biliPending = false;
+            StartLyricsLoad(title, artist);
+            return;
+        }
+
+        _biliPending = true;
+        _biliDueUtc = DateTime.UtcNow.AddSeconds(1.2);
+        SetStatus("正在识别 B 站视频…", "");
+    }
+
+    /// <summary>
+    /// B 站主链路：手动 BV（或 b23 短链）优先；否则按标题自动匹配。
+    /// 有登录态且字幕可下载 → 字幕；否则 BGM 曲名 → LRCLIB；最后给出真实失败原因。
+    /// </summary>
+    async Task<BiliLoadOutcome> TryLoadBilibiliAsync(string title, string artist, double duration, int generation)
+    {
+        bool manual = _biliManualInput.Length > 0;
+        string bvid = null;
+
+        if (manual)
+        {
+            bvid = BilibiliClient.ParseBvid(_biliManualInput);
+            if (bvid is null && _biliManualInput.IndexOf("b23.tv", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                SetStatus("正在解析 B 站短链接…", "");
+                bvid = await BilibiliClient.ResolveBvidAsync(_biliManualInput, _sessData, CancellationToken.None);
+                if (Stale(generation)) return BiliLoadOutcome.Handled;
+            }
+            if (bvid is null)
+            {
+                SetStatus(_biliManualInput.IndexOf("b23.tv", StringComparison.OrdinalIgnoreCase) >= 0
+                    ? "短链接解析失败，请直接填 BV 号"
+                    : "BV 号无法识别，请粘贴完整视频链接", "");
+                return BiliLoadOutcome.Handled;
+            }
+        }
+        else
+        {
+            if (!_biliAutoMatch) return BiliLoadOutcome.Continue;
+
+            bvid = await MatchBilibiliAsync(title, artist, duration, generation);
+            if (Stale(generation)) return BiliLoadOutcome.Handled;
+            if (bvid is null) return BiliLoadOutcome.Continue;
+        }
+
+        BiliResult<BiliViewData> view = await BilibiliClient.GetViewAsync(bvid, _sessData, CancellationToken.None);
+        if (Stale(generation)) return BiliLoadOutcome.Handled;
+        if (!view.Ok)
+        {
+            SetStatus(view.Error, "");
+            return manual ? BiliLoadOutcome.Handled : BiliLoadOutcome.Continue;
+        }
+
+        BiliViewData data = view.Data;
+
+        long cid = BilibiliClient.SelectCid(data, title, duration);
+        if (cid <= 0)
+        {
+            SetStatus("找不到可用的视频分 P", "");
+            return BiliLoadOutcome.Handled;
+        }
+
+        BiliResult<BiliPlayerData> player = await BilibiliClient.GetPlayerAsync(bvid, cid, _sessData, CancellationToken.None);
+        if (Stale(generation)) return BiliLoadOutcome.Handled;
+        if (!player.Ok)
+        {
+            SetStatus(player.Error, "");
+            return manual ? BiliLoadOutcome.Handled : BiliLoadOutcome.Continue;
+        }
+
+        BiliPlayerData play = player.Data;
+
+        // 1) 有登录态 + 有 subtitle_url → 下字幕。
+        BiliSubtitleTrack track = null;
+        bool downloadFailed = false;
+        foreach (BiliSubtitleTrack item in play.Subtitles)
+        {
+            if (string.IsNullOrEmpty(item.Url)) continue;
+            if (track is null) track = item;
+            if (string.Equals(item.Lan, "zh-CN", StringComparison.OrdinalIgnoreCase)) { track = item; break; }
+        }
+
+        if (track is not null && _sessData.Length > 0)
+        {
+            BiliResult<List<LyricLine>> subtitle =
+                await BilibiliClient.GetSubtitleAsync(track.Url, _sessData, CancellationToken.None);
+            if (Stale(generation)) return BiliLoadOutcome.Handled;
+
+            if (subtitle.Ok && subtitle.Data.Count > 0)
+            {
+                foreach (LyricLine line in subtitle.Data) line.Text = ChineseText.ToSimplified(line.Text);
+                double subtitleDuration = data.Duration > 0
+                    ? data.Duration
+                    : subtitle.Data[^1].Time + 4;
+                string lan = string.IsNullOrWhiteSpace(track.LanDoc) ? "字幕" : track.LanDoc;
+                ApplyLines(subtitle.Data, subtitleDuration, "B 站字幕 · " + lan);
+                return BiliLoadOutcome.Handled;
+            }
+            // 下载失败不当作“没有字幕”：继续尝试 BGM，并把原因留给最终状态行。
+            downloadFailed = true;
+            Log.Warn("歌词卡 B 站字幕下载失败: " + subtitle.Error);
+        }
+
+        // 2) 匿名就能拿到的 BGM 曲名 → LRCLIB。
+        string bgm = BilibiliClient.CleanMusicTitle(play.BgmTitle);
+        if (bgm.Length > 0)
+        {
+            bool applied = await TryBgmLyricsAsync(bgm, generation);
+            if (Stale(generation)) return BiliLoadOutcome.Handled;
+            if (applied) return BiliLoadOutcome.Handled;
+        }
+
+        // 3) 明确失败原因：不静默、不伪造“已获取字幕”。
+        if (play.NeedLoginSubtitle)
+        {
+            SetStatus(data.SubtitleCount > 0
+                ? $"这个视频有 {data.SubtitleCount} 条字幕，登录后可自动加载"
+                : "B 站字幕需要登录，可在设置里粘贴 SESSDATA", "");
+        }
+        else if (downloadFailed)
+        {
+            SetStatus("B 站字幕下载失败，检查登录态", "");
+        }
+        else if (data.SubtitleCount == 0 && play.Subtitles.Count == 0)
+        {
+            SetStatus(bgm.Length > 0 ? "无字幕，BGM 歌词也没找到" : "这个视频没有字幕", "");
+        }
+        else
+        {
+            SetStatus("B 站字幕暂不可用", "");
+        }
+
+        return BiliLoadOutcome.Handled;
+    }
+
+    /// <summary>自动匹配：LRU 缓存优先、30s 限流；失败只返回 null，由上层回退 LRCLIB。</summary>
+    async Task<string> MatchBilibiliAsync(string title, string artist, double duration, int generation)
+    {
+        string key = BilibiliClient.CacheKey(title, artist, duration);
+        if (BilibiliClient.TryGetCachedMatch(key, out string cached)) return cached;
+
+        if ((DateTime.UtcNow - _lastAutoMatchUtc).TotalSeconds < 30)
+        {
+            _biliHint = "B 站自动匹配限流";
+            SetStatus("B 站自动匹配限流中，30 秒后重试", "");
+            return null;
+        }
+
+        _lastAutoMatchUtc = DateTime.UtcNow;
+        BiliResult<List<BiliCandidate>> search =
+            await BilibiliClient.SearchAsync(title, _sessData, CancellationToken.None);
+        if (Stale(generation)) return null;
+
+        if (!search.Ok)
+        {
+            _biliHint = search.Error;
+            SetStatus(search.Error, "");
+            return null;
+        }
+
+        BiliCandidate best = BilibiliClient.PickBestMatch(search.Data, title, artist, duration);
+        if (best is null)
+        {
+            _biliHint = "未能确认 B 站视频";
+            SetStatus("未能确认正在播放的视频，可在设置里填 BV 号", "");
+            return null;
+        }
+
+        BilibiliClient.CacheMatch(key, best.Bvid);
+        return best.Bvid;
+    }
+
+    /// <summary>BGM 曲名走现有 LRCLIB 链路；失败不改写最终状态，由调用方给组合文案。</summary>
+    async Task<bool> TryBgmLyricsAsync(string musicTitle, int generation)
+    {
+        try
+        {
+            string url = "https://lrclib.net/api/get?track_name=" + Uri.EscapeDataString(musicTitle)
+                       + "&artist_name=";
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+            using HttpResponseMessage response = await Http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, cts.Token);
+            if (Stale(generation)) return false;
+            if ((int)response.StatusCode == 404) return await TryBgmLyricsSearchAsync(musicTitle, generation);
+            if (!response.IsSuccessStatusCode) return false;
+
+            string json = await response.Content.ReadAsStringAsync(cts.Token);
+            if (Stale(generation)) return false;
+
+            using JsonDocument doc = JsonDocument.Parse(json);
+            ApplyLrclib(doc.RootElement, "BGM 歌词");
+            return _lines.Count > 0;
+        }
+        catch (OperationCanceledException)
+        {
+            if (!Stale(generation)) Log.Warn("歌词卡获取 BGM 歌词超时（8 秒）");
+            return false;
+        }
+        catch (Exception ex)
+        {
+            if (!Stale(generation)) Log.Warn("歌词卡获取 BGM 歌词失败: " + ex.Message);
+            return false;
+        }
+    }
+
+    /// <summary>BGM 精确 /get 没有时退回 /api/search（曲名常带版本后缀，精确命中率低）。</summary>
+    async Task<bool> TryBgmLyricsSearchAsync(string musicTitle, int generation)
+    {
+        try
+        {
+            string url = "https://lrclib.net/api/search?track_name=" + Uri.EscapeDataString(musicTitle);
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+            using HttpResponseMessage response = await Http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, cts.Token);
+            if (Stale(generation)) return false;
+            if (!response.IsSuccessStatusCode) return false;
+
+            string json = await response.Content.ReadAsStringAsync(cts.Token);
+            if (Stale(generation)) return false;
+
+            using JsonDocument doc = JsonDocument.Parse(json);
+            if (doc.RootElement.ValueKind != JsonValueKind.Array) return false;
+
+            JsonElement[] items = doc.RootElement.EnumerateArray().ToArray();
+            foreach (JsonElement item in items)
+            {
+                if (HasNonEmptyString(item, "syncedLyrics"))
+                {
+                    ApplyLrclib(item, "BGM 歌词");
+                    return _lines.Count > 0;
+                }
+            }
+            foreach (JsonElement item in items)
+            {
+                if (HasNonEmptyString(item, "plainLyrics")
+                    || (item.TryGetProperty("instrumental", out JsonElement instrumental)
+                        && instrumental.ValueKind == JsonValueKind.True))
+                {
+                    ApplyLrclib(item, "BGM 歌词");
+                    return _lines.Count > 0;
+                }
+            }
+            return false;
+        }
+        catch (Exception ex)
+        {
+            if (!Stale(generation)) Log.Warn("歌词卡搜索 BGM 歌词失败: " + ex.Message);
+            return false;
+        }
+    }
 
     async Task LoadLyricsAsync(string key, string title, string artist, int generation)
     {
@@ -603,6 +1126,15 @@ internal sealed class LyricsView : Grid
                 return;
             }
 
+            // B 站优先于 LRCLIB：手动 BV / 自动匹配命中后能拿到字幕或 BGM 曲名；
+            // 用户显式选「只从网络获取」时仍尊重 LRCLIB，不抢这条路径。
+            if (_biliEnabled && !string.Equals(source, "Lrclib", StringComparison.OrdinalIgnoreCase))
+            {
+                BiliLoadOutcome outcome = await TryLoadBilibiliAsync(title, artist, _duration, generation);
+                if (Stale(generation)) return;
+                if (outcome == BiliLoadOutcome.Handled) return;
+            }
+
             string url = "https://lrclib.net/api/get?track_name=" + Uri.EscapeDataString(title)
                        + "&artist_name=" + Uri.EscapeDataString(artist ?? "");
             using var cts = new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(8));
@@ -616,7 +1148,7 @@ internal sealed class LyricsView : Grid
                 if (await TrySearchAsync(title, artist, generation, cts.Token)) return;
                 _loadAttempts = 0;
                 _failedKey = "";
-                SetStatus("LRCLIB 无歌词", "");
+                SetStatus(WithBiliHint("LRCLIB 无歌词"), "");
                 return;
             }
             if (status == 429)
@@ -639,14 +1171,14 @@ internal sealed class LyricsView : Grid
         {
             if (Stale(generation)) return;
             ScheduleRetry(key, TimeSpan.FromSeconds(10));
-            SetStatus("歌词获取超时", "");
+            SetStatus(WithBiliHint("歌词获取超时"), "");
             Log.Warn("歌词卡获取歌词超时（8 秒）");
         }
         catch (Exception ex)
         {
             if (Stale(generation)) return;
             ScheduleRetry(key, TimeSpan.FromSeconds(10));
-            SetStatus("歌词获取失败", "");
+            SetStatus(WithBiliHint("歌词获取失败"), "");
             Log.Warn($"歌词卡获取歌词失败: {ex.Message}");
         }
     }
@@ -755,8 +1287,12 @@ internal sealed class LyricsView : Grid
             return;
         }
 
-        SetStatus(label + " 无歌词", "");
+        SetStatus(WithBiliHint(label + " 无歌词"), "");
     }
+
+    /// <summary>B 站链路失败过（限流 / 未确认）时，把原因保留到 LRCLIB 的最终状态里。</summary>
+    string WithBiliHint(string message) =>
+        _biliHint.Length == 0 ? message : _biliHint + " · " + message;
 
     void ApplyLines(List<LyricLine> lines, double duration, string status)
     {
