@@ -39,6 +39,20 @@ public sealed class OverlaySurface : Border
     /// 这里只在换图（尺寸变化）时重建画刷。WriteableBitmap 不可 Freeze —— 只在 CanFreeze 时冻结。
     /// </summary>
     ImageBrush _glassBrush;
+
+    /// <summary>
+    /// W3-05：兼容取样路径复用的位图（尺寸变化才重建）。旧实现每帧由采集线程
+    /// <c>BitmapSource.Create</c> 一块新图，画刷因为 ImageSource 换了实例也得重建；
+    /// 改用与桌面取样（GlassFeed.EnsureBitmap）同源的 WriteableBitmap 后，每帧只剩一次 WritePixels。
+    /// 线程归属：只能在 UI 线程写，调用方是 GlassRuntime 投递到 Dispatcher 的回调。
+    /// </summary>
+    WriteableBitmap _glassPixels;
+
+    /// <summary>
+    /// W3-05：像素缓冲与声明尺寸不符是内部不变量被破坏（调用方 bug），按 30s 节流留证据，
+    /// 但这一帧绝不写半帧脏像素（AGENTS §5：降级必须可见）。
+    /// </summary>
+    static readonly LogThrottle GlassPixelShortage = new("兼容玻璃像素通道", 30000);
     readonly ContourDecoration _contourLayer;
     readonly CardFrame _cardFrame;
     readonly Border _accentBar;
@@ -787,9 +801,11 @@ public sealed class OverlaySurface : Border
         OverlaySettings overlay = settings.Overlay;
         _lastSettings = settings;
 
-        _canvas.FontFamily = new FontFamily(string.IsNullOrWhiteSpace(style.FontFamily)
-            ? "Microsoft YaHei UI"
-            : style.FontFamily);
+        // W1-02：字体必须走 HudFont.Resolve。思源黑体是编进程序集的 pack URI 资源，
+        // 裸 new FontFamily("Noto Sans SC") 解析不到嵌入副本，会退回系统字体；
+        // 插件侧（Lyrics / Account 等）一直用 HudFont.Resolve，宿主漏了这一步就会
+        // 出现「插件文字是思源、宿主文字是雅黑」的两套字形。
+        _canvas.FontFamily = HudFont.Resolve(style.FontFamily);
         ThemeTokens tokens = ThemeResolver.Resolve(style);
         _canvas.MonoFont = new FontFamily(tokens.MonoFont);
         _canvas.MonoNumbers = style.MonoReadouts;
@@ -1357,6 +1373,37 @@ public sealed class OverlaySurface : Border
         _glassLayer.Background = null;
         _glassLayer.Child = null;
         _glassLayer.Visibility = Visibility.Collapsed;
+    }
+
+    /// <summary>
+    /// W3-05：把兼容取样拿到的 Bgr32 像素写进复用的位图再交给 <see cref="SetGlass"/>。
+    /// 尺寸不变时位图实例不变，<see cref="SetGlass"/> 里的画刷也就不会重建。
+    /// 必须在 UI 线程调用（WriteableBitmap 有线程归属）。
+    /// </summary>
+    public void SetGlassPixels(byte[] pixels, int width, int height)
+    {
+        if (pixels is null || width <= 0 || height <= 0)
+        {
+            ClearGlass();
+            return;
+        }
+
+        int stride = width * 4;
+        if (pixels.Length < stride * height)
+        {
+            GlassPixelShortage.Failure($"像素缓冲 {pixels.Length} 字节 < {stride * height}（{width}x{height}）");
+            return;
+        }
+
+        if (_glassPixels is null || _glassPixels.PixelWidth != width || _glassPixels.PixelHeight != height)
+        {
+            _glassPixels = new WriteableBitmap(width, height, 96, 96, PixelFormats.Bgr32, null);
+            // --perf 的 GlassBitmap 只在真的分配时 +1：尺寸稳定后这条计数应变成常数。
+            PerformanceProbe.GlassBitmap();
+        }
+
+        _glassPixels.WritePixels(new Int32Rect(0, 0, width, height), pixels, stride, 0);
+        SetGlass(_glassPixels);
     }
 
     public static Stretch ParseStretch(string value)

@@ -115,7 +115,6 @@ public sealed class OverlayController : IDisposable
         public void ShowCard(CardSlot slot, string text, bool animate) => _owner.ShowCard(slot, text, animate);
         public void HideCard(CardSlot slot, bool animate) => _owner.HideCard(slot, animate);
         public void RenderNow() => _owner.RenderNow();
-        public void UpdateCommandInfo() => _owner.UpdateCommandInfo();
 
         public void SetKeyboardSuppressed(bool suppressed)
         {
@@ -180,7 +179,6 @@ public sealed class OverlayController : IDisposable
         public void ExitCommandLine() { if (_owner._command.IsActive) _owner._command.Exit(); }
         public void FinishIntro() => _owner._intro.Finish();
         public void RefreshVisibility() => _owner.RefreshVisibility();
-        public void UpdateCommandInfo() => _owner.UpdateCommandInfo();
         public void RebuildHotkeys() { if (_owner._hotkeyRouter is not null) _owner._hotkeyRouter.Register(persist: false); }
         public void UpdateEngine() { if (_owner._engine is not null) _owner._engine.UpdateSettings(_owner._settings); }
         public void RefreshTray() { if (_owner._tray is not null) _owner._tray.Update(); }
@@ -268,7 +266,6 @@ public sealed class OverlayController : IDisposable
         _overlayVisible = !minimized;
 
         RefreshVisibility();
-        UpdateCommandInfo();
 
         if (minimized)
             _intro.Reset();
@@ -610,15 +607,6 @@ public sealed class OverlayController : IDisposable
             try { slot.Window.Hide(); }
             catch (Exception ex) { Log.Warn($"卡片隐藏收尾失败: {ex.Message}"); }
         });
-    }
-
-    void UpdateCommandInfo()
-    {
-        CardSlot command = FindCommandCard();
-        string hotkey = command is null || command.Config is null ? "" : command.Config.Hotkey;
-
-        foreach (CardSlot slot in _cards)
-            slot.Window.SetCommandInfo(command is not null, hotkey);
     }
 
     CardSlot FindCommandCard()

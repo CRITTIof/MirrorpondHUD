@@ -3,8 +3,6 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
-using System.Windows.Media;
-using System.Windows.Media.Imaging;
 using MirrorpondHUD.Core;
 
 namespace MirrorpondHUD.Ui;
@@ -439,19 +437,45 @@ internal static class GlassCapture
     // ==================== 取样 ====================
 
     /// <summary>
-    /// 用 <paramref name="layers"/>（上 → 下）拼出卡片区域的模糊背景；
-    /// 返回 null 表示这次什么都取不到（调用方保留上一帧）。
+    /// 兼容取样路径的帧缓冲（W3-05 / W3-14）：像素块与模糊行缓冲都挂在这里，
+    /// 尺寸不变时连续帧共用同一块，不再每帧 <c>new byte[]</c> / <c>new int[]</c>。
+    ///
+    /// 线程约定：由采集线程写、UI 线程读，同一实例同一时刻只有一次取样在跑
+    /// （<see cref="GlassRuntime"/> 的 _glassBusy 串行化），跨线程投递前像素已写完，
+    /// 因此不加锁；上一帧残留由取样入口清零。
     /// </summary>
-    public static BitmapSource Grab(List<Layer> layers, int cardLeft, int cardTop,
-                                    int cardWidth, int cardHeight, double blur)
+    internal sealed class FrameBuffer
     {
-        if (layers is null || layers.Count == 0 || cardWidth <= 0 || cardHeight <= 0) return null;
+        public byte[] Pixels;
+        public int[] BlurLine;
+    }
+
+    /// <summary>
+    /// 用 <paramref name="layers"/>（上 → 下）拼出卡片区域的模糊背景，像素写进
+    /// <paramref name="frame"/> 的复用缓冲并返回 true；返回 false 表示这次什么都取不到
+    /// （调用方保留上一帧）。
+    ///
+    /// 为什么不再返回 <c>BitmapSource</c>：位图有线程归属，采集线程建出来的
+    /// 冻结位图每帧都要新分配一块原生缓冲，画刷也跟着重建（W3-05）。改成把像素交回
+    /// UI 线程、由 <c>OverlaySurface.SetGlassPixels</c> 写进复用的 WriteableBitmap，
+    /// 与桌面取样路径（GlassFeed.EnsureBitmap）同源。
+    /// </summary>
+    public static bool TryGrabPixels(List<Layer> layers, int cardLeft, int cardTop,
+                                     int cardWidth, int cardHeight, double blur,
+                                     FrameBuffer reuse, out int width, out int height)
+    {
+        width = 0;
+        height = 0;
+        if (layers is null || layers.Count == 0 || cardWidth <= 0 || cardHeight <= 0) return false;
+        if (reuse is null) return false;
 
         // 取样精度：以前最多缩到 1/12，一张 400px 宽的卡片只剩几十像素，放大后基本是一块纯色。
         // 现在只缩到 1/2–1/4，模糊半径仍按物理像素换算，玻璃里能留下画面结构（文字块、窗口边缘）。
         int divisor = Math.Max(2, Math.Min(4, (int)Math.Round(Math.Max(0, blur) / 12.0) + 2));
         int targetWidth = Math.Max(8, cardWidth / divisor);
         int targetHeight = Math.Max(8, cardHeight / divisor);
+        width = targetWidth;
+        height = targetHeight;
 
         // 每层整窗像素（带缓存）；桌面层用壁纸合成，缩放 1/2，需要单独记录比例。
         var pixels = new byte[layers.Count][];
@@ -482,7 +506,17 @@ internal static class GlassCapture
             scales[i] = 1.0;
         }
 
-        var small = new byte[targetWidth * targetHeight * 4];
+        // W3-05：像素块按尺寸复用；复用前必须清零，否则本帧没覆盖到的点会留着上一帧的
+        // 画面（跨帧脏数据），玻璃里会闪出旧内容。
+        int bytes = targetWidth * targetHeight * 4;
+        if (reuse.Pixels is null || reuse.Pixels.Length != bytes) reuse.Pixels = new byte[bytes];
+        byte[] small = reuse.Pixels;
+        Array.Clear(small, 0, small.Length);
+
+        // W3-14：每次 Grab 要扫 6 遍（3 次 H + 3 次 V），行缓冲复用同一块。
+        int lineBytes = Math.Max(targetWidth, targetHeight) * 4;
+        if (reuse.BlurLine is null || reuse.BlurLine.Length < lineBytes) reuse.BlurLine = new int[lineBytes];
+        int[] blurLine = reuse.BlurLine;
         bool any = false;
 
         for (int y = 0; y < targetHeight; y++)
@@ -566,7 +600,7 @@ internal static class GlassCapture
             }
         }
 
-        if (!any || IsBlank(small)) return null;
+        if (!any || IsBlank(small)) return false;
 
         int radius = (int)Math.Round(Math.Max(0, blur) / Math.Max(2, divisor));
         if (radius > 0)
@@ -575,15 +609,12 @@ internal static class GlassCapture
             // 半径变大也只是线性开销。
             for (int pass = 0; pass < 3; pass++)
             {
-                BoxBlur(small, targetWidth, targetHeight, radius, true);
-                BoxBlur(small, targetWidth, targetHeight, radius, false);
+                BoxBlur(small, targetWidth, targetHeight, radius, true, blurLine);
+                BoxBlur(small, targetWidth, targetHeight, radius, false, blurLine);
             }
         }
 
-        BitmapSource image = BitmapSource.Create(targetWidth, targetHeight, 96, 96,
-                                                 PixelFormats.Bgr32, null, small, targetWidth * 4);
-        image.Freeze();
-        return image;
+        return true;
     }
 
     static byte[] GetFramePixels(IntPtr window, int width, int height, int cacheMs)
@@ -700,15 +731,19 @@ internal static class GlassCapture
     /// <summary>
     /// 单方向方框模糊，滑动窗口实现：每行 / 每列只扫一遍，半径再大也是 O(像素数)。
     /// 三次 H + V 组合接近高斯，配合更细的取样图，玻璃不会糊成一块纯色。
+    ///
+    /// W3-14：行缓冲由调用方持有（<paramref name="scratch"/>），一次取样要扫 6 遍，
+    /// 以前每遍都 <c>new int[length * 4]</c>。长度不足时退化为本次分配，绝不越界。
     /// </summary>
-    internal static void BoxBlur(byte[] buffer, int width, int height, int radius, bool horizontal)
+    internal static void BoxBlur(byte[] buffer, int width, int height, int radius, bool horizontal,
+                                 int[] scratch = null)
     {
         if (radius <= 0 || width < 3 || height < 3) return;
 
         int length = horizontal ? width : height;
         int lines = horizontal ? height : width;
         int step = horizontal ? 4 : width * 4;
-        var line = new int[length * 4];
+        int[] line = scratch is not null && scratch.Length >= length * 4 ? scratch : new int[length * 4];
 
         for (int index = 0; index < lines; index++)
         {

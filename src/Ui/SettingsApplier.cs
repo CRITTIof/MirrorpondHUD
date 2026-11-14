@@ -24,7 +24,6 @@ internal interface ISettingsHost
     void ExitCommandLine();
     void FinishIntro();
     void RefreshVisibility();
-    void UpdateCommandInfo();
     void RebuildHotkeys();
     void UpdateEngine();
     void RefreshTray();
@@ -178,7 +177,6 @@ internal sealed class SettingsApplier
         bool saved = SaveSettings();
         ApplyAutoStart();
         _host.RefreshTray();
-        _host.UpdateCommandInfo();
         _host.RefreshVisibility();
         _render.RenderNow();
 

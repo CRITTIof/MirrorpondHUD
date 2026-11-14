@@ -74,6 +74,11 @@ internal static class GlassFeed
         /// 已经超过 85KB 的 LOH 门槛，每卡每帧一块大对象。
         /// </summary>
         public byte[] CaptureBuffer;
+
+        /// <summary>
+        /// W3-14：模糊用的行缓冲，和取样缓冲一样按尺寸复用（一次 Render 要扫 6 遍）。
+        /// </summary>
+        public int[] BlurLine;
     }
 
     static readonly List<Target> Live = new();
@@ -720,8 +725,10 @@ internal static class GlassFeed
         byte[] buffer = EnsureCaptureBuffer(target, w, h);
         Marshal.Copy(target.Bits, buffer, 0, buffer.Length);
 
-        GlassCapture.BoxBlur(buffer, w, h, _blurRadius, true);
-        GlassCapture.BoxBlur(buffer, w, h, _blurRadius, false);
+        // W3-14：行缓冲按卡复用，同一帧的 6 遍模糊共用一块。
+        int[] blurLine = EnsureBlurLine(target, w, h);
+        GlassCapture.BoxBlur(buffer, w, h, _blurRadius, true, blurLine);
+        GlassCapture.BoxBlur(buffer, w, h, _blurRadius, false, blurLine);
 
         if (Diagnose) LogSample(buffer, w, h);
 
@@ -790,6 +797,17 @@ internal static class GlassFeed
         target.CaptureBuffer = new byte[bytes];
         PerformanceProbe.GlassBuffer(bytes);
         return target.CaptureBuffer;
+    }
+
+    /// <summary>
+    /// W3-14：模糊行缓冲（长度 = 长边像素 × 4），与取样缓冲同生命周期，尺寸稳定后不再分配。
+    /// </summary>
+    static int[] EnsureBlurLine(Target target, int w, int h)
+    {
+        int length = Math.Max(w, h) * 4;
+        if (target.BlurLine is not null && target.BlurLine.Length >= length) return target.BlurLine;
+        target.BlurLine = new int[length];
+        return target.BlurLine;
     }
 
     static bool EnsureSurface(Target target, int w, int h)
@@ -1243,10 +1261,12 @@ internal static class GlassFeed
     [DllImport("gdi32.dll")]
     static extern IntPtr CreateCompatibleDC(IntPtr hdc);
 
-    [DllImport("gdi32.dll")]
+    // W3-12：释放路径要读 Marshal.GetLastWin32Error()，声明必须带 SetLastError，
+    // 否则读到的是上一次无关调用的错误码（日志里的 err= 会误导排查）。
+    [DllImport("gdi32.dll", SetLastError = true)]
     static extern bool DeleteDC(IntPtr hdc);
 
-    [DllImport("gdi32.dll")]
+    [DllImport("gdi32.dll", SetLastError = true)]
     static extern bool DeleteObject(IntPtr obj);
 
     [DllImport("gdi32.dll")]

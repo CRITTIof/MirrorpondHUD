@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Interop;
-using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using MirrorpondHUD.Core;
 
@@ -60,6 +59,12 @@ internal sealed class GlassRuntime : IDisposable
     // true。超时后作废旧代次并放开 busy；旧结果回来时按代次丢弃（G-5）。
     long _captureGen;
     DateTime _captureStartedUtc;
+
+    /// <summary>
+    /// W3-05：兼容取样的复用帧缓冲（像素块 + 模糊行缓冲）。采集线程写、UI 线程读，
+    /// 由 <see cref="_glassBusy"/> 保证同一实例同一时刻只有一次取样在跑。
+    /// </summary>
+    readonly GlassCapture.FrameBuffer _captureFrame = new();
 
     public GlassRuntime(OverlayWindow window)
     {
@@ -338,7 +343,10 @@ internal sealed class GlassRuntime : IDisposable
 
         Task.Run(() =>
         {
-            BitmapSource image = null;
+            GlassCapture.FrameBuffer frame = _captureFrame;
+            int frameWidth = 0;
+            int frameHeight = 0;
+            bool captured = false;
             bool noLayers = false;
             try
             {
@@ -350,7 +358,9 @@ internal sealed class GlassRuntime : IDisposable
                 }
                 else
                 {
-                    image = GlassCapture.Grab(layers, left, top, width, height, blur);
+                    // W3-05：只把像素交回去，位图 / 画刷的复用留给 UI 线程的 OverlaySurface。
+                    captured = GlassCapture.TryGrabPixels(layers, left, top, width, height, blur,
+                                                          frame, out frameWidth, out frameHeight);
                 }
             }
             catch (Exception ex)
@@ -368,15 +378,28 @@ internal sealed class GlassRuntime : IDisposable
                     // 审阅 §21：Closed 只停了定时器，Start 之前投递的抓屏完成后仍会写 UI。
                     // 窗口关闭后到达的在途结果直接丢弃。
                     if (_window.GlassClosed) return;
+
+                    // W3-11：只校验代次不够 —— 取样是按发起时的矩形做的，拖动 / 缩放 / 跨屏时
+                    // 卡片位置已经变了，把旧矩形的画面贴上去就是一块错位的模糊。矩形不一致就丢弃
+                    // 这一帧（保留上一帧画面），下一轮按新矩形重取；不会留下跨帧脏数据。
+                    if (!Native.GetWindowRect(hwnd, out var current)) return;
+                    if (current.Left != left || current.Top != top
+                        || current.Right - current.Left != width || current.Bottom - current.Top != height)
+                    {
+                        Log.Debug($"兼容玻璃帧的卡片矩形已变化（{left},{top} {width}x{height} → "
+                                  + $"{current.Left},{current.Top} {current.Right - current.Left}x{current.Bottom - current.Top}），丢弃该帧");
+                        return;
+                    }
+
                     if (noLayers)
                     {
                         // 采集层为空：清掉旧玻璃，别停在过期画面上（与以前在 UI 线程提前返回的行为一致）。
                         _window.Surface.ClearGlass();
                         return;
                     }
-                    if (image is not null)
+                    if (captured)
                     {
-                        _window.Surface.SetGlass(image);
+                        _window.Surface.SetGlassPixels(frame.Pixels, frameWidth, frameHeight);
                         if (TraceGlassFrames)
                             Log.Info($"GLAS {DateTime.Now:HH:mm:ss.fff} hwnd={hwnd.ToInt64()}");
                     }

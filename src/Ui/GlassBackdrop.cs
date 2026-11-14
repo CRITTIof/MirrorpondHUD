@@ -164,9 +164,11 @@ internal sealed class GlassBackdrop : IDisposable
                 if (value is long) return (long)value != 0;
             }
         }
-        catch
+        catch (Exception ex)
         {
-            // 读不到就交给 SetWindowCompositionAttribute 的返回值判断
+            // 读不到就交给 SetWindowCompositionAttribute 的返回值判断；但降级原因必须进日志
+            // （AGENTS §5：静默降级不算错误，前提是原因可见），不能只剩一句注释。
+            Log.Warn($"读取系统透明效果开关失败，按「已启用」继续判断亚克力可用性: {ex.Message}");
         }
         return true;
     }
@@ -510,13 +512,15 @@ internal sealed class GlassBackdrop : IDisposable
         int x, int y, int width, int height,
         IntPtr parent, IntPtr menu, IntPtr instance, IntPtr param);
 
-    [DllImport("user32.dll")]
+    // W3-12：销毁 / 显示路径都会读 Marshal.GetLastWin32Error()，必须带 SetLastError，
+    // 否则读到的是别的调用留下的陈旧错误码。
+    [DllImport("user32.dll", SetLastError = true)]
     static extern bool DestroyWindow(IntPtr hwnd);
 
     [DllImport("user32.dll")]
     static extern IntPtr DefWindowProcW(IntPtr hwnd, uint msg, IntPtr wParam, IntPtr lParam);
 
-    [DllImport("user32.dll")]
+    [DllImport("user32.dll", SetLastError = true)]
     static extern bool ShowWindow(IntPtr hwnd, int command);
 
     [DllImport("user32.dll")]

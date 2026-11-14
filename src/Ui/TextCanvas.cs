@@ -372,6 +372,8 @@ public sealed class TextCanvas : FrameworkElement
         {
             if (value is null || value.Equals(_outlineBrush)) return;
             _outlineBrush = value;
+            // 描边 Pen 持有画刷，换了画刷必须重建（几何与画刷无关，不用清）。
+            _outlinePen = null;
             InvalidateVisual();
         }
     }
@@ -383,6 +385,7 @@ public sealed class TextCanvas : FrameworkElement
         {
             if (Math.Abs(_outlineThickness - value) < 0.01) return;
             _outlineThickness = value;
+            _outlinePen = null;
             InvalidateVisual();
         }
     }
@@ -471,10 +474,15 @@ public sealed class TextCanvas : FrameworkElement
         _hiddenChars.Clear();
         if (indices is not null)
         {
+            // W3-15：文本元素起点表按整串解析一次。原来每收一个隐藏下标就在
+            // SnapToTextElementStart 里 ParseCombiningCharacters 整串一遍，
+            // 粒子动画每帧都要隐藏几十个字符，纯粹是重复解析。
+            string text = _text ?? "";
+            int[] starts = text.Length > 0 ? TextElementStarts(text) : null;
             foreach (int index in indices)
             {
-                if (index < 0 || index >= _text.Length) continue;
-                _hiddenChars.Add(SnapToTextElementStart(_text, index));
+                if (index < 0 || index >= text.Length) continue;
+                _hiddenChars.Add(SnapToTextElementStart(index, starts));
             }
         }
         InvalidateVisual();
@@ -509,7 +517,17 @@ public sealed class TextCanvas : FrameworkElement
         if (string.IsNullOrEmpty(text) || index <= 0) return 0;
         if (index >= text.Length) return text.Length;
 
-        int[] starts = TextElementStarts(text);
+        return SnapToTextElementStart(index, TextElementStarts(text));
+    }
+
+    /// <summary>
+    /// W3-15：起点表已经解析好时走这个重载——批量隐藏字符的循环里不必为每个下标
+    /// 重新 <c>ParseCombiningCharacters</c> 整串。调用方负责保证 index 落在文本范围内。
+    /// </summary>
+    static int SnapToTextElementStart(int index, int[] starts)
+    {
+        if (index <= 0 || starts is null || starts.Length == 0) return 0;
+
         int best = 0;
         for (int i = 0; i < starts.Length && starts[i] <= index; i++) best = starts[i];
         return best;
@@ -788,6 +806,26 @@ public sealed class TextCanvas : FrameworkElement
     /// 而它只取决于 (字体, 字号, 字重) 与字号 × 图标倍率——这些都在 setter 里置脏。
     /// </summary>
     double _cachedLineHeight = double.NaN;
+
+    /// <summary>
+    /// W3-06：描边字形几何缓存（键 = run 的 FormattedText 实例，按引用比较）。
+    ///
+    /// 旧实现每次 <see cref="DrawLine"/> 都 <c>BuildGeometry</c> 一遍：光标闪烁、粒子动画、
+    /// 拖动补帧都会让同一段文字重复 OnRender，几何却完全一样。FormattedText 由排版缓存持有，
+    /// 样式 / 文本 / PixelsPerDip 变化时排版缓存作废、FormattedText 换新实例，键自然失效；
+    /// 旧条目由容量上限清掉（见 <see cref="OutlineGeometryLimit"/>）。几何按原点构建、与
+    /// 绘制位置无关，位置靠绘制时的一次平移变换落地。
+    /// </summary>
+    readonly Dictionary<FormattedText, Geometry> _outlineGeometry =
+        new(ReferenceEqualityComparer.Instance);
+
+    /// <summary>W3-06：描边 Pen 只取决于画刷 + 线宽，按这两个值缓存一份（原实现每段每帧 new + Freeze）。</summary>
+    Pen _outlinePen;
+    Brush _outlinePenBrush;
+    double _outlinePenThickness = double.NaN;
+
+    /// <summary>描边几何缓存上限：正常一张卡只有几行几段，256 足够；超了整表清空即可重建。</summary>
+    const int OutlineGeometryLimit = 256;
 
     /// <summary>
     /// 2.45.4：裁剪必须可见（AGENTS §5）。宽度裁剪是合法降级（设置固定宽度 / 超出工作区），
@@ -1099,6 +1137,9 @@ public sealed class TextCanvas : FrameworkElement
         _cursorLayoutKey = null;
         _cursorLayout = null;
         _cachedLineHeight = double.NaN;
+        // W3-06：描边几何按 FormattedText 实例缓存，排版作废后旧实例再也不会被画到，
+        // 而且这里的失效点本身就是「样式 / 文本 / PixelsPerDip 变了」，几何必然要重建。
+        _outlineGeometry.Clear();
     }
 
     double PixelsPerDip()
@@ -1437,21 +1478,76 @@ public sealed class TextCanvas : FrameworkElement
         // 文字本体保持清晰，边缘得到一圈实色描边。
         if (_outline && _outlineThickness > 0.05)
         {
-            Geometry geometry = ft.BuildGeometry(new Point(x, y));
-            if (geometry is not null && !geometry.IsEmpty())
+            // W3-06：几何按 FormattedText 缓存（构建在原点），Pen 按画刷 + 线宽缓存。
+            // 每帧只剩一次平移变换，不再重建字形轮廓。
+            Geometry geometry = OutlineGeometryOf(ft);
+            if (geometry is not null)
             {
-                var pen = new Pen(_outlineBrush ?? Brushes.Black, _outlineThickness)
+                Pen pen = OutlinePen();
+                if (x != 0 || y != 0)
                 {
-                    LineJoin = PenLineJoin.Round,
-                    StartLineCap = PenLineCap.Round,
-                    EndLineCap = PenLineCap.Round
-                };
-                pen.Freeze();
-                dc.DrawGeometry(null, pen, geometry);
+                    dc.PushTransform(new TranslateTransform(x, y));
+                    dc.DrawGeometry(null, pen, geometry);
+                    dc.Pop();
+                }
+                else
+                {
+                    dc.DrawGeometry(null, pen, geometry);
+                }
             }
         }
 
         dc.DrawText(ft, new Point(x, y));
+    }
+
+    /// <summary>
+    /// W3-06：描边字形几何（构建在原点）。同一个 FormattedText 只建一次；构建失败也写空条目，
+    /// 避免每个坏字形每帧都重试抛异常。缓存满了整表清空（正常一张卡只有几行几段）。
+    /// </summary>
+    Geometry OutlineGeometryOf(FormattedText ft)
+    {
+        if (_outlineGeometry.TryGetValue(ft, out var cached)) return cached;
+
+        Geometry geometry = null;
+        try
+        {
+            Geometry built = ft.BuildGeometry(new Point(0, 0));
+            if (built is not null && !built.IsEmpty())
+            {
+                // 缓存后只读：冻结能让 WPF 少做变更跟踪，也不怕被外部改掉。
+                if (built.CanFreeze) built.Freeze();
+                geometry = built;
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Debug($"描边字形几何构建失败，本段跳过描边: {ex.Message}");
+        }
+
+        if (_outlineGeometry.Count >= OutlineGeometryLimit) _outlineGeometry.Clear();
+        _outlineGeometry[ft] = geometry;
+        return geometry;
+    }
+
+    /// <summary>W3-06：描边 Pen 复用；画刷或线宽变化时由 setter 置空后重建。</summary>
+    Pen OutlinePen()
+    {
+        if (_outlinePen is not null
+            && ReferenceEquals(_outlinePenBrush, _outlineBrush)
+            && Math.Abs(_outlinePenThickness - _outlineThickness) < 1e-6)
+            return _outlinePen;
+
+        var pen = new Pen(_outlineBrush ?? Brushes.Black, _outlineThickness)
+        {
+            LineJoin = PenLineJoin.Round,
+            StartLineCap = PenLineCap.Round,
+            EndLineCap = PenLineCap.Round
+        };
+        pen.Freeze();
+        _outlinePen = pen;
+        _outlinePenBrush = _outlineBrush;
+        _outlinePenThickness = _outlineThickness;
+        return pen;
     }
 
     /// <summary>整块文字在画布里的水平起点；行内再按 <see cref="AlignX"/> 对齐。</summary>

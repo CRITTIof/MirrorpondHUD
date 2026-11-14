@@ -18,7 +18,6 @@ internal interface ICommandModeHost
     void ShowCard(CardSlot slot, string text, bool animate);
     void HideCard(CardSlot slot, bool animate);
     void RenderNow();
-    void UpdateCommandInfo();
     void SetKeyboardSuppressed(bool suppressed);
 }
 
@@ -99,8 +98,6 @@ internal sealed class CommandModeController
             catch (Exception ex) { Log.Warn($"卡片呼出回调失败: {ex.Message}"); }
         }
 
-        _host.UpdateCommandInfo();
-
         string cardName = slot.Config is null ? "?" : slot.Config.Name;
         Log.Info($"快捷命令行已打开（卡片={cardName}{(string.IsNullOrEmpty(summary) ? "" : $"，{summary}")}）");
     }
@@ -141,7 +138,6 @@ internal sealed class CommandModeController
         }
 
         _host.SetKeyboardSuppressed(false);
-        _host.UpdateCommandInfo();
         _host.RenderNow();
         Log.Info("快捷命令行已关闭，命令与返回已清空");
     }

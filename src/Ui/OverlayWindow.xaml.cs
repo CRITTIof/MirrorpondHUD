@@ -1199,12 +1199,6 @@ public partial class OverlayWindow : Window
         UpdateMenuHeaders();
     }
 
-    /// <summary>由控制器告诉每张卡片：当前有没有命令行卡片、它的热键是什么。</summary>
-    public void SetCommandInfo(bool available, string hotkey)
-    {
-        // 右键菜单已裁成四个入口，不再展示快捷命令行；保留方法让旧调用点不用感知菜单变化。
-    }
-
     void UpdateMenuHeaders()
     {
         if (_menuSettings is null) return;

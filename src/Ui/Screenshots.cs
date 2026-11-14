@@ -1072,7 +1072,12 @@ public static class Screenshots
         double scale = 1.0;
         try
         {
-            ScreenInfo screen = ScreenGeometry.Get(settings is null ? 0 : settings.Overlay.Monitor);
+            // W3-13：与运行时定位口径（OverlaySurface.ResolveMaxTextWidth）对齐——先按设备名命中，
+            // 设备名缺失 / 已拔掉时才回退序号。只传序号的话，多屏改过顺序（或主副屏互换）时
+            // 截图会按错的显示器缩放排版，字形宽度与屏上不一致。
+            int monitor = settings is null ? 0 : settings.Overlay.Monitor;
+            string device = settings is null ? null : settings.Overlay.MonitorDevice;
+            ScreenInfo screen = ScreenGeometry.Get(monitor, device);
             if (screen is not null && screen.ScaleX > 0.1) scale = screen.ScaleX;
         }
         catch (Exception ex)
