@@ -60,3 +60,6 @@ samples/EndfieldCardStackWeb.zip
 # 示例工程只在本地维护（AGENTS §11）；一次性审阅截图不入库
 /samples/
 /p2-*.png
+
+# Agent团队记录
+.agent-teams/

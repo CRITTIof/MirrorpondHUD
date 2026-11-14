@@ -1,9 +1,8 @@
-{
+﻿{
   "id": "builtin.audiovisualizer",
   "name": "音频可视化",
   "version": "1.0.0",
   "apiVersion": 2,
-  "contractsVersion": "2.49.5",
   "entryType": "MirrorpondHUD.Cards.AudioVisualizerCard",
   "assembly": "MirrorpondHUD.Cards.AudioVisualizer.dll",
   "author": "MirrorpondHUD"

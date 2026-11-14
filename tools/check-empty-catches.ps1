@@ -60,9 +60,33 @@ Get-ChildItem -LiteralPath $srcDir -Recurse -Filter *.cs -File | ForEach-Object 
     }
 }
 
+# 2026-11-14（深度审阅 W3-10 / 工具链小节）：`catch (T) { // 只有注释 }` 不会被上面的空块正则命中，
+# 于是这类写法完全隐身——`GlassBackdrop.IsTransparencyEnabled` 就是借此把注册表读取失败静默吞掉。
+# 这里单独统计并逐条列出「文件:行」，让注释体 catch 无处躲。
+# 但基线仍只对"裸空 catch"计数：某个注释体 catch 是不是良性竞态需要人判断，
+# 自动把它计入并抬高基线，等于把真实债务洗白成"已接受"。
+$commentPattern = 'catch\s*(\([^)]*\))?\s*\{([^}]*)\}'
+$commentOnly = @()
+Get-ChildItem -LiteralPath $srcDir -Recurse -Filter *.cs -File | ForEach-Object {
+    $text = Get-Content -LiteralPath $_.FullName -Raw
+    foreach ($m in [regex]::Matches($text, $commentPattern)) {
+        $body = $m.Groups[2].Value
+        if ($body.Trim() -eq '') { continue }        # 裸空 catch，已由上面的棘轮计数
+        $effective = @(($body -split "`r?`n") | ForEach-Object { $_.Trim() } | Where-Object { $_ -ne '' -and -not $_.StartsWith('//') })
+        if ($effective.Count -ne 0) { continue }     # 体内有真实语句，不是空 catch
+        $lineNo = ($text.Substring(0, $m.Index) -split "`n").Count
+        $relative = $_.FullName.Substring($Root.Length).TrimStart('\', '/')
+        $commentOnly += ("{0}:{1}" -f $relative, $lineNo)
+    }
+}
+
 Write-Host "[INFO] 空 catch 统计（$total 处，基线 $baseline）"
 $counts.GetEnumerator() | Sort-Object Value -Descending | ForEach-Object {
     Write-Host ("       {0,-12} {1}" -f $_.Key, $_.Value)
+}
+if ($commentOnly.Count -gt 0) {
+    Write-Host "[INFO] 注释体 catch（不计入基线，需人判断是否良性竞态）：$($commentOnly.Count) 处"
+    $commentOnly | Sort-Object | ForEach-Object { Write-Host "       $_" }
 }
 
 if ($total -gt $baseline) {

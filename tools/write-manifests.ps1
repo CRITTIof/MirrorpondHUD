@@ -21,6 +21,10 @@ Get-ChildItem -Path $Source -Directory | ForEach-Object {
         throw "manifest version 必须是 x.y.z: $manifest = $($data.version)"
     }
     $data | Add-Member -NotePropertyName appVersion -NotePropertyValue $Version -Force
+    # 2.49.10（深度审阅 W6-02）：contractsVersion 与 appVersion 一样由构建写入，覆盖源码里手写的值。
+    # 内置卡与宿主同一次构建，Contracts 版本即宿主版本。不覆盖的后果实测过：9 份 manifest 停在
+    # 2.45.1 / 2.46.8 / 2.49.5，全部低于宿主，每次启动刷 9 条“针对较旧 Contracts 编译”的误报。
+    $data | Add-Member -NotePropertyName contractsVersion -NotePropertyValue $Version -Force
 
     $targetDir = Join-Path $Dest $data.id
     New-Item -ItemType Directory -Force -Path $targetDir | Out-Null

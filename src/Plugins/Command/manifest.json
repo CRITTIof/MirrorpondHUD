@@ -3,7 +3,6 @@
   "name": "命令行",
   "version": "1.0.0",
   "apiVersion": 2,
-  "contractsVersion": "2.45.1",
   "entryType": "MirrorpondHUD.Cards.CommandCard",
   "assembly": "MirrorpondHUD.Cards.Command.dll",
   "author": "MirrorpondHUD"

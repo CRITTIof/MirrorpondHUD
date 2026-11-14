@@ -3,7 +3,6 @@
   "name": "AI 对话",
   "version": "1.0.0",
   "apiVersion": 2,
-  "contractsVersion": "2.45.1",
   "entryType": "MirrorpondHUD.Cards.ChatCard",
   "assembly": "MirrorpondHUD.Cards.Chat.dll",
   "author": "MirrorpondHUD"

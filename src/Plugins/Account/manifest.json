@@ -1,9 +1,8 @@
-{
+﻿{
   "id": "builtin.account",
   "name": "森空岛 · 账号状态",
   "version": "1.5.0",
   "apiVersion": 2,
-  "contractsVersion": "2.46.8",
   "entryType": "MirrorpondHUD.Cards.AccountCard",
   "assembly": "MirrorpondHUD.Cards.Account.dll",
   "author": "MirrorpondHUD"
