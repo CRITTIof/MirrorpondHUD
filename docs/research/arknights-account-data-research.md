@@ -13,7 +13,7 @@
 2. **明日方舟：成熟度最高。** 两条链路都可用：
    - 森空岛 `player/info` → 干员/基建/肉鸽/剿灭等**近乎全量**账号快照（单次响应可达上万行）；
    - 官网 `inquiry/gacha` → **抽卡历史**，但存在**两代接口、保留期差异巨大**（见 4.2）。
-3. **终末地：可用，但接口更"新"、更依赖角色级 token。** 国服走 `zonai.skland.com/web/v1/game/endfield/*`（角色卡片/签到）+ `ef-webview.hypergryph.com/api/record/*`（抽卡记录）；海外服域名换成 `zonai.skport.com` / `ef-webview.gryphline.com`，签名与参数结构同源。
+3. **终末地：可用，但接口更"新"、更依赖角色级 token。** 国服角色卡片走 `zonai.skland.com/api/v1/game/endfield/card/detail`（2026-11-14 实测；旧的 `/web/v1` 已返回 403/10001），抽卡记录走 `ef-webview.hypergryph.com/api/record/*`；海外服域名换成 `zonai.skport.com` / `ef-webview.gryphline.com`，签名与参数结构同源。
 4. **真正的技术门槛不是"能不能拿数据"，而是三件事**：① 鹰角通行证 → 森空岛 `cred` / 官网 `role_token` 的换取链；② 森空岛请求的 `cred + sign` 签名（V1/V2 两套）；③ token 生命周期短，必须设计刷新与增量同步。
 5. **最大风险是合规而非技术。** 鹰角《使用许可及服务协议》（2025-07-25 版）明确禁止"反向工程"、"通过未经授权的第三方软件使用服务"、"复制客户端与服务器交互数据"，并把游戏数据所有权归鹰角。**结论：只做「本地、只读、用户自带凭据、不写操作」的工具；不要做托管式服务，不要碰签到/战斗等写接口。**
 6. **历史数据是"易耗品"，这是方案设计的核心约束。** 方舟旧抽卡接口只保留 30 天/100 条，终末地只保留约 90 天。**接口只能"持续采集"，不能"事后回溯"**——所以"定时增量 + 本地归档"不是可选项，而是整个方案成立的前提。
@@ -145,7 +145,7 @@
 
 | 用途 | Endpoint | 方法 | 关键参数 | 鉴权 |
 |---|---|---|---|---|
-| **角色卡片（全量）** | `https://zonai.skland.com/web/v1/game/endfield/card/detail?roleId=&serverId=&userId=` | GET | roleId、serverId、userId | cred + sign |
+| **角色卡片（全量）** | `https://zonai.skland.com/api/v1/game/endfield/card/detail?roleId=&serverId=&userId=` | GET | roleId、serverId、userId | cred + sign + `sk-game-role` |
 | 战争回响 | `https://zonai.skland.com/api/v1/game/endfield/card/war-echoes?roleId=&serverId=&userId=&seasonId=` | GET | 同上 | cred + sign |
 | 签到（写操作） | `https://zonai.skland.com/web/v1/game/endfield/attendance` | POST | —（需 `sk-game-role` 头） | cred + sign + `sk-game-role` |
 
@@ -160,7 +160,7 @@
 | `dungeon` | 当前/最大理智、满溢时间 |
 | `bpSystem` / `dailyMission` / `achieve` | 通行证等级、每日任务进度、光荣之路数量 |
 
-> 注意：`card/detail` 是否需要 `sk-game-role` 头，两个独立实现（Nonebot 插件 / Skport 文档）**口径不一致**，说明该字段仍在漂移，接入前必须实测。`serverName="China"` 表示国服。
+> 注意：2026-11-14 实测（国服官服）：`card/detail` 走 `/api/v1`，必须带 `sk-game-role: 3_{roleId}_{serverId}`；`userId` 不是方舟角色 UID，也不是 binding 的 `uid`，而是 `GET /api/v1/user/teenager` 返回的 `data.teenager.userId`（用角色 UID 会 403 / 10001）。`serverName="China"` 表示国服。
 
 ### 5.2 抽卡历史（ef-webview）
 

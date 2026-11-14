@@ -20,8 +20,8 @@ public enum ParticlePlayResult
 /// 卡片内的“粒子聚字”视图（2.47.0）：采样交给 <see cref="ParticleTextSampler"/>，
 /// 运动与绘制交给 <see cref="ParticleField"/>，这里只负责布局、定时器与可见性。
 ///
-/// 换句时每个粒子在**自己的目标字形附近**生成（就近聚集），不再复用上一整行的位置；
-/// 否则短句换行会先散成上一整行再飞回来。首池仍然直接落在目标位、不做位移动画。
+/// 换句时复用上一句的粒子位置，按 x 就近配对到下一句目标；视觉上是上一句化成粒子后
+/// 直接聚成下一句，而不是上一句消失、下一句重新散开。首池仍然直接落在目标位、不做位移动画。
 /// </summary>
 public sealed class CardParticleText : FrameworkElement
 {
@@ -120,9 +120,9 @@ public sealed class CardParticleText : FrameworkElement
         }
         else
         {
-            // 就近聚集：散开半径跟着字号走，短句不会借用上一整行的分布。
-            double radius = Math.Max(6, Math.Min(34, TextSize * 1.15));
-            _field.ScatterAround(targets, radius, _random);
+            // 粒子留在上一句的笔画上，只换目标；就近配对让每颗粒子飞最短的路。
+            // 这里不能重新随机撒点：那会把上一句的分布擦掉，视觉退化成“消失重聚”。
+            _field.SetTargets(targets, nearest: true, _random);
         }
 
         _brush = new SolidColorBrush(Color.FromArgb(232, color.R, color.G, color.B));

@@ -68,6 +68,16 @@ public sealed class OverlaySurface : Border
     int _particleRetries;
 
     /// <summary>
+    /// 2.49.0：粒子播放期间挂起的最新文本。性能卡 120ms 刷新一次，若直接改 TextCanvas，
+    /// 粒子还在飞、普通文字已经换上，两者会同框重叠；先把数据冻结在动画开始的那一帧，
+    /// 粒子收敛后再一次性应用最新值（中间帧没有保留价值）。
+    /// null = 没有挂起文本；空字符串是合法的挂起文本，不能拿长度判断。
+    /// </summary>
+    string _deferredText;
+    bool _deferredCursor;
+    int _deferredCursorIndex;
+
+    /// <summary>
     /// 2.45.3：模板动态掩码定位失败的节流打点（30s）。降级是"正确性优先"的正常路径，
     /// 不是错误，但必须留痕（Debug）——否则"某个字面量为什么还在动"会变成没法排查的黑盒。
     /// </summary>
@@ -194,7 +204,25 @@ public sealed class OverlaySurface : Border
 
     public TextCanvas Canvas => _canvas;
 
-    void OnParticleFinished() => _canvas.ClearHiddenChars();
+    void OnParticleFinished()
+    {
+        _canvas.ClearHiddenChars();
+
+        // 动画期间被挂起的数据只保留最后一帧；取消 / 隐藏 / 未加载时不应用，
+        // 否则卡片已经不可见还会再起一轮粒子，等于给隐藏卡做无用功。
+        if (!IsVisible || !IsLoaded)
+        {
+            _deferredText = null;
+            return;
+        }
+        if (_deferredText is null) return;
+
+        string text = _deferredText;
+        bool cursor = _deferredCursor;
+        int cursorIndex = _deferredCursorIndex;
+        _deferredText = null;
+        ApplyTextNow(text, cursor, cursorIndex);
+    }
 
     void OnSurfaceLoaded(object sender, RoutedEventArgs e) => FlushParticlePending();
 
@@ -205,6 +233,7 @@ public sealed class OverlaySurface : Border
         {
             _particlePending = false;
             _particleRetries = 0;
+            _deferredText = null;
             _particleLayer.Stop();
             _canvas.ClearHiddenChars();
             // 隐藏后再呼出同一句也要重新播；下次显示从当前文字重新开始。
@@ -252,6 +281,8 @@ public sealed class OverlaySurface : Border
         _metaConfig = config;
         if (kindChanged)
         {
+            // Stop 会同步触发 Finished；必须先丢弃挂起帧，否则取消瞬间会把它再应用一次。
+            _deferredText = null;
             _particleLayer.Stop();
             _canvas.ClearHiddenChars();
             _lastParticleText = null;
@@ -427,6 +458,7 @@ public sealed class OverlaySurface : Border
         string current = text ?? "";
         if (!ParticleEnabled())
         {
+            _deferredText = null;
             _particleLayer.Stop();
             _canvas.ClearHiddenChars();
             _lastParticleText = current;
@@ -437,6 +469,7 @@ public sealed class OverlaySurface : Border
         // 启动打字动画 / CLI 光标逐字刷新不播粒子；打字动画与粒子互斥。
         if (cursor)
         {
+            _deferredText = null;
             _particleLayer.Stop();
             _canvas.ClearHiddenChars();
             _lastParticleText = current;
@@ -701,10 +734,36 @@ public sealed class OverlaySurface : Border
 
     public void SetText(string text, bool cursor, int cursorIndex)
     {
-        _canvas.Text = NormalizeNewlines(text);
+        string normalized = NormalizeNewlines(text);
+
+        // 粒子播放期间冻结数据：高性能指标卡 120ms 就刷新一次，若直接换 TextCanvas，
+        // 粒子还在半路、普通文字已经显示，会出现两者同框重叠。这里只记录最新一帧，
+        // 等 Finished 后由 OnParticleFinished 应用。光标输入不冻结（打字必须即时反馈）。
+        if (!cursor && _particleLayer.IsPlaying)
+        {
+            if (string.Equals(normalized, _canvas.Text, StringComparison.Ordinal))
+            {
+                _canvas.CursorIndex = cursorIndex;
+                _canvas.CursorVisible = cursor;
+                return;
+            }
+
+            _deferredText = normalized;
+            _deferredCursor = cursor;
+            _deferredCursorIndex = cursorIndex;
+            return;
+        }
+
+        ApplyTextNow(normalized, cursor, cursorIndex);
+    }
+
+    /// <summary>把文本真正写进画布并决定是否启动粒子；延迟队列与普通路径共用。</summary>
+    void ApplyTextNow(string normalized, bool cursor, int cursorIndex)
+    {
+        _canvas.Text = normalized;
         _canvas.CursorIndex = cursorIndex;
         _canvas.CursorVisible = cursor;
-        MaybePlayParticle(_canvas.Text, cursor);
+        MaybePlayParticle(normalized, cursor);
     }
 
     /// <summary>重新按当前内容量尺寸（切换命令行时用）。</summary>

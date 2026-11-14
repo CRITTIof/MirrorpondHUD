@@ -1,4 +1,4 @@
-﻿# 版本修改记录（2.45.0 → ）
+# 版本修改记录（2.45.0 → ）
 
 > 承接 [`version-history.md`](history/version-history.md)：那边记录到 v2.44.2（82 节，已超过 3000 行），此后不再追加，避免单文件继续膨胀。
 > 统计口径与旧文档一致：`git diff --shortstat <上一版>..<本版>`，文件行的 `+ / -` 是实际增删行数；版本号唯一来源是 `Directory.Build.props` 的 `<Version>`。
@@ -891,3 +891,53 @@ P2 87 项与 P3 62 项覆盖玻璃线程、媒体状态机、文本布局、插�
 
 - `dotnet build -c Release` 0/0；`--selftest --isolated` 0；纯逻辑测试 26/26；`dotnet format` 通过；空 catch 棘轮通过。
 - 歌词卡截图恢复内容；日志显示卡片 `1.0.1（app=2.48.2）`。
+
+---
+
+## 20. v2.49.0（歌词粒子连续聚字 / 信息卡刷新冻结 / 终末地账号块，未推送）
+
+### 歌词粒子：上一句化成粒子，就近聚成下一句
+
+- 旧实现每次换句都在**新目标字形附近**重新随机撒点：上一句瞬间消失，下一句先散开再收拢，
+  粒子分布与上一句无关。`ParticleField.ScatterAround` 是根因。
+- 新实现：换句只改目标点，粒子保留上一句收敛后的位置；`SetTargets(nearest:true)` 把粒子槽位与
+  目标点各自按 x 排序后顺序配对（参考 `samples/ParticleToText` 打开「就近」后的近似最近邻），
+  每颗粒子飞最短路径。换句瞬间粒子正好覆盖上一句笔画，随后整片收拢成下一句。
+- 长句换短句时不立刻裁掉尾部粒子：粒子数取 `max(旧粒子数, 新目标数)`，多出的粒子重复落点，
+  收敛后随文字隐藏；短句换长句时新粒子贴着上一句已有粒子补出，不从 `(0,0)` 凭空冒出。
+- 首池仍直接落位、不播位移动画；换歌 `Reset()` 清空粒子池与采样缓存。
+
+### 信息卡：粒子播放期间冻结数据
+
+- 高性能指标卡 120ms 刷新一次；旧路径在粒子半路直接改 `TextCanvas`，普通文字与粒子同框重叠，
+  旧遮罩下标还会落到新文本上造成缺字。
+- `OverlaySurface.SetText` 现在在 `ParticleTextLayer.IsPlaying` 且非光标输入时只记录最新文本，
+  不改画布；粒子 `Finished` 后一次性应用最新帧，再按需起下一轮。中间帧没有保留价值。
+- 光标输入 / 打字动画不冻结；卡片隐藏、切换卡片类型、关闭粒子时清空挂起文本，避免隐藏卡空转。
+
+### 账号卡：六星修正 + 终末地
+
+- 六星为 0 的根因：真实 `player/info` 的 `data.chars[].rarity` 恒为 0；真实稀有度在
+  `data.charInfoMap[charId].rarity`，且是 **0 基**（0=1 星，5=6 星）。现只统计 `chars[]` 中出现的
+  `charId`，该账号实测 133 干员 / 15 六星。缺 `charInfoMap` 时保留干员数，六星显示「—」并写日志。
+- 方舟昵称改读 `data.status.name`（真实值 `芮星阑#0822`），大字显示 `Dr.芮星阑#0822`；
+  不再读不存在的 `nickName` 并回落「博士」。
+- 终末地读取：`binding` 的 `data.list[]` 按 `appCode` 分组；`userId` 取
+  `/api/v1/user/teenager` 的 `data.teenager.userId`；再请求
+  `/api/v1/game/endfield/card/detail?roleId&serverId&userId`，带 `sk-game-role: 3_{roleId}_{serverId}`。
+  调研文档里的 `/web/v1` 已过时（实测 403/10001）。大字显示 `Endmin.` + `base.name`。
+- UI 改为上下两块：方舟（理智 / 干员 / 六星）、终末地（Lv / 世界等级 / 干员 / 武器 / 密档 / 服务器）；
+  两块独立 try，底部状态行汇总各自失败原因。外层显示名同步改为「森空岛 · 账号状态」。凭据仍只存本地，所有接口只读。
+- salt 过期时所有接口会一起 401/10000；`SklandClient` 用长期 cred 调 `/api/v1/auth/refresh`
+  换新 salt 并重试一次，成功后将新 salt 写回设置，不再逼用户重新扫码。
+
+### 版本与验证
+
+- 宿主 **2.49.0**；歌词卡、账号卡独立版本各升 **1.1.0**，`appVersion=2.49.0`；其余卡保持 1.0.0。
+- `dotnet build -c Release` 0 警告 0 错误；`--selftest --isolated` 退出 0；纯逻辑测试 29/29
+  （新增 3 条粒子连续性回归）；`dotnet format --verify-no-changes` 通过。
+- 真实终末地接口实测：`base.name=芮星阑`、Lv.57、世界等级 7、27 干员 / 50 武器 / 203 密档；
+  方舟 `charInfoMap` 统计 15 个六星。
+- 账号卡真实凭据在 14:20 成功、14:40 复测 401/10000；`/api/v1/auth/refresh` 用当前 cred 能换到新 salt，
+  证明是 salt 过期而不是签名/字段回归。C# 探针随后跑通全链路：`saltRefreshed=True`，
+  `Dr.芮星阑#0822 / 133 干员 / 15 六星`，`Endmin.芮星阑 / Lv.57 / 世界等级 7 / 27 干员 / 50 武器`。
