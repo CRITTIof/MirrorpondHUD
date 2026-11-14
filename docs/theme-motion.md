@@ -1,4 +1,4 @@
-# 主题的动效与控件样式：实现调研
+﻿# 主题的动效与控件样式：实现调研
 
 > 这份文档研究的不是「再加几个设置项」，而是把**主题**当成包四层的整体：
 >
@@ -514,4 +514,4 @@ src/Ui/Motion/
 - 不受信任 XAML 的定性（模板注入的风险依据）：[XAML 安全注意事项](https://learn.microsoft.com/zh-cn/dotnet/desktop/xaml-services/security-considerations)
 - 系统动画开关：[SystemParameters.ClientAreaAnimation](https://learn.microsoft.com/fr-be/dotnet/api/system.windows.systemparameters.clientareaanimation)
 - 静态外观字段与 `.mptheme` 格式：[theme-system.md](theme-system.md)
-- 玻璃各实现的实测代价：[glass-implementations.md](glass-implementations.md)
+- 玻璃各实现的实测代价：[glass-implementations.md](research/glass-implementations.md)

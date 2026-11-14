@@ -1,8 +1,8 @@
-# Apple Liquid Glass 调研与 MirrorpondHUD 应用建议
+﻿# Apple Liquid Glass 调研与 MirrorpondHUD 应用建议
 
 > 目的：把 Apple 在 WWDC25 发布的 Liquid Glass 拆到**可实现的像素与参数**粒度，并判断它对这个「常驻、鼠标穿透、零第三方依赖」的 WPF HUD 意味着什么。
 >
-> 边界：本文只讨论**材质与光学**。三条既有毛玻璃实现的工程细节见 [`glass-implementations.md`](../glass-implementations.md)，不重复；「材质属于能力、不属于主题」的划界见 [`theme-system.md`](../theme-system.md)。
+> 边界：本文只讨论**材质与光学**。三条既有毛玻璃实现的工程细节见 [`glass-implementations.md`](../research/glass-implementations.md)，不重复；「材质属于能力、不属于主题」的划界见 [`theme-system.md`](../theme-system.md)。
 >
 > 状态：调研稿（2026-11-11，对应代码 2.30.0）。Apple 资料以 2026-11 可取的官方页面为准；Apple 没有公开 shader、数值参数和图层合成细节，本文第 3 节的公式是**可工作的近似**，不是对 Apple 实现的还原。
 
@@ -308,14 +308,14 @@ Windows 这边的「材质」是**背景板**，不是「透镜」：`DWMSBT_MAI
 
 #### 约束 3：CPU 预算已经很紧
 
-现有实测（[`glass-implementations.md`](../glass-implementations.md)）：
+现有实测（[`glass-implementations.md`](../research/glass-implementations.md)）：
 
 | 配置 | 单核 CPU |
 |---|---|
 | 4 张卡，DesktopFeed 10 fps | ≈ 6.8% |
 | 4 张卡，5 fps / 15 fps | 3.4% / 7.7% |
 | 5 张卡，系统亚克力 | 1.5–2.2% |
-| 6 张卡，DesktopFeed 10 fps（性能基线） | 见 [`performance-baseline.md`](../performance-baseline.md) |
+| 6 张卡，DesktopFeed 10 fps（性能基线） | 见 [`performance-baseline.md`](../research/performance-baseline.md) |
 
 在这个基础上再加「全图逐像素折射」，5 张卡 10 fps 会非常吃紧。**边带处理**（只处理边缘 16%–30% 的像素）是把 G1 拉回可行区间的关键；如果不做边带，直接放弃 G1。
 
@@ -482,7 +482,7 @@ BitmapSource.Create → OverlaySurface.SetGlass
 - 主题只提供颜色/圆角/字体；材质读取这些令牌，但不由主题文件控制开关；
 - 新增字段（`GlassEdge`、`LiquidGlass`、`LensStrength` 等）都是**带默认值的增量字段**，旧配置缺字段会走默认值，不需要像 v6→v7 那样做一次性迁移；
 - 但要在 `Settings.Normalize()` / `StyleSettings.Normalize()` 里钳制范围，并在 [`SelfTest.cs`](../../src/SelfTest.cs) 加断言：非法值/越界值被夹回；`LiquidGlass=true` + `GlassMode=System` 时策略必须拒绝并给出原因；
-- 版本记录在 [`version-history.md`](../version-history.md) 补一条；如果改了 `Contracts`，六张内置卡会一起重建，且没有热重载（AGENTS §3）。
+- 版本记录在 [`version-history.md`](../history/version-history.md) 补一条；如果改了 `Contracts`，六张内置卡会一起重建，且没有热重载（AGENTS §3）。
 
 ### 5.8 反模式清单
 
@@ -559,8 +559,8 @@ bin\Release\MirrorpondHUD.exe --perf 15 --visible
 
 **本项目**
 
-- [`glass-implementations.md`](../glass-implementations.md) —— 三条毛玻璃实现的实测、DXGI 取图、截图排除
-- [`performance-baseline.md`](../performance-baseline.md) —— 2.27.0 / 2.29.0 的 CPU、分配、LOH 基线
+- [`glass-implementations.md`](../research/glass-implementations.md) —— 三条毛玻璃实现的实测、DXGI 取图、截图排除
+- [`performance-baseline.md`](../research/performance-baseline.md) —— 2.27.0 / 2.29.0 的 CPU、分配、LOH 基线
 - [`theme-system.md`](../theme-system.md) —— 材质与主题的边界
 - [`endfield.md`](endfield.md) —— 本项目 UI 调研文档的写法与证据分级参考
 - [`OverlayWindow.xaml`](../../src/Ui/OverlayWindow.xaml#L6-L11)、[`OverlaySurface.cs`](../../src/Ui/OverlaySurface.cs#L50-L55)、[`GlassFeed.cs`](../../src/Ui/GlassFeed.cs#L525-L583)、[`GlassRuntime.cs`](../../src/Ui/GlassRuntime.cs#L104-L163)

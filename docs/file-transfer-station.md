@@ -1,4 +1,4 @@
-# 文件中转站：调研与设计（2026-10-31）
+﻿# 文件中转站：调研与设计（2026-10-31）
 
 > 目标：在现有卡片框架里做一个**文件中转站**——把文件从资源管理器拖进卡片、暂存成列表，
 > 之后可以打开 / 在资源管理器中定位 / 拖出 / 移到回收站。本文回答：它要什么、接哪些现有契约、
@@ -8,8 +8,8 @@
 > 属于另一张卡片 / 另一个方向（本文 §12 只留一句边界，不展开）。
 >
 > 相关：[cards-architecture.md](cards-architecture.md)（模块契约与 `ICardDropTarget` 模板）、
-> [modularity-review.md](modularity-review.md) §9（中转站的压力点与风险清单）、
-> [legacy-audit.md](legacy-audit.md)（当前遗留）。
+> [modularity-review.md](research/modularity-review.md) §9（中转站的压力点与风险清单）、
+> [legacy-audit.md](research/legacy-audit.md)（当前遗留）。
 
 ## 0. 一句话结论
 
@@ -340,7 +340,7 @@ M2 如果要在 UI 上尊重 Shift / Ctrl，需要把接口扩成 `DragDropEffec
 ## 13. 参考
 
 - 现有契约：[cards-architecture.md](cards-architecture.md) §2（输入能力、宿主服务、`DropStationCard` 模板）
-- 风险与阶段：[modularity-review.md](modularity-review.md) §9.3 / §9.6
+- 风险与阶段：[modularity-review.md](research/modularity-review.md) §9.3 / §9.6
 - 状态存储：`src/Core/CardStateStore.cs`、`src/Cards/CardHost.cs`
 - 拖放接线：`OverlayController.WireInputCapabilities`、`OverlayWindow.EnableDrop`
 - 颜色 / 主题：[theme-rewrite-prerequisites.md](theme-rewrite-prerequisites.md)

@@ -1,4 +1,4 @@
-# 版本修改记录（2.4.1 → 2.44.2）
+﻿# 版本修改记录（2.4.1 → 2.44.2）
 
 > 范围：本文只记录**这一轮接手后我做的版本**（v2.4.1 起）。v2.4.0 及更早是既有历史，不在本文档里。
 > 数据全部取自仓库真实提交（`git diff --shortstat <上一版>..<本版>`），文件行的 `+ / -` 就是实际增删行数。
@@ -1380,7 +1380,7 @@ M2 时文件夹仍被拒绝；M3 把列表管理补上后，文件夹成为最�
 6. **PDH / 共享 List 并发（P1-9）**：删除 `MetricEngine` 共享 `_buffer` 改局部 List；PDH 访问统一 `_pdhGate` / `PdhQuery._sync`；`UpdateSettings` 只置 `_adapterDirty`，适配器解析留在采样线程。
 7. **API URL 安全（P1-10）**：`Configured` 用 `Uri.TryCreate`；带 Key 只允许 https，回环允许 http；非 http 拒绝；提示区分“未配置 / 地址不安全”。
 
-完整对照与验证记录见 [review-p1-fixes.md](review-p1-fixes.md)。
+完整对照与验证记录见 [review-p1-fixes.md](../review/review-p1-fixes.md)。
 
 ### 验证
 
@@ -1417,7 +1417,7 @@ M2 时文件夹仍被拒绝；M3 把列表管理补上后，文件夹成为最�
 9. **P2-17 PDH 状态**：接受 `PDH_CSTATUS_VALID_DATA=0` 与 `PDH_CSTATUS_NEW_DATA=1`，其它状态才跳过。
 10. **P2-18 ffmpeg 代次**：`_run` generation + `BeginRun`/`IsCurrent`；读帧、重开、进程安装、Kill 全代次校验；旧线程晚归不杀新进程/不报假失败，过期音频进程也收掉。
 
-完整对照与未纳入项见 [review-p2-fixes.md](review-p2-fixes.md)。
+完整对照与未纳入项见 [review-p2-fixes.md](../review/review-p2-fixes.md)。
 
 ### 验证
 
@@ -1452,7 +1452,7 @@ M2 时文件夹仍被拒绝；M3 把列表管理补上后，文件夹成为最�
 7. **媒体**：同路径切解码器显式重启；Ffmpeg 读线程 Join 移后台；WaveOut Stop 后台有界收尾 + 自然 EOF 释放；`FindFfmpeg` 缓存；首启显示“正在检测…”；窗口关闭后不写玻璃画面。
 8. **ChatView**：异常后恢复输入；实现幂等 `IDisposable`。
 
-完整对照见 [review-2.13.4-fixes.md](review-2.13.4-fixes.md)。
+完整对照见 [review-2.13.4-fixes.md](../review/review-2.13.4-fixes.md)。
 
 ### 验证
 
@@ -3267,9 +3267,9 @@ M7 / M8 只有调研没有实现。本轮一起收口。
 
 ### 改动
 
-1. **M2–M8 独立开关**：新增 [`EndfieldStyleSettings`](../src/Contracts/Core/EndfieldStyleSettings.cs)
+1. **M2–M8 独立开关**：新增 [`EndfieldStyleSettings`](../../src/Contracts/Core/EndfieldStyleSettings.cs)
    （`Style.Endfield`），七个布尔 + 页脚模板；默认全开 = 2.35.0 观感。新增
-   [`EndfieldVisuals`](../src/UiKit/EndfieldVisuals.cs) 作为唯一读取入口，旧配置缺字段时回落到全开。
+   [`EndfieldVisuals`](../../src/UiKit/EndfieldVisuals.cs) 作为唯一读取入口，旧配置缺字段时回落到全开。
 2. **M2 / M3 / M4 / M5 / M7 / M8 回落分支**：阴影回到 `Depth=4 / Opacity=0.55`；列表 / 表格 / 树 /
    时间线回到 16% 强调底且不空出竖条；按钮回到 2.34 的细描边模板；进度回到 3px 半圆端头；
    角括号关闭；切角关闭后按钮与角标回到圆角矩形。
@@ -3812,7 +3812,7 @@ M3 在大/中图标里改为下缘条；动效档位按“优雅 / 标准 / 简�
    消除四角外的透明边框感。
 7. **图标**：黄色弧线变黑是浏览器把开放路径按默认黑色填充导致；渲染时加 `path{fill:transparent!important}`，
    重新生成黑 / 白 / 黄三套 ICO（所有尺寸同一母版）；新增“黑色主体 + 黄色涟漪”的浅色模式
-   [MirrorpondHUDLogoDeepYellow.ico](assets/MirrorpondHUDLogoDeepYellow.ico) / PNG，浅色设置标题栏使用它。
+   [MirrorpondHUDLogoDeepYellow.ico](../../assets/MirrorpondHUDLogoDeepYellow.ico) / PNG，浅色设置标题栏使用它。
 8. **多显示器拖拽**：`ClampAnchorToWorkArea` 之前读 `slot.Dialog.Overlay.X/Y`，拖动中它仍是旧锚点；
    多屏时旧坐标属于另一块屏，导致夹取算错、卡片回弹。现在由 `OnCardMoved` 把按目标屏
    `WorkLeft/WorkTop` 反算出的真实落点传入，再按卡片矩形夹取。

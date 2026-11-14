@@ -1,4 +1,4 @@
-# AGENTS.md — AI 编码代理工作指南
+﻿# AGENTS.md — AI 编码代理工作指南
 
 ## 1. 项目
 
@@ -36,7 +36,7 @@ run.bat / build.bat / publish.bat                        :: 运行 / 构建 / �
 | 其余 `src/**` | `MirrorpondHUD`（WinExe） | App、Ui、Core、Cards 加载器、Metrics |
 | `src/Contracts/**` | Contracts | Settings、Json、Log、ConfigStore 契约、ICard* 接口 |
 | `src/UiKit/**` | UiKit | 主题化控件 + Media + HudDialog |
-| `src/Plugins/<Name>/**` | 各自 `MirrorpondHUD.Cards.<Name>.csproj` | 6 张内置卡本身就是运行时 DLL 插件 |
+| `src/Plugins/<Name>/**` | 各自 `MirrorpondHUD.Cards.<Name>.csproj` | 8 张内置卡本身就是运行时 DLL 插件 |
 | `tests/**` | 测试 | 不编进宿主 |
 
 - Contracts 不得反向引用宿主/UiKit/插件。
@@ -111,13 +111,13 @@ run.bat / build.bat / publish.bat                        :: 运行 / 构建 / �
 
 | 改动 | 文档 |
 | --- | --- |
-| manifest / 插件 API | `DLL-CARD-PLUGIN-GUIDE.md` |
+| manifest / 插件 API | `docs/guides/dll-card-plugin-guide.md` |
 | 主题字段/校验 | `docs/theme-system.md` |
 | 设置/卡片架构 | `docs/cards-architecture.md`、`docs/runtime-card-extensions.md` |
 | 版本记录 | `docs/version-history2.md`（每次提交都追加；`version-history.md` 已过大，不再新增） |
 | 大版本行为 | `docs/version-history2.md` + 主题/插件文档 |
 
-- 版本号唯一来源：`Directory.Build.props` 的 `<Version>`；6 个 manifest 由 `tools/write-manifests.ps1` 构建生成，不要手改 version。
+- 版本号唯一来源：`Directory.Build.props` 的 `<Version>`；8 个 manifest 由 `tools/write-manifests.ps1` 构建生成：卡片 `version` 独立维护（1.0.0 起），`appVersion` 由构建写入当前宿主版本，不要手改这两个字段。
 
 ## 9. 提交纪律
 

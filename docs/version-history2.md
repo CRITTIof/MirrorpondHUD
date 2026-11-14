@@ -1,6 +1,6 @@
 ﻿# 版本修改记录（2.45.0 → ）
 
-> 承接 [`version-history.md`](version-history.md)：那边记录到 v2.44.2（82 节，已超过 3000 行），此后不再追加，避免单文件继续膨胀。
+> 承接 [`version-history.md`](history/version-history.md)：那边记录到 v2.44.2（82 节，已超过 3000 行），此后不再追加，避免单文件继续膨胀。
 > 统计口径与旧文档一致：`git diff --shortstat <上一版>..<本版>`，文件行的 `+ / -` 是实际增删行数；版本号唯一来源是 `Directory.Build.props` 的 `<Version>`。
 > 状态：这些版本均在功能分支 `review/2.45.1-fixes` 上完成，**尚未合并 main、未打 tag、未发布 Release**。
 
@@ -589,7 +589,7 @@ P2 87 项与 P3 62 项覆盖玻璃线程、媒体状态机、文本布局、插�
 
 ### 背景
 
-按 [`lyrics-research.md`](lyrics-research.md) 落地首版歌词卡：SMTC 识别播放会话、外推播放时钟，
+按 [`lyrics-research.md`](research/lyrics-research.md) 落地首版歌词卡：SMTC 识别播放会话、外推播放时钟，
 本地 LRC 优先、LRCLIB 回退；在线音源专用接口与逐字加密格式不做内置。
 
 ### 改动
@@ -625,7 +625,7 @@ P2 87 项与 P3 62 项覆盖玻璃线程、媒体状态机、文本布局、插�
 
 ### 背景
 
-按 [`arknights-account-data-research.md`](arknights-account-data-research.md) 做方舟账号状态卡：
+按 [`arknights-account-data-research.md`](research/arknights-account-data-research.md) 做方舟账号状态卡：
 只读、用户自带森空岛凭据、不实现签到/战斗/抽卡等写接口。
 
 ### 改动
@@ -801,3 +801,49 @@ P2 87 项与 P3 62 项覆盖玻璃线程、媒体状态机、文本布局、插�
 
 - 报告为静态审阅，未 build、未跑 `--selftest`/`--smoke`。
 - `tests/` 入库带来测试期 xunit 依赖（生产仍零 NuGet）。
+
+---
+
+## 18. v2.48.1（账号 401 / 卡片独立版本 / 歌词第三批 / 粒子审阅修复 / 文档整理，未推送）
+
+### 账号卡 401
+
+- 根因：`/api/v1/game/player/info` 已要求 **V2 签名**，旧实现仍用 V1 `MD5(path+query+ts+salt)`，稳定返回 HTTP 401 / `code 10000`。
+- 修复：binding 与 player/info 统一 V2；GET 带参时签名 body 使用**去掉前导 `?` 的 query**（`uid=...`）。
+  用真实凭据复测：binding 正常，player/info `code=0`。
+
+### 卡片独立版本
+
+- 每张卡的 `manifest.version` 从 `1.0.0` 开始独立维护，不再跟随宿主版本。
+- 新增 `manifest.appVersion`：本次构建匹配的宿主版本，由 `tools/write-manifests.ps1` 从 `$(Version)` 写入。
+- 加载器读取并在启动日志输出 `卡片版本 / appVersion`；CI 校验卡片版本为 `x.y.z` 且 `appVersion` 等于宿主版本。
+- 自检从“manifest.version == 宿主”改为同一规则，并覆盖 8 张内置卡。
+
+### 歌词第三批（docs/review/lyrics-card-review.md）
+
+- P0-8：`NeedsMouseInput=false`，纯展示卡不再挡住桌面点击。
+- P0-9：接入 `CardMeta` 面包屑与系统页脚（新增 `SetMeta` / `UpdateContent`）。
+- P0-10：底栏改为 `Auto + *` 两列，长时间 / 错误文案不再压到时间上。
+- P1-5：无时间轴歌词默认**静态显示**，按 4 秒假同步改为卡片内显式开关。
+
+### 粒子聚字审阅修复（docs/review/2026-11-14-lyrics-particle.md）
+
+- P0-1：采样位图 `Render` 前 `Clear()`，`Reset()` 同时清采样器；连续换句不再混入历史歌词重影
+  （探针实测幽灵点从 28–47% 降到 0）。
+- P1-1：`FormattedText` 跟随卡片的 `TextFormattingMode.Display`，收敛后文字不再横向跳 3.6 DIP（残余 0.4 DIP 为取整）。
+- P2-1：覆盖 `OnVisibilityChanged`，隐藏时停 SMTC 定时器与粒子；await 后复检 `_disposed` / `IsVisible`。
+- P2-2：采样位图缓存键加入 DPI scale，跨 DPI 不再复用旧位图。
+- P2-3：候选点 List 复用，普通行分配从 ~70KB 降到 ~5KB。
+
+### 文档与仓库整理
+
+- `docs/` 按 `guides / research / review / history / assets` 归档，新增 `docs/README.md` 索引；
+  插件指南移入 `docs/guides/`，Markdown 链接批量修正。
+- 根目录移除一次性审阅截图与 `samples/` 示例工程（本地保留，已忽略）。
+- README 精简到一页内，只保留功能、下载、快捷键、配置、编译、限制与文档入口。
+- v2.48.0 Release 补英文说明（发布说明双语）。
+
+### 验证
+
+- `dotnet build -c Release` 0/0；`--selftest --isolated` 0；真实凭据 binding/player.info 均成功。
+- 粒子探针：6 句连续采样幽灵点 0；格式化模式差异 -0.4 DIP；普通行分配 ~5KB。

@@ -1,4 +1,4 @@
-# 实时获取主流音乐软件歌词的方式调研
+﻿# 实时获取主流音乐软件歌词的方式调研
 
 > 调研范围：Windows 10 / 11 桌面端，目标是给 MirrorpondHUD 增加「跟随当前播放、实时滚动的歌词卡」。
 > 结论以 2026-11 在本机的实测为准，实测环境：Windows 11 build 26200、.NET SDK 8.0.426、网易云音乐 PC 端运行中。
@@ -122,10 +122,23 @@
 
 | 音源 | 实测/资料 | 形态 |
 | --- | --- | --- |
-| 网易云音乐 | 实测：旧 `/api/song/lyric` 匿名 200，返回 `lrc`（明文 LRC）、`tlyric`（翻译）、`klyric`；逐字要 eapi `/eapi/song/lyric/v1`（参数 AES-128-ECB 加密），且**只有部分曲目有 yrc**；`lyric/new` 是第三方路由，不是官方接口 | 新旧两套格式并存，解析要兼容 |
+| 网易云音乐 | 2026-11-13 实测：明文 `/api/song/lyric`、weapi、`/eapi/song/lyric`、linuxapi 均返回 200 的经典 LRC + `tlyric`；逐字只有 `POST interface3.../eapi/song/lyric/v1` 返回，且仅**部分曲目**有 `yrc`（样本 2/5）；该接口的 `lrc` 是「JSON 元信息行 + 经典歌词行」混合 | 一个逐字接口 + 多个等价 LRC 入口 |
 | QQ 音乐 | 实测：fcg 接口返回明文 LRC（`lyric` 字段）；QRC 走另一通道，返回 XML 包裹的**十六进制密文** | 明文 + 加密双通道 |
 | 酷狗音乐 | 实测：响应 `content` 为 base64，解码后以 `krc1` 开头（KRC 加密格式） | 加密 |
 | 酷我 / 汽水 | 酷我 `newlyric` 接口实测返回 `TP=DENY REQUEST`，只有第三方源码可参考（**未验证**）；汽水走曲目详情 | 行级为主 |
+
+**网易云歌词接口实测矩阵（2026-11-13，曲目 186016 / 1330348068 / 1901371647 / 1974443814 / 2058263032）**
+
+| 方法 | 实测结果 | 结论 |
+| --- | --- | --- |
+| 明文 `GET /api/song/lyric`（`lv/kv/tv/rv=-1`） | 200，`lrc` + `tlyric`，无 `yrc`，无需加密 | **保留**，作降级入口 |
+| `POST /weapi/song/lyric` | 与明文响应一致（同为经典 LRC） | 无收益，不采用 |
+| weapi 加 `yv/ytv/yrv=-1` | 与不传 `yv` 时响应一致，参数被服务端忽略 | **无效，删掉** |
+| `POST interface3.../eapi/song/lyric/v1` | 200，`lrc` 为混合格式；2/5 曲目有 `yrc`（9869 / 8500 字节） | **保留**，逐字唯一来源 |
+| `POST /eapi/song/lyric`（不带 v1） | 200，仅经典 LRC | 与明文等价，不单列 |
+| `POST /api/linux/forward`（linuxapi） | 200，仅经典 LRC | 与明文等价，不采用 |
+
+要点：没有 `yrc` 的曲目拿不到字级时间；此时 `lrc` 里的 JSON 行只有整行 `t`（如 `{"t":28950,"c":[{"tx":"故事的小黄花"}]}`），转成 LRC 即可，不存在字级数据。`tlyric` 始终是经典 LRC，需要按时戳与主行合并。
 
 **实测旁证**：本机网易云 PC 端磁盘上没有落地任何 `.lrc`；`Library/webdb.dat`（42 MB）、`library.dat` 被运行中的进程独占，直接读报「文件正由另一进程使用」，需影子复制且格式未公开。**「读客户端缓存拿歌词」这条路在现代版本基本走不通。** 另外，社区常用的自建服务 `NeteaseCloudMusicApi` 已于 2024-02-28 归档，说明这条生态在被持续收紧。
 
@@ -178,6 +191,56 @@
 
 注意 BetterLyrics 是「不外推、靠高频读快照」的反例：它依赖播放器频繁更新 `Position`；本机实测某些播放器 6 秒才更新一次快照，所以本项目的结论仍是**必须外推**。
 
+### 3.9 网易云歌词：其他开源项目的实现对照（源码级）
+
+为把「别人到底怎么拿的」落到证据，本次克隆了 7 个仓库 + 1 个 npm 包到 `samples/netease-lyrics-research/`（已被 `.gitignore` 排除，仅作本地核对）。归纳起来只有四种路线：
+
+| 路线 | 代表项目 | 接口 | 加密 | 逐字 | 备注 |
+| --- | --- | --- | --- | --- | --- |
+| 经典 weapi | Lyricify、163MusicLyrics、Listen 1 | `POST /weapi/song/lyric` | AES-CBC×2 + RSA | 否（`yv` 被忽略） | 取 `lrc`/`tlyric`/`romalrc` |
+| 新版 eapi | lx-music、Lyricify 新版接口 | `POST interface3.../eapi/song/lyric/v1` | AES-128-ECB | **部分曲目**（`yrc` 2/5） | 参数 `lv/kv/tv/rv/yv/ytv/yrv=0` |
+| 依赖 NetEase API 服务 | YesPlayMusic | `GET /lyric`（本地 Node 服务） | 服务端处理 | 取决于服务端 | 服务端链路见下 |
+| Webview 复用网页会话 | Listen 1 桌面版 | 仍走 weapi | — | 否 | Electron 注入 `Referer` 绕过来源校验 |
+
+**路线 1：自实现 weapi（经典 LRC）**
+
+- [Lyricify Api.cs](samples/netease-lyrics-research/Lyricify-Lyrics-Helper/Lyricify.Lyrics.Helper/Providers/Web/Netease/Api.cs) 用固定 `NONCE`/`VI`/`MODULUS`/`PUBKEY`，把 JSON 做两次 AES-128-CBC 再 RSA，得到 `params` + `encSecKey`。
+- [163MusicLyrics](samples/netease-lyrics-research/163MusicLyrics/cross-platform/MusicLyricApp/Core/Service/Music/NetEaseMusicNativeApi.cs) 是同一套算法，并在参数里额外带 `yv/ytv/yrv=-1`。但 2026-11-13 实测这些参数被服务端**忽略**（响应与不带 `yv` 时一致，同为经典 LRC），所以它的「有 `Yrc` 就用逐字」分支在这些曲目上永远走不到，逐字必须换 eapi。
+- [Listen 1](samples/netease-lyrics-research/listen1_chrome_extension/js/provider/netease.js) 只传 `id/lv/tv`，并靠 Electron/扩展改写 `Referer` 为 `music.163.com`；响应里的翻译还做了零宽字符与 `\u2005` 清理。
+
+**路线 2：自实现 eapi（逐字）**
+
+- [lx-music 的 lyric.js](samples/netease-lyrics-research/lx-music-desktop/src/renderer/utils/musicSdk/wy/lyric.js) 直接 POST `https://interface3.music.163.com/eapi/song/lyric/v1`，参数 `cp/lv/kv/tv/rv/yv/ytv/yrv` 全 0；有 `yrc` 时转成自有的 `lxlyric`（`<相对起点,时长>`），没有时退回 `lrc`（JSON 元信息行会被转成 LRC）。
+- [它的 crypto.js](samples/netease-lyrics-research/lx-music-desktop/src/renderer/utils/musicSdk/wy/utils/crypto.js) 就是 eapi 的完整实现：`nobody{url}use{json}md5forencrypt` → MD5 → `{url}-36cd479b6b5-{json}-36cd479b6b5-{digest}` → AES-128-ECB（key `e82ckenh8dichen8`）→ 大写 hex。
+- [Lyricify 的 EapiHelper.cs](samples/netease-lyrics-research/Lyricify-Lyrics-Helper/Lyricify.Lyrics.Helper/Providers/Web/Netease/EapiHelper.cs) 实现相同，但额外伪造了一套 Android 客户端 header/cookie（`appver=8.0.0`、`os=android`、`deviceId`、`MUSIC_U` 等），因为 eapi 对来源校验更敏感。
+- [Lyricify 的 `GetLyricNew`](samples/netease-lyrics-research/Lyricify-Lyrics-Helper/Lyricify.Lyrics.Helper/Providers/Web/Netease/Api.cs) 请求 `interface3.../eapi/song/lyric/v1`，响应模型里同时有 `lrc/tlyric/romalrc/klyric/yrc/ytlrc/yromalrc/nolyric`；实测只有 `yrc` 对应的曲目才有逐字，其余字段照样返回经典 LRC。
+
+**路线 3：把 NetEase API 服务当依赖**
+
+- [YesPlayMusic](samples/netease-lyrics-research/YesPlayMusic/src/api/track.js) 前端只调 `/lyric`，真正的加密与请求在内置 Node 服务里；云盘内嵌歌词则走 `uri=/api/cloud/lyric/get` 且显式 `crypto: 'eapi'`。
+- 它依赖的 [`@neteaseapireborn/api`](samples/netease-lyrics-research/neteaseapireborn/package/package.json) 已标 **deprecated**，指向 `@neteasecloudmusicapienhanced/api`，是一层很薄的转发壳。
+- 曾经最流行的 [Binaryify/NeteaseCloudMusicApi](samples/netease-lyrics-research/NeteaseCloudMusicApi/README.MD) **已因版权争议清空代码**，仓库只剩「保护版权，此仓库不再维护」。lx-music 的 `crypto.js` 首行仍标注实现来自它，说明算法是靠 fork 与复制继续流传的。
+
+**路线 4：Webview 复用网页会话**
+
+- Listen 1 桌面版把网页版播放器包在 Electron 里，靠 `webRequest` 注入 `Referer: http://music.163.com/`（见 `listen1_desktop/app/main.js`），歌词仍由 weapi 取回后在前端解析。这条路线省去了加密实现，但把「登录态 + 网页版行为」一起耦合进来，不适合独立 HUD。
+
+**这四类实现踩过的坑（可直接抄进解析器）**
+
+1. 网易云会返回 `[mm:ss:SS]`（冒号分隔）而不是 `[mm:ss.SS]`，lx-music 专门写了 `fixTimeLabel` 修正；还有 `[mm:ss.xx0]` 这类多一位尾巴的脏数据。
+2. 翻译/音译行的时间戳与主歌词可能差几十毫秒，lx-music 用「±100 ms 内对齐到主行时间戳」的 `fixTimeTag` 合并，不能简单按行号对齐。
+3. 歌词文本里的 HTML 实体（`&apos;` 等）要解码，163MusicLyrics 在读出后统一 `HtmlDecode`。
+4. 翻译里会混入零宽字符、`\u2005`（四分空格），Listen 1 做了显式清理。
+5. YRC 的元信息行是 JSON（`{"t":..,"c":[..]}`），lx-music 的 `parseHeaderInfo` 会把它转成 LRC 行；不处理会直接把 JSON 画到屏幕上。
+6. 纯音乐用 `nolyric=true` 标记（Lyricify 的响应模型），要识别并显示「纯音乐」而不是空白。
+
+**对本项目的结论**
+
+- 若只做「默认可用」的网易云源，最小实现是 **eapi v1 拿逐字（有 `yrc` 才有）+ 明文接口兜底 LRC**；weapi 与 linuxapi 只是等价入口，不必实现。
+- 必须带对的 `Referer`/`User-Agent`，eapi 还要伪客户端 header，否则容易拿到 403/460 或空结果。
+- 解析层要按上面 6 条做防御，否则线上会出现「翻译错行、JSON 上屏、时间戳解析失败」这类看起来像渲染 bug 的问题。
+- 合规上，这些项目普遍声明「仅供学习」，且有仓库被清空的前例；本项目保持「默认本地 + LRCLIB，网易云作为默认关闭的可选源」的定位。
+
 ---
 
 ## 4. 格式与统一模型
@@ -213,7 +276,7 @@
 
 ### 4.3 YRC（网易云逐字）
 
-**已验证**的真实形态是混合两种行：
+**已验证**的真实形态是混合两种行（该字段只有部分曲目返回，见 3.3 的接口矩阵）：
 
 ```text
 {"t":0,"c":[{"tx":"作词: "},{"tx":"Brent Kutzle"},{"tx":"/"}]}
@@ -355,6 +418,8 @@ pos(now) = Position + (now - LastUpdatedTime) * PlaybackRate   // 仅 Playing �
 - 不隐式默认使用外部源：首次使用让用户选择来源，并说明数据发往哪里。
 - 网络请求必须有超时、取消、失败可见，不能拖慢卡片或主线程。
 
+> 歌词卡的实际实现评审（含 P0/P1/P2 改进点与验收顺序）见 [lyrics-card-review.md](../review/lyrics-card-review.md)。
+
 ---
 
 ## 8. 风险与合规
@@ -362,6 +427,7 @@ pos(now) = Position + (now - LastUpdatedTime) * PlaybackRate   // 仅 Playing �
 - 歌词文本受著作权保护，缓存与再展示要看来源条款。
 - 音乐客户端接口属私有接口，逆向使用通常违反用户协议，接口随时变更并可能触发风控；账号风险由使用者承担。
 - LRCLIB 等社区源风险低，但要遵守其条款与限流。
+- 2024 年 Binaryify/NeteaseCloudMusicApi 因版权压力**清空代码**，只留一句「保护版权，此仓库不再维护」；这是「把逆向接口做成公开服务」的前车之鉴。算法仍通过 fork 与复制继续存在（lx-music 的 `crypto.js` 就是复制件），所以合规不能只靠「代码是开源的」。
 - 产品姿态：**默认只用「本地 + 开放源」，音源接口作为可选插件，风险与凭据由用户自担，界面说清楚。**
 
 ---
@@ -375,12 +441,15 @@ pos(now) = Position + (now - LastUpdatedTime) * PlaybackRate   // 仅 Playing �
 | 跨进程读取 | `MediaPlayer` 注册会话，另一进程读 | 成功读到 `provider.exe` |
 | 时间轴粒度 | 250 ms 轮询 8 s | `Position` 约 6 s 跳一次；外推误差 ≈ 0.1 s |
 | 网易云本地缓存 | 全盘搜 `*.lrc` | 无；`Library/*.dat` 被运行中进程独占 |
-| 网易云接口 | `curl /api/song/lyric` | 200，返回 `lrc` + `tlyric` + `klyric`；eapi 变体返回 JSON 行逐字 |
+| 网易云接口 | `curl /api/song/lyric` | 200，返回 `lrc` + `tlyric` + `klyric` |
+| 网易云方法矩阵 | Node 探针，5 首曲目 × 6 种接口 | 明文/weapi/linuxapi/eapi(无 v1) 结果等价且只有 LRC；weapi 加 `yv` 参数无效；eapi v1 有 2/5 曲目返回 `yrc` |
 | QQ 接口 | fcg 明文 / QRC 通道 | 明文 LRC 可取；QRC 为 XML 内十六进制密文 |
 | 酷狗接口 | `content` base64 | 解码后以 `krc1` 开头 |
 | LRCLIB 接口 | `curl /api/search` | 200；`/api/get`、`/api/get/{id}`、`/api/search`、`/api/v2/search` 路由由源码确认 |
 | LRCLIB 不存在的路由 | `curl /api/get-cached` | 404，网上教程里的这个端点已不可用 |
 | 酷我接口 | `newlyric` 请求 | 返回 `TP=DENY REQUEST`，仅第三方源码可参考，不能作为方案依据 |
+| 开源实现对照 | 克隆 7 仓库 + 1 npm 包到 `samples/netease-lyrics-research/` | 归纳出四条路线，逐条核对到源码行号，见 3.9 |
+| NetEase API 服务现状 | 查 `Binaryify/NeteaseCloudMusicApi` 与 npm 依赖链 | 原仓库已清空；`@neteaseapireborn/api` 已标 deprecated，指向 `@neteasecloudmusicapienhanced/api` |
 
 > 注意：`Invoke-WebRequest` 在本机会因代理探测长时间挂起，用 `curl.exe -m` 直连才是有效判断。
 
@@ -390,7 +459,7 @@ pos(now) = Position + (now - LastUpdatedTime) * PlaybackRate   // 仅 Playing �
 
 - [ ] 19041 投影对现有代码的 CA1416 影响（需全仓构建）。
 - [ ] 网易云 / QQ / 酷狗 PC 端**播放时**的 SMTC `Position` 更新粒度（本次只测到「未播放 = 无会话」）。
-- [ ] 网易云 eapi 逐字（yrc）的曲目覆盖率与风控触发条件。
+- [ ] 网易云 eapi 逐字（yrc）的曲目覆盖率（本次样本 2/5）与风控触发条件。
 - [ ] LRCLIB `hasWordSync` 的公开用法与逐字文本是否可通过 API 取到；中文曲目匹配率抽样。
 - [ ] 酷我 / 汽水接口与格式（当前均无可靠实测）。
 - [ ] Apple Music 公开 API 是否开放歌词端点；Windows 客户端 token 的合法获取方式。
@@ -409,3 +478,4 @@ pos(now) = Position + (now - LastUpdatedTime) * PlaybackRate   // 仅 Playing �
 - LyricsX：<https://github.com/ddddxxx/LyricsX>
 - MusicBee 桌面歌词：<https://github.com/cqjjjzr/MusicBee-DesktopLyrics>
 - ModernFlyouts：<https://github.com/ModernFlyouts-Community/ModernFlyouts>
+- 网易云取词实现的克隆样本（本地，不入库）：<https://github.com/jitwxs/163MusicLyrics>、<https://github.com/lyswhut/lx-music-desktop>、<https://github.com/listen1/listen1_chrome_extension>、<https://github.com/qier222/YesPlayMusic>

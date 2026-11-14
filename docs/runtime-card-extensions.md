@@ -1,4 +1,4 @@
-# 运行时扩展卡片（`plugins/cards/*.dll`）
+﻿# 运行时扩展卡片（`plugins/cards/*.dll`）
 
 > 状态：2.16.0 把内置卡片也变成插件：6 张内置卡全部拆成独立 DLL（`src/Plugins/*`，manifest id `builtin.*`），
 > 宿主不再内置任何 `ICardModule`（启动日志：内置 0 / 运行时插件 6），只保留加载器 / 注册表 / 契约 / 共享控件；
@@ -521,7 +521,7 @@ P5 未做。显式引用 UiKit 的临时插件加载验证通过（未固化为�
   `src/Cards/CardDefaults.cs`；设置读取：`src/Core/SettingsMigration.cs`（2.14.7 起只接受当前 Schema）
 - 插件加载：`src/Cards/CardPluginLoader.cs`（宿主 / Contracts / UiKit 走默认 ALC）
 - 设置页装配：`src/Ui/SettingsWindow.xaml.cs`
-- 既有评审：[modularity-review.md](modularity-review.md)（单程序集 / 命名空间环 / 静态注册表）
+- 既有评审：[modularity-review.md](research/modularity-review.md)（单程序集 / 命名空间环 / 静态注册表）
 
 ### 外部资料
 

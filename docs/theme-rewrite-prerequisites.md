@@ -1,8 +1,8 @@
-# 外观重写的前置
+﻿# 外观重写的前置
 
 > 范围：把「深度重写外观」拆成**可独立验收**的前置步骤。本文只谈工程前置与契约，不定最终视觉。
 > 基线：v2.8.1。关联：[theme-system.md](theme-system.md)（`.mptheme` 草案）、[theme-motion.md](theme-motion.md)（动效调研）、
-> [modularity-review.md](modularity-review.md) §9.2（外观重写的冲突点）。
+> [modularity-review.md](research/modularity-review.md) §9.2（外观重写的冲突点）。
 
 ## 0. 一句话结论
 

@@ -1,4 +1,4 @@
-# 游戏内「集成工业」（AIC）界面的外观与动效：实现文档
+﻿# 游戏内「集成工业」（AIC）界面的外观与动效：实现文档
 
 > 定位：这不是实机测量报告——本文**拿不到客户端数值**（规范自己也明确「游戏客户端内的任何数值都不在本页范围内」）。
 > 它是一份**可实现的规格**：把已确认的信息架构、品牌层实测过的几何与动效规则，落成参数、数据结构与渲染方案；
@@ -356,7 +356,7 @@ Explore ──Tab──► AicIdle ──选设施──► Placing ──放下
 - [`endfield.md`](endfield.md) —— 色彩、形状、排版与令牌映射
 - [`endfield-motion.md`](endfield-motion.md) —— 动效总则（时长、缓动、编排、降级）
 - [`src/Ui/CardMotion.cs`](../../src/Ui/CardMotion.cs) —— 四档卡片动效
-- [`DLL-CARD-PLUGIN-GUIDE.md`](../../DLL-CARD-PLUGIN-GUIDE.md) —— 新增卡片插件
+- [`DLL-CARD-PLUGIN-GUIDE.md`](../guides/dll-card-plugin-guide.md) —— 新增卡片插件
 
 **设计规范（本地镜像）**
 

@@ -11,7 +11,7 @@
 > **2.20.0 起没有热插拔 / 热重载**：安装、更新、删除插件都通过替换插件目录并**重启宿主**生效；
 > 没有 `--plugin-dev`，没有插件目录监听，也没有运行期替换注册表。
 >
-> **2.16.0 起，6 张内置卡片本身就是 DLL 插件**（`src/Plugins/*`，manifest id `builtin.*`），宿主不再内置任何
+> **2.16.0 起，8 张内置卡片本身就是 DLL 插件**（`src/Plugins/*`，manifest id `builtin.*`），宿主不再内置任何
 > `ICardModule`；你的用户插件和内置插件走同一条加载路径、同一套契约与宿主服务。
 >
 > **示例工程**：`samples/RuntimeCardExample`（最小文字卡）与 `samples/UiKitGallery`
@@ -23,7 +23,7 @@
 ## 0. 内置卡片就是插件（2.16.0+）
 
 从 2.16.0 起，宿主程序集里**没有**任何具体卡片实现：信息与文本 / 命令行 / 媒体 / AI 对话 / 文件中转站 / 按钮演示
-6 张内置卡都在 `src/Plugins/<Name>/` 里，各自编成 `MirrorpondHUD.Cards.<Name>.dll` + `manifest.json`
+8 张内置卡都在 `src/Plugins/<Name>/` 里，各自编成 `MirrorpondHUD.Cards.<Name>.dll` + `manifest.json`
 （id `builtin.*`，`apiVersion=2`）。宿主构建 / 发布时把它们复制到 `<exe>/plugins/cards/builtin.*/`，
 启动时和用户插件一起由 `CardPluginLoader.LoadAll()` 加载；干净环境的启动日志是
 「已注册卡片模块 6 个（内置 0，运行时插件 6）」。
@@ -147,6 +147,7 @@
   "id": "com.example.my-card",
   "name": "My Card",
   "version": "1.0.0",
+  "appVersion": "2.48.1",
   "apiVersion": 2,
   "contractsVersion": "2.45.1",
   "entryType": "MyCard.MyCardModule",
@@ -160,7 +161,9 @@
 | 字段 | 规则 |
 |---|---|
 | `id` | 稳定插件 id，≤100 字符，只允许字母数字与 `.` `-` `_` |
-| `name` / `version` | 展示与排错用 |
+| `name` | 展示名 |
+| `version` | **卡片自己的版本**，从 `1.0.0` 开始，按卡片独立递增；不要跟宿主版本联动 |
+| `appVersion` | 构建这张卡时匹配的宿主版本；内置卡由 `tools/write-manifests.ps1` 自动写入，第三方插件可省略 |
 | `apiVersion` | 必须是 **2** |
 | `contractsVersion` | 插件编译时引用的 Contracts 版本（如 `2.45.1`）。缺失视为当前版本；高于宿主时拒绝加载并 Warn，低于宿主时允许但 Warn |
 | `entryType` | 入口类型全名，必须实现 `ICardModule`，public 无参构造 |
@@ -890,7 +893,7 @@ var text = new TextBlock
 Lucide 负责全部卡片 / 设置页图标；ReiconFont 只保留键帽字形（U+E000–U+E056），不再用于新图标。
 
 
-![Lucide 图标示例](docs/lucide-icons.png)
+![Lucide 图标示例](../assets/lucide-icons.png)
 
 ## 7. 宿主服务与状态
 
@@ -1369,6 +1372,7 @@ MyCard/
   "id": "com.example.my-card",
   "name": "我的卡片",
   "version": "1.0.0",
+  "appVersion": "2.48.1",
   "apiVersion": 2,
   "contractsVersion": "2.45.1",
   "entryType": "MyCard.MyCardModule",
