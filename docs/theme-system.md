@@ -185,23 +185,28 @@
 
 `docs/themes/*.mptheme` 由 `MirrorpondHUD.csproj` 以 `EmbeddedResource` 编进宿主（逻辑名
 `themes/<文件名>`），`ThemeCatalog` 按资源名自动发现，发布版不依赖 `docs` 目录。
-主题收敛后内置主题共 4 份：
+当前内置主题共 6 份：
 
 | 文件 | 观感 | 说明 |
 |---|---|---|
 | `endfield.mptheme` | 暖黑 `#101110` 底 + 纸白 `#F5F5F0` 字 + 信号黄 `#FFFA00` 强调，圆角 7、无阴影，等高线纹理 + Contour 循环 | **当前外观导出的唯一「终末地」主题**，也是后续扩展的基线；改完设置后重新导出即可更新 |
+| `arknights.mptheme` | 钢板黑 `#181818` 底（0.92）+ 灰白 `#F0F0F0` 字 + 信号青 `#18D1FF`、黄 `#FFB340`、红 `#C82A36`；直角、Hatch 斜纹、Cut 动效 | 罗德岛终端：`docs/UI/arknights.md` §3.4 / §9.2 令牌 + §3.5 铭牌不透明度；不用阴影 / 辉光 |
+| `wuling.mptheme` | 暖墨 `#171513` 底 + 宣纸 `#EDE6D8` 字 + 息壤绿 `#9DBF7A`、朱砂 `#C96352`、铜金 `#D2A75A`；圆角 12、无投影 | 武陵区域风格：`docs/UI/endfield-wuling.md` §5.2 暗色令牌（对比度校正值），不是第二套终末地 |
 | `midnight.mptheme` | 深蓝黑底 + 冷白字，最接近旧默认 | 示例草案 |
 | `paper.mptheme` | 浅米底 + 墨黑字，日间 / 浅色壁纸 | 示例草案 |
 | `terminal-green.mptheme` | 近黑底 + 荧光绿字，复古终端 | 示例草案 |
 
 - 本轮**删除**了 `endfield-ink.mptheme`、`endfield-paper.mptheme` 与对应外观包「终末地 · 墨 / 纸」。
-  「终末地」是唯一内置终末地方案，后续扩展（切角、色条、排版、材质）继续在
-  `docs/UI/endfield-wuling.md` / `docs/UI/arknights.md` 里演进，不再另立第二套终末地。
-- **外观包**（`AppearanceCatalog`）：内置只有 `endfield` 一个包（名称「终末地」），=
-  `endfield.mptheme` 的令牌 + 全开的 `EndfieldStyleSettings` chrome（阴影 / 选中条 / 按钮 /
-  分段进度 / 编号页脚 / 角括号 / 切角）。`StyleSettings.AppearanceId` 默认 `endfield`；
-  旧配置里的 `endfield-ink` / `endfield-paper` 由 `AppearanceCatalog.NormalizeId` 归一为 `endfield`，
-  归一不到时设置页按「自定义」显示，空串仍表示用户手动改成的自定义。
+  「终末地」仍是唯一终末地卡片主题；方舟 / 武陵是**不同的视觉语言**，不是终末地的换色版。
+- **卡片外观包**（`AppearanceCatalog`）：内置 3 个——`endfield`「终末地」（chrome 全开）、
+  `arknights`「明日方舟 · 罗德岛」（切角 + 选中条 + 编号页脚；按钮 / 分段进度 / 角括号 / 阴影关）、
+  `wuling`「武陵」（切角 + 选中条 + 按钮 + 分段进度 + 编号页脚 + 角括号；阴影关，文档要求不要投影）。
+  `StyleSettings.AppearanceId` 默认 `endfield`；旧配置里的 `endfield-ink` / `endfield-paper` 由
+  `AppearanceCatalog.NormalizeId` 归一为 `endfield`，归一不到时设置页按「自定义」显示，空串仍表示自定义。
+- **设置页外观包**（`SettingsAppearanceCatalog`，与卡片外观分开）：`endfield`（22px 圆角 / 信号黄基线）、
+  `arknights`（4px 硬边 / 210px 窄导航 / 信号青 `#0098DC`，浅色压暗为 `#0077B6`；不再是琥珀）、
+  `wuling`（4px 硬边纸片 / 暖墨 `#141210` / 宣纸 `#E9E6DE` / 朱砂与息壤绿；明暗两套 33 键 palette 齐全）。
+  设置页外观只改设置窗自身的调色板、圆角、导航 / 按钮 recipe，不影响卡片主题。
 - 注意：边缘条 / 角处理 / 滚动条 / 角括号风格（`EdgeBar*` / `CornerStyle` / `ScrollbarStyle` /
   `BracketStyle`）与卡片内容一样**不在 `.mptheme` 里**，只存在于 `settings.json`，导出主题不会带上它们。
 

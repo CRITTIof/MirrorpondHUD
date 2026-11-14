@@ -13,6 +13,8 @@ namespace MirrorpondHUD.Core;
 ///
 /// P2 主题收敛：内置外观只保留唯一「终末地」，原来的「终末地 · 墨」「终末地 · 纸」两包与
 /// endfield-ink / endfield-paper 两份主题一起删除，当前 settings.json 的外观即新主题。
+/// P6 扩展：新增 arknights（罗德岛）与 wuling（武陵）两包，chrome 按各自文档分别开关；
+/// 默认仍是 <see cref="AppearanceCatalog.DefaultId"/>，两套都不是第二套终末地。
 /// </summary>
 public sealed class AppearancePack
 {
@@ -26,6 +28,8 @@ public sealed class AppearancePack
 /// <summary>
 /// 内置外观包目录。主题文档仍由 <see cref="ThemeCatalog"/> 提供，这里只做“外观包 → 主题 + chrome”的映射。
 /// 找不到对应主题的包会被跳过并留 Warn，避免选到一个空外观。
+/// P6：endfield（终末地）、arknights（明日方舟 · 罗德岛）、wuling（武陵）三个包并列；
+/// 旧 id 归一化（<see cref="NormalizeId"/>）继续只服务 endfield-ink / endfield-paper。
 /// </summary>
 public static class AppearanceCatalog
 {
@@ -61,7 +65,45 @@ public static class AppearanceCatalog
         {
             // 当前 settings.json 的外观导出成 docs/themes/endfield.mptheme，包与主题共用 endfield 这个 id；
             // chrome 全开 = 终末地 M2–M8 原观感（阴影 / 选中条 / 按钮 / 分段进度 / 编号页脚 / 角括号 / 切角）。
-            Make(DefaultId, "终末地", "当前外观：暖黑、纸白、信号黄、切角/边缘条。", DefaultId, true)
+            Make(DefaultId, "终末地", "当前外观：暖黑、纸白、信号黄、切角/边缘条。", DefaultId, true),
+
+            // 罗德岛：直角钢板 + 4px 色条 + 1px 细框；不用环境阴影、不用角括号（docs/UI/arknights.md §2 / §3.5）。
+            new AppearancePack
+            {
+                Id = "arknights",
+                Name = "明日方舟 · 罗德岛",
+                Description = "黑白灰钢板、4px 色条、1px 细框、单一信号青；来自罗德岛终端。",
+                ThemeId = "arknights",
+                Chrome = new EndfieldStyleSettings
+                {
+                    Shadow = false,
+                    SelectionBar = true,
+                    Buttons = false,
+                    SegmentProgress = false,
+                    Meta = true,
+                    CornerBrackets = false,
+                    CutCorners = true
+                }
+            },
+
+            // 武陵：暖墨 / 宣纸 / 朱砂的硬边纸片（docs/UI/endfield-wuling.md §5.3「不要投影」）。
+            new AppearancePack
+            {
+                Id = "wuling",
+                Name = "武陵",
+                Description = "暖墨、宣纸、朱砂与息壤绿；区域风格纸片，不是第二套终末地。",
+                ThemeId = "wuling",
+                Chrome = new EndfieldStyleSettings
+                {
+                    Shadow = false,
+                    SelectionBar = true,
+                    Buttons = true,
+                    SegmentProgress = true,
+                    Meta = true,
+                    CornerBrackets = true,
+                    CutCorners = true
+                }
+            }
         };
 
         var valid = new List<AppearancePack>();

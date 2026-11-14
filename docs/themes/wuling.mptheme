@@ -1,0 +1,75 @@
+{
+  "schema": 1,
+  "name": "武陵",
+  "author": "MirrorpondHUD",
+  "description": "区域风格：暖墨底、宣纸字、朱砂与息壤绿、铜金；来自 docs/UI/endfield-wuling.md 的武陵配色，不是第二套终末地。",
+  "appearance": {
+    "colors": {
+      "foreground": "#EDE6D8",
+      "background": "#171513",
+      "backgroundOpacity": 0.86,
+      "accent": "#9DBF7A",
+      "danger": "#C96352",
+      "success": "#7E9E63",
+      "warning": "#D2A75A",
+      "muted": "#8CEDE6D8",
+      "border": "#24EDE6D8",
+      "panel": "#0DEDE6D8",
+      "scrollbar": "#33EDE6D8",
+      "scrollbarHot": "#73EDE6D8"
+    },
+    "typography": {
+      "fontFamily": "Noto Sans SC",
+      "monoFont": "Cascadia Mono, Consolas",
+      "fontSize": 15,
+      "bold": false,
+      "iconScale": 1.1,
+      "lineHeight": 0,
+      "textAlign": "Left"
+    },
+    "shape": {
+      "cornerRadius": 12,
+      "padding": 14,
+      "shadow": false,
+      "progressShape": "Round",
+      "ringShape": "Round"
+    },
+    "outline": {
+      "enabled": false,
+      "color": "#000000",
+      "thickness": 1.2
+    },
+    "cliPanel": {
+      "maxWidth": 460,
+      "maxHeight": 420,
+      "entryMaxHeight": 140,
+      "maxEntries": 12
+    },
+    "industrial": {
+      "monoReadouts": true,
+      "decoration": "None",
+      "decorationDensity": 0.5,
+      "contourLevels": 12,
+      "contourEvening": 0.72,
+      "contourRelief": 1,
+      "contourSmooth": 2,
+      "contourMinLoopArea": 26
+    },
+    "motion": {
+      "profile": "Current",
+      "textEffect": "None",
+      "textParticleSize": 2.2,
+      "textParticleCount": 900,
+      "textParticleSpeed": 1,
+      "textParticleNearest": true,
+      "textParticleGeometry": false,
+      "effect": "None",
+      "loop": false,
+      "durationMs": 2600,
+      "amplitude": 0.1,
+      "pulseThickness": 2,
+      "scanlineThickness": 2,
+      "speed": 1
+    }
+  }
+}

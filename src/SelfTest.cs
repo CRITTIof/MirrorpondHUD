@@ -1153,36 +1153,75 @@ internal static class SelfTest
         try
         {
             // P4：主题以 EmbeddedResource 编进程序集，发布版不再依赖 docs 目录。
-            // P2 主题收敛：删除终末地墨 / 纸两套，改为唯一的 endfield（终末地）+ 3 份示例，共 4 份。
+            // P6 扩展：endfield + arknights + wuling + 3 份示例，共 6 份。
             var catalog = ThemeCatalog.Load();
-            themeCatalogOk = catalog.Count >= 4
+            themeCatalogOk = catalog.Count >= 6
                           && catalog.TrueForAll(p => p.Document is not null && !string.IsNullOrWhiteSpace(p.Name));
             if (!themeCatalogOk)
                 Log.Warn($"内置主题数量不足或解析失败: {catalog.Count}");
 
-            // P2 主题收敛：新主题必须可解析且身份唯一，旧两套主题 / 外观包不能残留在内置目录里。
+            // P2 收敛：终末地必须可解析且唯一，旧两套主题不得残留。
             bool endfieldTheme = catalog.Exists(p => string.Equals(p.Id, "endfield", StringComparison.OrdinalIgnoreCase)
                                                      && string.Equals(p.Name, "终末地", StringComparison.Ordinal)
                                                      && p.Document is not null);
+            // P6：两份扩展主题必须可解析且名称正确。
+            bool arknightsTheme = catalog.Exists(p => string.Equals(p.Id, "arknights", StringComparison.OrdinalIgnoreCase)
+                                                      && string.Equals(p.Name, "明日方舟 · 罗德岛", StringComparison.Ordinal)
+                                                      && p.Document is not null);
+            bool wulingTheme = catalog.Exists(p => string.Equals(p.Id, "wuling", StringComparison.OrdinalIgnoreCase)
+                                                   && string.Equals(p.Name, "武陵", StringComparison.Ordinal)
+                                                   && p.Document is not null);
             bool legacyThemesGone = !catalog.Exists(p => IsLegacyEndfieldId(p.Id));
             if (!endfieldTheme)
                 Log.Warn("内置主题缺少可解析的 endfield（终末地）");
+            if (!arknightsTheme)
+                Log.Warn("内置主题缺少可解析的 arknights（明日方舟 · 罗德岛）");
+            if (!wulingTheme)
+                Log.Warn("内置主题缺少可解析的 wuling（武陵）");
             if (!legacyThemesGone)
                 Log.Warn("内置主题仍残留 endfield-ink / endfield-paper");
 
-            // 外观包同样收敛为唯一 endfield：旧 id 必须归一化到它，Find 不能返回悬空包。
+            // 卡片外观包：endfield / arknights / wuling 三包可加载；旧 id 继续归一化到 endfield。
             var appearances = AppearanceCatalog.Load();
-            bool appearanceOk = appearances.Count == 1
-                             && string.Equals(appearances[0].Id, AppearanceCatalog.DefaultId, StringComparison.OrdinalIgnoreCase)
-                             && string.Equals(appearances[0].Name, "终末地", StringComparison.Ordinal)
+            bool appearanceOk = appearances.Count == 3
+                             && appearances.Exists(p => string.Equals(p.Id, "endfield", StringComparison.OrdinalIgnoreCase)
+                                                        && string.Equals(p.Name, "终末地", StringComparison.Ordinal))
+                             && appearances.Exists(p => string.Equals(p.Id, "arknights", StringComparison.OrdinalIgnoreCase)
+                                                        && string.Equals(p.Name, "明日方舟 · 罗德岛", StringComparison.Ordinal))
+                             && appearances.Exists(p => string.Equals(p.Id, "wuling", StringComparison.OrdinalIgnoreCase)
+                                                        && string.Equals(p.Name, "武陵", StringComparison.Ordinal))
                              && AppearanceCatalog.NormalizeId("endfield-ink") == AppearanceCatalog.DefaultId
                              && AppearanceCatalog.NormalizeId("endfield-paper") == AppearanceCatalog.DefaultId
                              && AppearanceCatalog.NormalizeId("") == ""
-                             && AppearanceCatalog.Find("endfield-ink") is not null;
+                             && AppearanceCatalog.Find("endfield-ink") is not null
+                             && AppearanceCatalog.Find("arknights") is not null
+                             && AppearanceCatalog.Find("wuling") is not null;
             if (!appearanceOk)
-                Log.Warn($"内置外观包不符合 P2 主题收敛预期: {appearances.Count} 个");
+                Log.Warn($"内置卡片外观包不符合预期: {appearances.Count} 个");
 
-            themeCatalogOk = themeCatalogOk && endfieldTheme && legacyThemesGone && appearanceOk;
+            // 设置页外观包：三套都可 Find；arknights 强调必须是文档信号青（不再琥珀），
+            // wuling 的明暗两套 palette 必须覆盖 SettingsTheme 的全部键。
+            SettingsAppearancePack arknightsSettings = SettingsAppearanceCatalog.Find("arknights");
+            SettingsAppearancePack wulingSettings = SettingsAppearanceCatalog.Find("wuling");
+            bool settingsAppearanceOk = SettingsAppearanceCatalog.Find("endfield") is not null
+                                     && arknightsSettings is not null
+                                     && string.Equals(arknightsSettings.Id, "arknights", StringComparison.Ordinal)
+                                     && arknightsSettings.Dark.TryGetValue("Accent", out var arknightsAccent)
+                                     && string.Equals(arknightsAccent, "#0098DC", StringComparison.OrdinalIgnoreCase)
+                                     && arknightsSettings.Dark.TryGetValue("Danger", out var arknightsDanger)
+                                     && string.Equals(arknightsDanger, "#C82A36", StringComparison.OrdinalIgnoreCase)
+                                     && wulingSettings is not null
+                                     && string.Equals(wulingSettings.Id, "wuling", StringComparison.Ordinal)
+                                     && wulingSettings.Dark.TryGetValue("Accent", out var wulingDarkAccent)
+                                     && string.Equals(wulingDarkAccent, "#9DBF7A", StringComparison.OrdinalIgnoreCase)
+                                     && wulingSettings.Light.TryGetValue("Accent", out var wulingLightAccent)
+                                     && string.Equals(wulingLightAccent, "#4F6B3E", StringComparison.OrdinalIgnoreCase)
+                                     && PalettesComplete(wulingSettings);
+            if (!settingsAppearanceOk)
+                Log.Warn("设置页外观包不完整（arknights 信号青 / wuling 双 palette 或 Find 失败）");
+
+            themeCatalogOk = themeCatalogOk && endfieldTheme && arknightsTheme && wulingTheme
+                          && legacyThemesGone && appearanceOk && settingsAppearanceOk;
 
             // X-10：SettingsTheme 的每个键都必须在 Theme.xaml 里存在，否则切明暗会丢色。
             bool paletteOk = true;
@@ -1209,6 +1248,20 @@ internal static class SelfTest
     static bool IsLegacyEndfieldId(string id) =>
         string.Equals(id, "endfield-ink", StringComparison.OrdinalIgnoreCase)
         || string.Equals(id, "endfield-paper", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>设置页外观包必须写全明暗两套 palette 的 SettingsTheme 键，否则切换风格会残留上一次的底色。</summary>
+    static bool PalettesComplete(SettingsAppearancePack pack)
+    {
+        foreach (string key in SettingsTheme.PaletteKeys)
+        {
+            if (!pack.Dark.ContainsKey(key) || !pack.Light.ContainsKey(key))
+            {
+                Log.Warn($"设置页外观包 {pack.Id} 缺少调色板键: {key}");
+                return false;
+            }
+        }
+        return true;
+    }
 
     /// <summary>设置副本（#7）：克隆失败必须返回 false + null，不能用默认值顶替。</summary>
     static bool RunCloneGuardChecks()

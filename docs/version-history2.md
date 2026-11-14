@@ -1201,3 +1201,35 @@ P2 87 项与 P3 62 项覆盖玻璃线程、媒体状态机、文本布局、插�
 - 宿主 **2.49.6**；账号卡 **1.5.0**，`appVersion=2.49.6`。
 - Account 项目单编 0 警告 0 错误；全量 build / `--selftest --isolated` 在主题扩展同时落盘后仍为 0/0 与退出 0。
 - 未验证：`findRoleList` 未用真实 token 联调；cURL `$'...'` 只展开 `\'`/`\\`；多角色页内列表未做滚动。
+
+---
+
+## 27. v2.49.7（罗德岛/武陵主题与设置页外观扩展，未推送）
+
+### 新主题
+
+- `docs/themes/arknights.mptheme`（「明日方舟 · 罗德岛」）：钢板黑 `#181818`@0.92、灰白 `#F0F0F0`、
+  信号青 `#18D1FF`、危险 `#C82A36`、成功 `#2FAC78`、警告 `#FFB340`、弱化 `#8D8D8D`、
+  边框 `#2F3133`、面板 `#E61A1B1C`；直角、Segmented/Square、Hatch 0.4、等宽读数、Cut 动效、无阴影。
+  来源 `docs/UI/arknights.md` §3.4/§3.5/§9.2（HUD 令牌映射）。
+- `docs/themes/wuling.mptheme`（「武陵」）：暖墨 `#171513`@0.86、宣纸 `#EDE6D8`、息壤绿 `#9DBF7A`、
+  朱砂 `#C96352`、铜金 `#D2A75A`、圆角 12、无投影、Current 动效。
+  来源 `docs/UI/endfield-wuling.md` §5.2 对比度校正令牌；原始未校正色板用于设置页窗口底/字色。
+- 「终末地」仍是唯一终末地卡片主题；武陵按区域风格独立命名，不做墨/纸二分。
+
+### 外观包与设置页
+
+- `AppearanceCatalog` 新增 `arknights`（CutCorners、SelectionBar、Meta；无 Buttons/SegmentProgress/CornerBrackets/Shadow）
+  与 `wuling`（CutCorners/CornerBrackets/SelectionBar/Buttons/SegmentProgress/Meta；无 Shadow）；默认仍 `endfield`。
+- `SettingsAppearanceCatalog`：arknights 设置页强调色由琥珀改为信号青（暗 `#0098DC` / 浅 `#0077B6`），
+  Danger 同步；新增 wuling 设置页外观（暖墨/宣纸/朱砂/息壤绿/铜金，4px 硬边，明暗各 33 键 palette）。
+- `SelfTest`：内置主题 4→6，断言 arknights/wuling 可解析、名称正确、3 个卡片包、3 个设置页包、
+  旧 `endfield-ink/paper` 不出现。
+- `docs/theme-system.md` 更新内置主题/卡片外观包/设置页外观包清单。
+
+### 版本与验证
+
+- 宿主 **2.49.7**；全量 build 0 警告 0 错误；`--selftest --isolated` 退出 0。
+- 主题 round-trip/parse/import 通过；设置页外观下拉应出现「终末地 / 明日方舟 · 硬边 / 武陵」。
+- 风险：arknights 卡片强调色采用文档 §9.2 HUD 青 `#18D1FF`，与设置页 `#0098DC` 有轻微差异；
+  warning 只能取一个槽位，选 `#FFB340`；设置页 recipe 切回终末地可能保留分组标题样式的既有瑕疵未修。

@@ -1,0 +1,75 @@
+{
+  "schema": 1,
+  "name": "明日方舟 · 罗德岛",
+  "author": "MirrorpondHUD",
+  "description": "罗德岛终端：黑白灰钢板、1px 细框、单一信号青 #18D1FF、黄次强调、红危险；直角无阴影，来自 docs/UI/arknights.md。",
+  "appearance": {
+    "colors": {
+      "foreground": "#F0F0F0",
+      "background": "#181818",
+      "backgroundOpacity": 0.92,
+      "accent": "#18D1FF",
+      "danger": "#C82A36",
+      "success": "#2FAC78",
+      "warning": "#FFB340",
+      "muted": "#8D8D8D",
+      "border": "#2F3133",
+      "panel": "#E61A1B1C",
+      "scrollbar": "#2EF0F0F0",
+      "scrollbarHot": "#66F0F0F0"
+    },
+    "typography": {
+      "fontFamily": "Noto Sans SC",
+      "monoFont": "Consolas, Cascadia Mono, Microsoft YaHei UI",
+      "fontSize": 14,
+      "bold": false,
+      "iconScale": 1,
+      "lineHeight": 0,
+      "textAlign": "Left"
+    },
+    "shape": {
+      "cornerRadius": 0,
+      "padding": 12,
+      "shadow": false,
+      "progressShape": "Segmented",
+      "ringShape": "Square"
+    },
+    "outline": {
+      "enabled": false,
+      "color": "#000000",
+      "thickness": 1.2
+    },
+    "cliPanel": {
+      "maxWidth": 460,
+      "maxHeight": 420,
+      "entryMaxHeight": 140,
+      "maxEntries": 12
+    },
+    "industrial": {
+      "monoReadouts": true,
+      "decoration": "Hatch",
+      "decorationDensity": 0.4,
+      "contourLevels": 12,
+      "contourEvening": 0.72,
+      "contourRelief": 1,
+      "contourSmooth": 2,
+      "contourMinLoopArea": 26
+    },
+    "motion": {
+      "profile": "Cut",
+      "textEffect": "None",
+      "textParticleSize": 2.2,
+      "textParticleCount": 900,
+      "textParticleSpeed": 1,
+      "textParticleNearest": true,
+      "textParticleGeometry": false,
+      "effect": "None",
+      "loop": false,
+      "durationMs": 2600,
+      "amplitude": 0.1,
+      "pulseThickness": 2,
+      "scanlineThickness": 2,
+      "speed": 1
+    }
+  }
+}
