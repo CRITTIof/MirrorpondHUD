@@ -37,7 +37,7 @@ public sealed class SklandClient : IDisposable
     {
         if (!Configured) return (null, null, "未填写 cred / salt");
         string path = "/api/v1/game/player/binding";
-        (JsonDocument doc, string error) = await SendAsync(path, "", true, token);
+        (JsonDocument doc, string error) = await SendAsync(path, "", token);
         if (doc is null) return (null, null, error);
 
         using (doc)
@@ -66,7 +66,7 @@ public sealed class SklandClient : IDisposable
         if (string.IsNullOrWhiteSpace(uid)) return (null, "未填写 UID");
         string path = "/api/v1/game/player/info";
         string query = "?uid=" + Uri.EscapeDataString(uid.Trim());
-        (JsonDocument doc, string error) = await SendAsync(path, query, false, token);
+        (JsonDocument doc, string error) = await SendAsync(path, query, token);
         if (doc is null) return (null, error);
         using (doc)
         {
@@ -77,35 +77,30 @@ public sealed class SklandClient : IDisposable
         }
     }
 
-    async Task<(JsonDocument Doc, string Error)> SendAsync(string path, string query, bool v2, CancellationToken token)
+    async Task<(JsonDocument Doc, string Error)> SendAsync(string path, string query, CancellationToken token)
     {
         string error = null;
         try
         {
             string timestamp = (DateTimeOffset.UtcNow.ToUnixTimeSeconds() - 1).ToString(CultureInfo.InvariantCulture);
-            string sign;
+            // 2.48.1：player/info 已改走 V2 签名；GET 带参时签名 body 是**去掉前导 ? 的 query**，
+            // binding 无参则为空串。仍按 V1 签会稳定得到 HTTP 401 / code 10000。
+            string body = query is not null && query.StartsWith("?", StringComparison.Ordinal)
+                ? query.Substring(1) : (query ?? "");
+            string headerJson = "{\"platform\":\"3\",\"timestamp\":\"" + timestamp
+                + "\",\"dId\":\"\",\"vName\":\"1.0.0\"}";
+            string message = path + body + timestamp + headerJson;
+            using var hmac = new HMACSHA256(Encoding.UTF8.GetBytes(_salt));
+            string hex = Convert.ToHexString(hmac.ComputeHash(Encoding.UTF8.GetBytes(message))).ToLowerInvariant();
+            string sign = Md5(hex);
+
             var request = new HttpRequestMessage(HttpMethod.Get, Base + path + query);
             request.Headers.TryAddWithoutValidation("cred", _cred);
-            request.Headers.TryAddWithoutValidation("timestamp", timestamp);
-
-            if (v2)
-            {
-                string headerJson = "{\"platform\":\"3\",\"timestamp\":\"" + timestamp
-                    + "\",\"dId\":\"\",\"vName\":\"1.0.0\"}";
-                string message = path + "" + timestamp + headerJson;
-                using var hmac = new HMACSHA256(Encoding.UTF8.GetBytes(_salt));
-                string hex = Convert.ToHexString(hmac.ComputeHash(Encoding.UTF8.GetBytes(message))).ToLowerInvariant();
-                sign = Md5(hex);
-                request.Headers.TryAddWithoutValidation("platform", "3");
-                request.Headers.TryAddWithoutValidation("dId", "");
-                request.Headers.TryAddWithoutValidation("vName", "1.0.0");
-            }
-            else
-            {
-                sign = Md5(path + query + timestamp + _salt);
-            }
-
             request.Headers.TryAddWithoutValidation("sign", sign);
+            request.Headers.TryAddWithoutValidation("platform", "3");
+            request.Headers.TryAddWithoutValidation("timestamp", timestamp);
+            request.Headers.TryAddWithoutValidation("dId", "");
+            request.Headers.TryAddWithoutValidation("vName", "1.0.0");
             using HttpResponseMessage response = await _http.SendAsync(request, token);
             string text = await response.Content.ReadAsStringAsync(token);
             if (!response.IsSuccessStatusCode)

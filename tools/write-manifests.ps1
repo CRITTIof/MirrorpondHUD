@@ -1,11 +1,12 @@
-param(
+﻿param(
     [Parameter(Mandatory=$true)][string]$Version,
     [Parameter(Mandatory=$true)][string]$Source,
     [Parameter(Mandatory=$true)][string]$Dest
 )
 
-# X-4：manifest 的 version 由 Directory.Build.props 的 $(Version) 统一生成，
-# 源码里的 manifest 只保留 id/name/apiVersion/entryType/assembly/author。
+# 2.48.1：卡片拥有独立版本（version，从 1.0.0 开始，由插件自己维护）；
+# appVersion 记录本次构建匹配的宿主软件版本（$(Version)），用于诊断“卡片是否针对当前宿主构建”。
+# 源码 manifest 保留 id/name/version/apiVersion/entryType/assembly/author。
 $ErrorActionPreference = 'Stop'
 $count = 0
 Get-ChildItem -Path $Source -Directory | ForEach-Object {
@@ -13,7 +14,13 @@ Get-ChildItem -Path $Source -Directory | ForEach-Object {
     if (-not (Test-Path $manifest)) { return }
 
     $data = Get-Content $manifest -Raw -Encoding UTF8 | ConvertFrom-Json
-    $data.version = $Version
+    if (-not $data.PSObject.Properties['version'] -or [string]::IsNullOrWhiteSpace($data.version)) {
+        $data.version = '1.0.0'
+    }
+    if ($data.version -notmatch '^\d+\.\d+\.\d+') {
+        throw "manifest version 必须是 x.y.z: $manifest = $($data.version)"
+    }
+    $data | Add-Member -NotePropertyName appVersion -NotePropertyValue $Version -Force
 
     $targetDir = Join-Path $Dest $data.id
     New-Item -ItemType Directory -Force -Path $targetDir | Out-Null

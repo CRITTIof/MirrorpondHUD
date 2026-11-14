@@ -105,6 +105,7 @@ public sealed class CardParticleText : FrameworkElement
         }
 
         int wanted = (int)Math.Max(60, Math.Min(1600, ParticleCount));
+        _sampler.FormattingMode = TextOptions.GetTextFormattingMode(this);
         if (!_sampler.TrySample(text, TextFont, TextSize, TextWeight, width,
                                 VisualTreeHelper.GetDpi(this), wanted, _random, out List<Point> targets))
         {
@@ -146,6 +147,8 @@ public sealed class CardParticleText : FrameworkElement
     {
         Stop();
         _field.Reset();
+        // P0-1：采样位图跨句复用，换歌时也要清，否则新歌第一句会带上旧歌的墨迹。
+        _sampler.Reset();
     }
 
     /// <summary>取消本轮（不发 <see cref="Settled"/>；调用方自己决定文字状态）。</summary>

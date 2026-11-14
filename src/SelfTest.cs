@@ -1890,7 +1890,7 @@ internal static class SelfTest
             string expected = host is null ? "" : host.ToString(3);
             if (expected.Length == 0) return false;
 
-            bool builtinOk = CheckManifestVersions(root, expected, 6);
+            bool builtinOk = CheckManifestVersions(root, expected, 8);
             if (!builtinOk) return false;
 
             // 反例：用户插件目录里放一个版本不一致的 manifest，不能影响内置检查。
@@ -1903,8 +1903,11 @@ internal static class SelfTest
         }
     }
 
-    /// <summary>只读 builtin.* 目录下的 manifest；用户插件目录不进入检查。</summary>
-    static bool CheckManifestVersions(string root, string expected, int minBuiltinCount, bool logMismatch = true)
+    /// <summary>
+    /// 只读 builtin.* 目录下的 manifest；用户插件目录不进入检查。
+    /// 2.48.1：version 是卡片自己的版本（x.y.z），appVersion 才必须等于当前宿主。
+    /// </summary>
+    static bool CheckManifestVersions(string root, string expectedAppVersion, int minBuiltinCount, bool logMismatch = true)
     {
         if (!Directory.Exists(root)) return false;
 
@@ -1918,12 +1921,30 @@ internal static class SelfTest
 
             var manifest = Json.Deserialize<ManifestVersionProbe>(File.ReadAllText(file));
             if (manifest is null) return false;
-            if (!string.Equals((manifest.version ?? "").Trim(), expected, StringComparison.OrdinalIgnoreCase))
+            if (!LooksLikeCardVersion(manifest.version))
             {
                 if (logMismatch)
-                    Log.Warn($"内置插件 manifest 版本不一致: {file} version={(manifest.version ?? "")} 期望={expected}");
+                    Log.Warn($"内置插件卡片版本不是 x.y.z: {file} version={(manifest.version ?? "")}");
                 return false;
             }
+            if (!string.Equals((manifest.appVersion ?? "").Trim(), expectedAppVersion, StringComparison.OrdinalIgnoreCase))
+            {
+                if (logMismatch)
+                    Log.Warn($"内置插件 appVersion 不一致: {file} appVersion={(manifest.appVersion ?? "")} 期望={expectedAppVersion}");
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /// <summary>卡片版本只要求三段数字；不跟宿主版本联动。</summary>
+    static bool LooksLikeCardVersion(string value)
+    {
+        string[] parts = (value ?? "").Trim().Split('.');
+        if (parts.Length != 3) return false;
+        foreach (string part in parts)
+        {
+            if (part.Length == 0 || !int.TryParse(part, out _)) return false;
         }
         return true;
     }
@@ -1940,13 +1961,15 @@ internal static class SelfTest
             Directory.CreateDirectory(userDir);
 
             string builtinManifest = Path.Combine(builtinDir, "manifest.json");
-            File.WriteAllText(builtinManifest, "{\"version\":\"" + expected + "\"}");
-            File.WriteAllText(Path.Combine(userDir, "manifest.json"), "{\"version\":\"1.0.0\"}");
+            File.WriteAllText(builtinManifest,
+                "{\"version\":\"1.0.0\",\"appVersion\":\"" + expected + "\"}");
+            File.WriteAllText(Path.Combine(userDir, "manifest.json"),
+                "{\"version\":\"9.9.9\",\"appVersion\":\"1.0.0\"}");
 
             bool userIgnored = CheckManifestVersions(root, expected, 1, false);
 
-            // 反证：builtin 自己写错时必须失败；这是预期负例，不写 WARN。
-            File.WriteAllText(builtinManifest, "{\"version\":\"9.9.9\"}");
+            // 反证：builtin 的 appVersion 写错时必须失败；这是预期负例，不写 WARN。
+            File.WriteAllText(builtinManifest, "{\"version\":\"1.0.0\",\"appVersion\":\"9.9.9\"}");
             bool builtinMismatchFails = !CheckManifestVersions(root, expected, 1, false);
 
             return userIgnored && builtinMismatchFails;
@@ -1967,6 +1990,7 @@ internal static class SelfTest
     public sealed class ManifestVersionProbe
     {
         public string version = "";
+        public string appVersion = "";
     }
 
     /// <summary>默认卡片布局（3 张信息文本 + 命令行 + 媒体）与 M-1 的模块自报默认卡。</summary>
@@ -2149,7 +2173,7 @@ internal static class SelfTest
         Fix(sb, "图标字体", results.IconFontOk ? "OK（Lucide 码位 / 查询 / CardIcon 渲染）" : "FAIL");
         Fix(sb, "渲染上下文", results.ContextHostOk ? "OK（富内容创建上下文透传 ICardHost）" : "FAIL");
         Fix(sb, "Key 加密", results.SecretOk ? "OK（DPAPI 往返；明文不落盘）" : "FAIL");
-        Fix(sb, "卡片注册", results.CardOk ? "OK（6 个内置 Kind 齐全；契约在 Contracts；未知 Kind 占位）" : "FAIL");
+        Fix(sb, "卡片注册", results.CardOk ? "OK（8 个内置 Kind 齐全；卡片版本独立；契约在 Contracts；未知 Kind 占位）" : "FAIL");
         Fix(sb, "Shell / 拖出", results.ShellOk ? "OK（图标缓存一致；空输入安全）" : "FAIL");
     }
 

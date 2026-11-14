@@ -25,6 +25,9 @@ public sealed class LyricsExtras
 
     /// <summary>2.47.0：换行时是否播放粒子聚字；只作用于当前歌词，不影响标题 / 时间。</summary>
     public bool Particle = true;
+
+    /// <summary>2.48.1（P1-5）：没有时间轴时是否按每行 4 秒估算滚动；默认只静态显示。</summary>
+    public bool EstimatePlainLines;
 }
 
 /// <summary>
@@ -40,10 +43,34 @@ public sealed class LyricsCard : RichCardModuleBase, ICardSettingsModule, ICardE
     public override string DisplayName => "歌词";
     public override string Icon => Icons.Play;
     public override int Order => 35;
-    public override bool NeedsMouseInput => true;
+    public override bool NeedsMouseInput => false;
 
     public override FrameworkElement CreateContent(CardRenderContext context)
-        => new LyricsView(context.Settings, context.Config);
+    {
+        var view = new LyricsView(context is null ? null : context.Settings,
+                                  context is null ? null : context.Config);
+        view.SetMeta(CardMeta.Header(context is null ? null : context.Settings,
+                                     context is null ? null : context.Config),
+                     CardMeta.Footer(context is null ? null : context.Settings,
+                                     context is null ? null : context.Config));
+        return view;
+    }
+
+    public override void OnVisibilityChanged(FrameworkElement content, bool visible)
+    {
+        if (content is LyricsView view) view.SetActive(visible);
+    }
+
+    public override void UpdateContent(FrameworkElement content, CardRenderContext context)
+    {
+        if (content is LyricsView view)
+        {
+            view.SetMeta(CardMeta.Header(context is null ? null : context.Settings,
+                                         context is null ? null : context.Config),
+                         CardMeta.Footer(context is null ? null : context.Settings,
+                                         context is null ? null : context.Config));
+        }
+    }
 
     public void InitializeCard(CardSettings config)
     {
@@ -122,6 +149,15 @@ public sealed class LyricsCard : RichCardModuleBase, ICardSettingsModule, ICardE
             Margin = new Thickness(22, 0, 0, 0)
         });
 
+        var estimateRow = new CheckBox
+        {
+            Content = "无时间轴时按 4 秒滚动",
+            IsChecked = extras.EstimatePlainLines,
+            Margin = new Thickness(0, 8, 0, 0),
+            ToolTip = "关闭时整段歌词静态显示，不做假同步滚动"
+        };
+        panel.Children.Add(estimateRow);
+
         void Commit()
         {
             extras.Source = source.SelectedIndex == 1 ? "Local" : source.SelectedIndex == 2 ? "Lrclib" : "Auto";
@@ -129,6 +165,7 @@ public sealed class LyricsCard : RichCardModuleBase, ICardSettingsModule, ICardE
             extras.OffsetMs = int.TryParse(offset.Text, NumberStyles.Integer, CultureInfo.InvariantCulture, out int ms)
                 ? Math.Max(-30000, Math.Min(30000, ms)) : 0;
             extras.Particle = particleRow.IsChecked == true;
+            extras.EstimatePlainLines = estimateRow.IsChecked == true;
             config.SetExtras(SettingsKey, extras);
             onChanged?.Invoke();
         }
@@ -138,6 +175,8 @@ public sealed class LyricsCard : RichCardModuleBase, ICardSettingsModule, ICardE
         offset.TextChanged += (s, e) => Commit();
         particleRow.Checked += (s, e) => Commit();
         particleRow.Unchecked += (s, e) => Commit();
+        estimateRow.Checked += (s, e) => Commit();
+        estimateRow.Unchecked += (s, e) => Commit();
         return panel;
     }
 
@@ -177,6 +216,8 @@ internal sealed class LyricsView : Grid
     readonly TextBlock _current;
     readonly TextBlock _next;
     readonly TextBlock _status;
+    readonly TextBlock _metaFooter;
+    string _metaCode = "";
     readonly CardProgressBar _progressBar;
     readonly CardParticleText _particle;
     readonly TextBlock _time;
@@ -267,13 +308,30 @@ internal sealed class LyricsView : Grid
         _status = MakeText(Math.Max(9, _style.FontSize - 4), 0.48, false);
         _status.HorizontalAlignment = HorizontalAlignment.Right;
         _status.TextTrimming = TextTrimming.CharacterEllipsis;
+        // P0-10：两列，时间 Auto、状态 *；单格时 TextTrimming 不生效，长错误会压到时间上。
+        bottom.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        bottom.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        Grid.SetColumn(_time, 0);
+        Grid.SetColumn(_status, 1);
+        _status.Margin = new Thickness(8, 0, 0, 0);
+        bottom.Children.Add(_time);
         bottom.Children.Add(_status);
         panel.Children.Add(bottom);
+
+        _metaFooter = MakeText(Math.Max(9, _style.FontSize - 5), 0.4, false);
+        _metaFooter.Visibility = Visibility.Collapsed;
+        _metaFooter.Margin = new Thickness(0, 2, 0, 0);
+        panel.Children.Add(_metaFooter);
 
         Children.Add(panel);
         _timer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(200) };
         _timer.Tick += (s, e) => Tick();
-        Loaded += (s, e) => _timer.Start();
+        Loaded += (s, e) =>
+        {
+            // P2-8：隐藏不释放、释放即重建；重新上树时恢复可运行状态。
+            _disposed = false;
+            _timer.Start();
+        };
         Unloaded += (s, e) =>
         {
             _timer.Stop();
@@ -282,6 +340,22 @@ internal sealed class LyricsView : Grid
             _current.Visibility = Visibility.Visible;
             _disposed = true;
         };
+    }
+
+    /// <summary>卡片隐藏时停表、停粒子：宿主隐藏只走 OnVisibilityChanged，不会触发 Unloaded。</summary>
+    public void SetActive(bool active)
+    {
+        if (_disposed) return;
+        if (active)
+        {
+            _nextPropertiesUtc = DateTime.MinValue;
+            if (!_timer.IsEnabled) _timer.Start();
+            return;
+        }
+
+        _timer.Stop();
+        _particle.Stop();
+        _current.Visibility = Visibility.Visible;
     }
 
     TextBlock MakeText(double size, double alpha, bool bold) => new()
@@ -308,6 +382,7 @@ internal sealed class LyricsView : Grid
                 try
                 {
                     _manager = await GlobalSystemMediaTransportControlsSessionManager.RequestAsync();
+                    if (_disposed || !IsVisible) return;
                     _smtcFailures = 0;
                     _smtcLog.Success();
                 }
@@ -337,6 +412,7 @@ internal sealed class LyricsView : Grid
                 _nextPropertiesUtc = DateTime.UtcNow.AddSeconds(3);
                 GlobalSystemMediaTransportControlsSessionMediaProperties props =
                     await _session.TryGetMediaPropertiesAsync();
+                if (_disposed || !IsVisible) return;
                 string title = props?.Title ?? "";
                 string artist = props?.Artist ?? "";
                 if (!string.Equals(title, _titleText, StringComparison.Ordinal)
@@ -395,6 +471,7 @@ internal sealed class LyricsView : Grid
             position = Math.Max(0, duration > 0 ? Math.Min(duration, position) : position);
             _position = position;
             _duration = duration;
+            if (_disposed || !IsVisible) return;
             UpdateLine(position);
             UpdateProgress();
             _smtcLog.Success();
@@ -528,16 +605,30 @@ internal sealed class LyricsView : Grid
                      && plain.ValueKind == JsonValueKind.String
                      && !string.IsNullOrWhiteSpace(plain.GetString()))
             {
-                // 没有时间轴时按每行 4 秒估算，至少能随播放推进；状态行明确标注。
                 string[] rows = plain.GetString().Replace("\r\n", "\n").Split('\n');
-                var estimated = new List<LyricLine>();
-                foreach (string row in rows)
+                if (_extras.EstimatePlainLines)
                 {
-                    if (string.IsNullOrWhiteSpace(row)) continue;
-                    estimated.Add(new LyricLine { Time = estimated.Count * 4.0, Text = row.Trim() });
+                    // P1-5：假同步必须显式开启；默认只静态显示，避免长短句明显错位。
+                    var estimated = new List<LyricLine>();
+                    foreach (string row in rows)
+                    {
+                        if (string.IsNullOrWhiteSpace(row)) continue;
+                        estimated.Add(new LyricLine { Time = estimated.Count * 4.0, Text = row.Trim() });
+                    }
+                    ApplyLines(estimated, Math.Max(lrclibDuration, estimated.Count * 4.0),
+                               "LRCLIB 无时间轴 · 按 4 秒估算");
                 }
-                ApplyLines(estimated, Math.Max(lrclibDuration, estimated.Count * 4.0),
-                           "LRCLIB 无时间轴 · 按 4 秒估算");
+                else
+                {
+                    var staticLines = new List<LyricLine>();
+                    foreach (string row in rows)
+                    {
+                        if (string.IsNullOrWhiteSpace(row)) continue;
+                        staticLines.Add(new LyricLine { Time = 0, Text = row.Trim() });
+                        if (staticLines.Count >= 4) break;
+                    }
+                    ApplyLines(staticLines, 0, "LRCLIB 无时间轴 · 静态显示");
+                }
             }
             else
             {
@@ -669,10 +760,23 @@ internal sealed class LyricsView : Grid
         _time.Text = CardFormat.Clock(_position) + " / " + CardFormat.Clock(_duration);
     }
 
+    /// <summary>P0-9：宿主注入的 M6 面包屑与系统页脚；标题只放歌曲，页脚单独一行。</summary>
+    public void SetMeta(string code, string footer)
+    {
+        _metaCode = code ?? "";
+        if (_metaFooter is not null)
+        {
+            _metaFooter.Text = footer ?? "";
+            _metaFooter.Visibility = string.IsNullOrWhiteSpace(_metaFooter.Text)
+                ? Visibility.Collapsed : Visibility.Visible;
+        }
+        SetHeader(_titleText, _artistText);
+    }
+
     void SetHeader(string title, string artist) =>
-        _title.Text = string.IsNullOrWhiteSpace(title)
+        _title.Text = _metaCode + (string.IsNullOrWhiteSpace(title)
             ? "歌词 · 未知曲目"
-            : $"♪ {title}" + (string.IsNullOrWhiteSpace(artist) ? "" : $" — {artist}");
+            : $"♪ {title}" + (string.IsNullOrWhiteSpace(artist) ? "" : $" — {artist}"));
 
     void SetStatus(string status, string title)
     {

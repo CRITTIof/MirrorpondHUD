@@ -25,7 +25,26 @@ public sealed class ParticleTextSampler
     RenderTargetBitmap _rtb;
     int _pixelWidth;
     int _pixelHeight;
+    double _rtbScale;
     byte[] _pixels = Array.Empty<byte>();
+    /// <summary>候选点复用缓冲（P2-3）：每句 70KB 的 List 分配没必要。</summary>
+    readonly List<Point> _candidates = new();
+
+    /// <summary>
+    /// P1-1：必须跟随卡片实际的 TextFormattingMode（Display），否则 FormattedText 用 Ideal 度量，
+    /// 收敛瞬间清晰文字与粒子位置差几个 DIP。
+    /// </summary>
+    public TextFormattingMode FormattingMode { get; set; } = TextFormattingMode.Display;
+
+    /// <summary>清空位图缓存（换歌 / 卡片重建）：不复用会把上一首的墨迹叠进目标点。</summary>
+    public void Reset()
+    {
+        _rtb = null;
+        _pixelWidth = 0;
+        _pixelHeight = 0;
+        _rtbScale = 0;
+        _candidates.Clear();
+    }
 
     /// <summary>字体 / 字号 / 宽度变化时采样结果不可复用，调用方重建实例即可。</summary>
     public bool TrySample(string text, FontFamily font, double fontSize, FontWeight weight,
@@ -46,6 +65,8 @@ public sealed class ParticleTextSampler
                 typeface,
                 Math.Max(8, fontSize),
                 Brushes.White,
+                null,
+                FormattingMode,
                 dpi.PixelsPerDip)
             {
                 MaxTextWidth = width
@@ -73,6 +94,9 @@ public sealed class ParticleTextSampler
             {
                 dc.DrawText(formatted, new Point(0, 0));
             }
+            // RenderTargetBitmap.Render 是累加的：不 Clear 会把上一句的墨迹留在位图里，
+            // 连续换句后约 1/3 粒子会收敛到旧歌词笔画（P0-1）。
+            _rtb.Clear();
             _rtb.Render(visual);
 
             // 位图按 64 像素对齐分配，行步长必须用对齐后的宽度；实际扫描仍只看 pixelWidth×pixelHeight。
@@ -94,31 +118,31 @@ public sealed class ParticleTextSampler
 
             int area = pixelWidth * pixelHeight;
             int sampleStep = area > 160_000 ? 3 : (area > 60_000 ? 2 : 1);
-            var points = new List<Point>(Math.Min(ink, MaxCandidatePoints));
+            _candidates.Clear();
 
-            for (int y = 0; y < pixelHeight && points.Count < MaxCandidatePoints; y += sampleStep)
+            for (int y = 0; y < pixelHeight && _candidates.Count < MaxCandidatePoints; y += sampleStep)
             {
                 int row = y * stride;
-                for (int x = 0; x < pixelWidth && points.Count < MaxCandidatePoints; x += sampleStep)
+                for (int x = 0; x < pixelWidth && _candidates.Count < MaxCandidatePoints; x += sampleStep)
                 {
                     if (_pixels[row + x * 4 + 3] <= AlphaThreshold) continue;
-                    points.Add(new Point((x + 0.5) / scale, (y + 0.5) / scale));
+                    _candidates.Add(new Point((x + 0.5) / scale, (y + 0.5) / scale));
                 }
             }
 
-            if (points.Count == 0) return false;
-            if (points.Count > wanted)
+            if (_candidates.Count == 0) return false;
+            if (_candidates.Count > wanted)
             {
                 // 部分 Fisher–Yates：只把前 wanted 个洗成随机样本，避免“前几行全取、后面没有”。
                 for (int i = 0; i < wanted; i++)
                 {
-                    int j = i + random.Next(points.Count - i);
-                    (points[i], points[j]) = (points[j], points[i]);
+                    int j = i + random.Next(_candidates.Count - i);
+                    (_candidates[i], _candidates[j]) = (_candidates[j], _candidates[i]);
                 }
-                points.RemoveRange(wanted, points.Count - wanted);
+                _candidates.RemoveRange(wanted, _candidates.Count - wanted);
             }
 
-            targets = points;
+            targets = _candidates;
             return true;
         }
         catch (Exception ex)
@@ -133,10 +157,12 @@ public sealed class ParticleTextSampler
     {
         int quantumWidth = ((pixelWidth + BitmapQuantum - 1) / BitmapQuantum) * BitmapQuantum;
         int quantumHeight = ((pixelHeight + BitmapQuantum - 1) / BitmapQuantum) * BitmapQuantum;
-        if (_rtb is not null && _pixelWidth == quantumWidth && _pixelHeight == quantumHeight) return;
+        bool sameScale = Math.Abs(_rtbScale - scale) < 1e-6;
+        if (_rtb is not null && _pixelWidth == quantumWidth && _pixelHeight == quantumHeight && sameScale) return;
 
         _pixelWidth = quantumWidth;
         _pixelHeight = quantumHeight;
+        _rtbScale = scale;
         _rtb = new RenderTargetBitmap(quantumWidth, quantumHeight, 96 * scale, 96 * scale, PixelFormats.Pbgra32);
     }
 }

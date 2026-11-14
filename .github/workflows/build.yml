@@ -33,11 +33,12 @@ jobs:
         shell: pwsh
         run: |
           $expected = @("builtin.infotext", "builtin.buttons", "builtin.command", "builtin.chat", "builtin.dropstation", "builtin.media", "builtin.lyrics", "builtin.account")
+          $hostVersion = (Get-Content Directory.Build.props -Raw).Split("<Version>")[1].Split("</Version>")[0]
           foreach ($id in $expected) {
             $path = "bin/Release/plugins/cards/$id/manifest.json"
             if (-not (Test-Path $path)) { throw "missing manifest: $path" }
             $m = Get-Content $path -Raw | ConvertFrom-Json
-            if ($m.version -ne (Get-Content Directory.Build.props -Raw).Split("<Version>")[1].Split("</Version>")[0]) {
-              throw "manifest version mismatch: $path = $($m.version)"
-            }
+            # 2.48.1：卡片版本独立（x.y.z），appVersion 才是本次构建匹配的宿主版本。
+            if ($m.version -notmatch '^\d+\.\d+\.\d+') { throw "card version invalid: $path = $($m.version)" }
+            if ($m.appVersion -ne $hostVersion) { throw "appVersion mismatch: $path = $($m.appVersion) / host $hostVersion" }
           }

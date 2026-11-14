@@ -14,13 +14,14 @@ namespace MirrorpondHUD.Cards;
 /// </summary>
 internal sealed class CardPluginHandle
 {
-    public CardPluginHandle(string id, string name, string version,
+    public CardPluginHandle(string id, string name, string version, string appVersion,
                             string sourceDirectory, string shadowDirectory,
                             AssemblyLoadContext context, ICardModule module)
     {
         Id = id ?? "";
         Name = name ?? "";
         Version = version ?? "";
+        AppVersion = appVersion ?? "";
         SourceDirectory = sourceDirectory ?? "";
         ShadowDirectory = shadowDirectory ?? "";
         Context = context;
@@ -30,6 +31,8 @@ internal sealed class CardPluginHandle
     public string Id { get; private set; }
     public string Name { get; private set; }
     public string Version { get; private set; }
+    /// <summary>2.48.1：构建这张卡时匹配的宿主版本（manifest.appVersion）。</summary>
+    public string AppVersion { get; private set; }
     public string SourceDirectory { get; private set; }
     public string ShadowDirectory { get; private set; }
 
@@ -516,12 +519,13 @@ internal static class CardPluginLoader
                 id,
                 Safe(manifest.name),
                 Safe(manifest.version),
+                Safe(manifest.appVersion),
                 dir,
                 shadowDir,
                 context,
                 module);
 
-            Log.Info($"已加载卡片插件 {handle.Name} {handle.Version}（Kind={module.Kind}，entry={entryType}，{(handle.IsTextOnly ? "文字卡" : "富内容卡")}，{(string.IsNullOrEmpty(shadowDir) ? "源目录（未复制）" : "影子副本")}{(string.IsNullOrWhiteSpace(manifest.author)
+            Log.Info($"已加载卡片插件 {handle.Name} {handle.Version}（app={handle.AppVersion}，Kind={module.Kind}，entry={entryType}，{(handle.IsTextOnly ? "文字卡" : "富内容卡")}，{(string.IsNullOrEmpty(shadowDir) ? "源目录（未复制）" : "影子副本")}{(string.IsNullOrWhiteSpace(manifest.author)
                          ? ""
                          : $"，author={Safe(manifest.author)}")}）");
             return handle;
@@ -764,6 +768,8 @@ internal static class CardPluginLoader
         public string id = "";
         public string name = "";
         public string version = "";
+        /// <summary>2.48.1：与宿主版本匹配的构建标记；旧插件缺失时为空。</summary>
+        public string appVersion = "";
         public int apiVersion;
         public string entryType = "";
         public string assembly = "";
