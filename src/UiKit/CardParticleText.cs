@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Windows;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using System.Windows.Threading;
 using MirrorpondHUD.Core;
 
@@ -27,6 +28,7 @@ public sealed class CardParticleText : FrameworkElement
 {
     const double FrameMs = 33.0;
     const double SnapDistance = 0.6;
+    const double FadeMs = 160.0;
 
     readonly DispatcherTimer _timer;
     readonly Stopwatch _clock = new();
@@ -36,6 +38,7 @@ public sealed class CardParticleText : FrameworkElement
 
     Brush _brush = Brushes.White;
     bool _playing;
+    bool _fading;
     double _speed = 1.0;
     double _size = 2.2;
 
@@ -113,6 +116,8 @@ public sealed class CardParticleText : FrameworkElement
         }
         if (targets.Count < 8) return ParticlePlayResult.Unavailable;
 
+        // 上一轮可能正在淡出：新一句立即接管，清掉透明度动画，避免带着半透明播放。
+        CancelFade();
         bool firstPool = !_field.HasPool;
         if (firstPool)
         {
@@ -154,6 +159,7 @@ public sealed class CardParticleText : FrameworkElement
     /// <summary>取消本轮（不发 <see cref="Settled"/>；调用方自己决定文字状态）。</summary>
     public void Stop()
     {
+        CancelFade();
         _playing = false;
         _timer.Stop();
         _clock.Stop();
@@ -175,12 +181,38 @@ public sealed class CardParticleText : FrameworkElement
 
     void Finish(string reason)
     {
-        _playing = false;
+        if (_fading) return;
+
+        // 先让宿主把普通文字显示出来，粒子在文字上方淡出。直接隐藏粒子会像“啪”地
+        // 换成文字；淡出给眼睛一个收敛后的余韵，同时不会出现空白帧。
+        _fading = true;
         _timer.Stop();
         _clock.Stop();
-        Visibility = Visibility.Hidden;
-        Log.Debug($"粒子聚字本轮结束: {reason}");
+        Log.Debug($"粒子聚字本轮结束: {reason}（淡出 {FadeMs:0}ms）");
         Settled?.Invoke();
+
+        var fade = new DoubleAnimation(Opacity, 0, TimeSpan.FromMilliseconds(FadeMs))
+        {
+            FillBehavior = FillBehavior.Stop
+        };
+        fade.Completed += (s, e) =>
+        {
+            if (!_fading) return;
+            _fading = false;
+            _playing = false;
+            Visibility = Visibility.Hidden;
+            BeginAnimation(OpacityProperty, null);
+            Opacity = 1;
+        };
+        BeginAnimation(OpacityProperty, fade);
+    }
+
+    void CancelFade()
+    {
+        if (!_fading) return;
+        _fading = false;
+        BeginAnimation(OpacityProperty, null);
+        Opacity = 1;
     }
 
     protected override void OnRender(DrawingContext dc)

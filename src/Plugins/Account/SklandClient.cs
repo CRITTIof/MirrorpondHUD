@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Net;
@@ -85,6 +85,27 @@ internal static class SklandJson
         && value.TryGetInt64(out long number)
             ? number
             : 0;
+
+    /// <summary>同 <see cref="Long"/>，但数字字符串也接受（终末地 curStamina / maxStamina 就是字符串）。</summary>
+    public static long LongLoose(JsonElement obj, string name)
+    {
+        if (obj.ValueKind != JsonValueKind.Object || !obj.TryGetProperty(name, out JsonElement value)) return 0;
+        if (value.ValueKind == JsonValueKind.Number)
+            return value.TryGetInt64(out long number) ? number : 0;
+        if (value.ValueKind != JsonValueKind.String) return 0;
+        return long.TryParse(value.GetString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out long parsed)
+            ? parsed
+            : 0;
+    }
+
+    /// <summary>取 int，数字 / 数字字符串都接受；缺失或非法给 0（卡片显示 0，不抛）。</summary>
+    public static int IntLoose(JsonElement obj, string name)
+    {
+        long value = LongLoose(obj, name);
+        if (value > int.MaxValue) return int.MaxValue;
+        if (value < int.MinValue) return int.MinValue;
+        return (int)value;
+    }
 
     public static bool Bool(JsonElement obj, string name) =>
         obj.ValueKind == JsonValueKind.Object

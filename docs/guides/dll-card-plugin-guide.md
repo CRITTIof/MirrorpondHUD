@@ -1,4 +1,4 @@
-﻿# DLL 卡片插件开发指南（2.24.0+）
+# DLL 卡片插件开发指南（2.24.0+）
 
 本文面向要在 MirrorpondHUD 里添加**运行时卡片插件**的开发者。插件是一个独立的 .NET 8 WPF 类库（DLL），
 通过 `plugins/cards/<id>/manifest.json` 被宿主加载，可以贡献文字卡或富内容卡，并复用宿主的设置页、
@@ -11,7 +11,7 @@
 > **2.20.0 起没有热插拔 / 热重载**：安装、更新、删除插件都通过替换插件目录并**重启宿主**生效；
 > 没有 `--plugin-dev`，没有插件目录监听，也没有运行期替换注册表。
 >
-> **2.16.0 起，8 张内置卡片本身就是 DLL 插件**（`src/Plugins/*`，manifest id `builtin.*`），宿主不再内置任何
+> **2.16.0 起，9 张内置卡片本身就是 DLL 插件**（`src/Plugins/*`，manifest id `builtin.*`），宿主不再内置任何
 > `ICardModule`；你的用户插件和内置插件走同一条加载路径、同一套契约与宿主服务。
 >
 > **示例工程**：`samples/RuntimeCardExample`（最小文字卡）与 `samples/UiKitGallery`
@@ -22,11 +22,11 @@
 
 ## 0. 内置卡片就是插件（2.16.0+）
 
-从 2.16.0 起，宿主程序集里**没有**任何具体卡片实现：信息与文本 / 命令行 / 媒体 / AI 对话 / 文件中转站 / 按钮演示
-8 张内置卡都在 `src/Plugins/<Name>/` 里，各自编成 `MirrorpondHUD.Cards.<Name>.dll` + `manifest.json`
+从 2.16.0 起，宿主程序集里**没有**任何具体卡片实现：信息与文本 / 数据仪表 / 命令行 / 媒体 / 歌词 / 森空岛账号 / AI 对话 / 文件中转站 / 按钮演示
+9 张内置卡都在 `src/Plugins/<Name>/` 里，各自编成 `MirrorpondHUD.Cards.<Name>.dll` + `manifest.json`
 （id `builtin.*`，`apiVersion=2`）。宿主构建 / 发布时把它们复制到 `<exe>/plugins/cards/builtin.*/`，
 启动时和用户插件一起由 `CardPluginLoader.LoadAll()` 加载；干净环境的启动日志是
-「已注册卡片模块 6 个（内置 0，运行时插件 6）」。
+「已注册卡片模块 9 个（内置 0，运行时插件 9）」。
 
 对你的插件意味着：
 
@@ -397,7 +397,7 @@ control.ApplyStyle(context.Settings.Style, context.Settings.Overlay.CornerRadius
 | `CardMediaView` + `MediaSettings` | `Bind(settings)`、`Play/Pause`、`ShowPoster`、`HandleHotkey`、`ApplyStyle` | 图片 / 动图 / 视频 |
 | `CardTable` | `AddColumn` / `AddRow` / `ItemsSource` / `SortBy` / `SelectedItem` / `SelectionMode` / `ItemActivated` / `SetEmptyText` | 虚拟化表格 |
 | `CardBadge` / `CardTag` / `CardMetricTile` | `Text` / `Tone` / `Value` / `Trend` / `ApplyStyle` | 徽标 / 标签 / 指标块 |
-| `CardGauge` / `CardProgressRing` | `Value`、`Label`、`Unit`、`ValueFormat`、`ApplyStyle` | 仪表 / 圆环 |
+| `CardGauge` / `CardProgressRing` | `Value`、`Label`、`Unit`、`ValueFormat`、`Cap`、`ApplyStyle` | 仪表 / 圆环（`Cap` 选直角/圆角） |
 | `CardSparkline` / `CardLineChart` / `CardBarChart` | `SetValues` / `Series` / `Labels` / `ApplyStyle` | 趋势 / 折线 / 柱状 |
 | `CardTree` / `CardTimeline` | `AddRoot` / `Add` / `SelectedItem` / `ItemActivated` / `ApplyStyle` | 树 / 时间线 |
 | `CardModal` / `CardDialog` | `Show(host)` / `ShowAsync(host)` / `Close` / `ApplyStyle` | 卡片内模态 |
@@ -494,8 +494,9 @@ view.Bind(media);
 | `CardBadge` | `new CardBadge(text, tone)`、`Text`、`Tone` | 状态、计数、只读标记 |
 | `CardTag` | `new CardTag(text, tone)`、`Removable`、`Removed` | 胶囊标签；可带“×”移除 |
 | `CardMetricTile` | `Title` / `Value` / `Unit` / `Delta` / `Caption` / `Icon` / `Trend` / `Tone` | 监控 KPI 块：大数值 + 趋势 |
-| `CardGauge` | `Value` / `Minimum` / `Maximum` / `Label` / `Unit` / `ValueFormat` | 280° 单值仪表 |
-| `CardProgressRing` | `Value` / `Label` / `ShowValue` / `RingThickness` / `ValueFormat` | 圆环进度 / 配额 / 完成度 |
+| `CardGauge` | `Value` / `Minimum` / `Maximum` / `Label` / `Unit` / `ValueFormat` | 240° 单值仪表 |
+| `CardProgressRing` | `Value` / `Label` / `ShowValue` / `RingThickness` / `ValueFormat` / `Cap` | 圆环进度 / 配额 / 完成度；`Cap=Flat` 直角、`Round` 圆角 |
+| `CardProgressBar` | `Value`（0–1）/ `ForcedSegmented` / `BarThickness` / `SquareCap` / `ApplyStyle` | 分段 / 实心连续进度条 |
 
 表格示例（`CardTableItem` 按列下标放 Cells；也可以用 `ItemsSource` + 自定义列 `Value`）：
 
@@ -909,6 +910,7 @@ Lucide 负责全部卡片 / 设置页图标；ReiconFont 只保留键帽字形�
 | `ICardDefaultProvider` | 插件 → 宿主 | 2.29.0：模块自报“全新配置里的默认卡片”；不实现就不进默认配置 |
 | `ICardRuntimeSettingsMerge` | 插件 → 宿主 | 卡片有绕过设置窗直接写 live settings 的运行时字段（对话模式）时，保存前做三方合并 |
 | `ICardSelfTest` | 插件 → 宿主 | 插件自带回归；`--selftest` 会逐个调用，返回 null / 空串表示通过 |
+| `ICardMetricsHost` | 宿主 → 插件 | 可选能力：读取宿主当前 `MetricsSnapshot`（实时 CPU/GPU/内存/磁盘）。富内容卡用 `context.Host as ICardMetricsHost` 探测，截图 / 设置预览拿不到时回落 `CardRenderContext.Snapshot` |
 
 ```csharp
 public sealed class MyCard : RichCardModuleBase, ICardSelfTest, ICardPresetSource
@@ -1213,6 +1215,11 @@ public interface ICardHost
     void RequestLayout();
     bool SaveSettings();
     ICardShellService Shell { get; }
+}
+
+public interface ICardMetricsHost
+{
+    MetricsSnapshot Snapshot { get; }   // 可能为 null：宿主尚未完成首轮采样
 }
 
 public interface ICardShellService

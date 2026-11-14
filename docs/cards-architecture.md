@@ -1,7 +1,7 @@
-﻿# 卡片模块化：现在的实现
+# 卡片模块化：现在的实现
 
 > 目标：把「桌面信息叠层」做成一组**可添加、可删除、可排序**的卡片。
-> **2.16.0 起，6 张内置卡片本身就是 DLL 插件**（`src/Plugins/<Name>/`，manifest id `builtin.*`）；宿主程序集里
+> **2.16.0 起，9 张内置卡片本身就是 DLL 插件**（`src/Plugins/<Name>/`，manifest id `builtin.*`）；宿主程序集里
 > 没有任何具体卡片实现，只保留加载器 / 注册表 / 契约 / 共享控件。用户插件与内置插件走同一条加载路径。
 
 ## 0. 2.16.0 架构速览
@@ -11,13 +11,14 @@
 | 插件契约 | `src/Contracts/Cards/` | `ICardModule` / `IRichCardModule` / `CardModuleBase` / `RichCardModuleBase` / 设置区块契约 / `ICardHost` / `CardHostServices.cs`（通用宿主服务） |
 | 通用配置 / 工具 | `src/Contracts/Core/` | `Settings`（通用配置）、`Json` / `Log` / `AsyncProcess`（public 供插件使用）、`SecretStore`（DPAPI，插件与宿主共用） |
 | 共享控件 | `src/UiKit/` | `CardButton` / `CardList` / `CardStatus` / `CardHeader` / `CardInput` / `CardTextBox` / `CardDropOverlay` / `CliUi` / 表单控件 `CardFormControls.cs` / 图标字体 `CardIcon` + `LucideIcons`（Lucide ISC）/ 数据展示控件 `CardDataControls.cs`（2.17.0）/ 图表 / 树 / 时间线 `CardChartControls.cs` + `CardTreeTimeline.cs`（2.18.0）/ 浮层与交互 `CardOverlayControls.cs`（2.19.0）/ 媒体控件 `Media/CardMediaView.cs` + `Media/MediaSettings.cs` |
-| 内置卡片 | `src/Plugins/{InfoText,Buttons,Command,Chat,Media,DropStation}/` | 6 张内置卡，各含 `plugin.csproj` + `manifest.json`（id `builtin.*`、`apiVersion=2`），编成 `MirrorpondHUD.Cards.*.dll` |
+| 内置卡片 | `src/Plugins/{InfoText,Data,Buttons,Command,Chat,Media,DropStation,Lyrics,Account}/` | 9 张内置卡，各含 `plugin.csproj` + `manifest.json`（id `builtin.*`、`apiVersion=2`），编成 `MirrorpondHUD.Cards.*.dll` |
 | 宿主 | `src/App.xaml.cs`、`src/Cards/`、`src/Ui/`、`src/Core/`、`src/Metrics/`、`src/Text/` | 加载器 / 注册表 / 配置模型、叠层窗口与设置页、采样 / 模板等宿主服务；不含具体卡片 |
-| 发布 | `MirrorpondHUD.csproj` | 构建 6 个插件工程并复制到 `<exe>/plugins/cards/builtin.*/`；single-file publish 同样复制 |
+| 发布 | `MirrorpondHUD.csproj` | 构建 9 个插件工程并复制到 `<exe>/plugins/cards/builtin.*/`；single-file publish 同样复制 |
 
 宿主侧与「具体卡片」解耦的关键契约：
 
 - **`ICardHost`**：状态目录 / 重画 / 布局 / `bool SaveSettings()` / `ICardShellService Shell`；
+- **`ICardMetricsHost`**：2.49.1 新增的可选能力，富内容卡读取宿主当前 `MetricsSnapshot`；截图 / 预览拿不到时回落 `CardRenderContext.Snapshot`；
 - **`CardHostServices.cs`**：`ICardShellService`（剪贴板 / 图标 / 拖出 / 打开 / 定位）、`ICardEditorCommit`、
   `ICardScreenshotProvider`、`ICardPresetSource` + `CardPreset`、`ICardRuntimeSettingsMerge`、`ICardSelfTest`；
 - 宿主实现：`src/Ui/CardShellService.cs`；`CardEditor` / `SettingsWindow` / `Screenshots` 分别通过上述契约与插件交互。

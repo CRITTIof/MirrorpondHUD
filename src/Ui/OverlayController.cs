@@ -224,6 +224,14 @@ public sealed class OverlayController : IDisposable
     public Settings CurrentSettings => _settings;
 
     /// <summary>
+    /// 当前采样快照（供 <see cref="ICardMetricsHost"/> 的可选宿主能力读取）。
+    /// 只读：卡片拿到的是采样线程产出的不可变快照，不要往回写。
+    /// </summary>
+    // 首轮采样回来之前 LastSnapshot 是空对象（Warmup=false），直接给数据卡会把 0 当真值；
+    // 无快照返回 null，富内容按“预热”显示「—」。
+    internal MetricsSnapshot CurrentSnapshot => _render.HasSnapshot ? _render.LastSnapshot : null;
+
+    /// <summary>
     /// 当前实际生效的毛玻璃状态：取第一张有窗口的卡片（同一次运行里各卡片的实现一致，
     /// 只是降级时机可能差一帧）。设置窗用它显示「当前实际」，不再只按用户选的下拉框猜。
     /// 还没有卡片窗口时返回「未启用」。
@@ -525,7 +533,9 @@ public sealed class OverlayController : IDisposable
         try
         {
             slot.Content = slot.Rich.CreateContent(
-                new CardRenderContext(_settings, _render.LastSnapshot, _keys, slot.Config, null, slot.Host));
+                new CardRenderContext(_settings,
+                    _render.HasSnapshot ? _render.LastSnapshot : null,
+                    _keys, slot.Config, null, slot.Host));
             if (slot.Content is not null)
                 CardTextStyle.ApplyRichText(_settings.Style, slot.Content);
         }

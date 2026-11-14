@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Text.Json;
@@ -17,14 +17,26 @@ namespace MirrorpondHUD.Cards;
 /// <summary>账号卡设置，存在 <c>CardSettings.Extras["account"]</c>。凭据只保存在本地配置。</summary>
 public sealed class AccountExtras
 {
+    public const string GameArknights = "arknights";
+    public const string GameEndfield = "endfield";
+
     public string Cred = "";
     public string Salt = "";
     public string Uid = "";
+    /// <summary>卡片显示哪个游戏：arknights / endfield。只显示一个，未选中的游戏完全不请求。</summary>
+    public string Game = GameArknights;
+
+    /// <summary>只允许两个已知游戏；空 / 未知值回落到方舟，避免脏配置让卡片变成空白。</summary>
+    public static string NormalizeGame(string value) =>
+        string.Equals((value ?? "").Trim(), GameEndfield, StringComparison.OrdinalIgnoreCase)
+            ? GameEndfield
+            : GameArknights;
 }
 
 /// <summary>
-/// 森空岛账号状态卡：用户自行提供 cred/salt，只读拉取 binding + player/info 与终末地 card/detail。
-/// 不实现签到/战斗/写接口；两个游戏各自解析、各自失败，原因进对应区块状态行与日志。
+/// 森空岛账号状态卡：用户自行提供 cred/salt，只读拉取所选游戏的动态数据。
+/// 方舟走 player/info，终末地走 binding + teenager + card/detail；不实现签到/战斗/写接口。
+/// 只显示一个游戏（<see cref="AccountExtras.Game"/>），失败原因进卡片状态行与日志。
 /// </summary>
 public sealed class AccountCard : RichCardModuleBase, ICardSettingsModule, ICardEditorSection,
                                   ICardSelfTest, ICardSummary
@@ -47,6 +59,7 @@ public sealed class AccountCard : RichCardModuleBase, ICardSettingsModule, ICard
         extras.Cred = (extras.Cred ?? "").Trim();
         extras.Salt = (extras.Salt ?? "").Trim();
         extras.Uid = (extras.Uid ?? "").Trim();
+        extras.Game = AccountExtras.NormalizeGame(extras.Game);
         config.SetExtras(SettingsKey, extras);
     }
 
@@ -56,11 +69,30 @@ public sealed class AccountCard : RichCardModuleBase, ICardSettingsModule, ICard
         var panel = new StackPanel { Margin = new Thickness(0, 6, 0, 0) };
         panel.Children.Add(new TextBlock
         {
-            Text = "只读展示明日方舟与终末地数据，不会签到或修改账号。点「扫码登录」用森空岛 App 扫一下即可，不用再找浏览器请求头。",
+            Text = "只读展示所选游戏的动态数据，不会签到或修改账号。点「扫码登录」用森空岛 App 扫一下即可，不用再找浏览器请求头。",
             TextWrapping = TextWrapping.Wrap,
             Opacity = 0.65,
             Margin = new Thickness(0, 0, 0, 6)
         });
+
+        // 只显示一个游戏：切换后 Extras 变化 → 宿主重建卡片，未选中的游戏完全不会发起请求。
+        var game = new ComboBox
+        {
+            Width = 200,
+            HorizontalAlignment = HorizontalAlignment.Left,
+            Margin = new Thickness(0, 0, 0, 2)
+        };
+        game.Items.Add("明日方舟");
+        game.Items.Add("终末地");
+        game.SelectedIndex = AccountExtras.NormalizeGame(extras.Game) == AccountExtras.GameEndfield ? 1 : 0;
+        game.SelectionChanged += (s, e) =>
+        {
+            extras.Game = game.SelectedIndex == 1 ? AccountExtras.GameEndfield : AccountExtras.GameArknights;
+            config.SetExtras(SettingsKey, extras);
+            onChanged?.Invoke();
+        };
+        panel.Children.Add(Label("显示游戏"));
+        panel.Children.Add(game);
 
         var loginState = new TextBlock { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 0, 0), Opacity = 0.6 };
         var scan = new Button { Content = "扫码登录", Padding = new Thickness(10, 3, 10, 3), HorizontalAlignment = HorizontalAlignment.Left };
@@ -179,23 +211,43 @@ public sealed class AccountCard : RichCardModuleBase, ICardSettingsModule, ICard
     public string Summary(CardSettings config)
     {
         AccountExtras extras = config is null ? new AccountExtras() : config.ExtrasAs<AccountExtras>(SettingsKey);
-        return string.IsNullOrWhiteSpace(extras.Uid) ? "森空岛 · 未绑定" : "森空岛 · " + extras.Uid;
+        if (AccountExtras.NormalizeGame(extras.Game) == AccountExtras.GameEndfield) return "森空岛 · 终末地";
+        return string.IsNullOrWhiteSpace(extras.Uid) ? "森空岛 · 明日方舟 · 未绑定" : "森空岛 · 明日方舟 · " + extras.Uid;
     }
 
     public string RunSelfTest()
     {
         try
         {
-            // 方舟：昵称在 status.name；六星只认 charInfoMap[charId].rarity（0 基，5 = 六星）。
+            // 显示游戏：只允许 arknights / endfield，脏值回落到方舟。
+            if (new AccountExtras().Game != AccountExtras.GameArknights) return "账号卡：Game 默认值不是 arknights";
+            if (AccountExtras.NormalizeGame(" ENDFIELD ") != AccountExtras.GameEndfield)
+                return "账号卡：Game 归一化没有识别终末地";
+            if (AccountExtras.NormalizeGame("unknown") != AccountExtras.GameArknights)
+                return "账号卡：未知 Game 没有回落到方舟";
+            var gameCard = new CardSettings { Kind = "account" };
+            gameCard.SetExtras(AccountCard.SettingsKey, new AccountExtras { Game = "ENDFIELD" });
+            new AccountCard().InitializeCard(gameCard);
+            if (gameCard.ExtrasAs<AccountExtras>(AccountCard.SettingsKey).Game != AccountExtras.GameEndfield)
+                return "账号卡：InitializeCard 没有归一化 Game";
+
+            // 方舟：昵称在 status.name；六星只认 charInfoMap[charId].rarity（0 基，5 = 六星）；
+            // 动态数据（理智上限 / 每日 / 每周 / 剿灭 / 公招）缺字段时给 0，仍可正常显示。
             // char_9 不在 chars 里，不应被计入；chars[].rarity 恒为 0，也不能被当成六星。
             const string arkSample = """
-                {"code":0,"data":{"status":{"name":"芮星阑#0822","level":120,"uid":"12345678","ap":{"current":42,"completeRecoveryTime":1760000000}},"chars":[{"charId":"char_1","rarity":0},{"charId":"char_2","rarity":0},{"charId":"char_3","rarity":0}],"charInfoMap":{"char_1":{"rarity":5},"char_2":{"rarity":3},"char_3":{"rarity":5},"char_9":{"rarity":5}}}}
+                {"code":0,"data":{"status":{"name":"芮星阑#0822","level":120,"uid":"12345678","ap":{"current":181,"max":199,"completeRecoveryTime":1760000000}},"routine":{"daily":{"current":3,"total":5},"weekly":{"current":9,"total":12}},"campaign":{"reward":{"current":0,"total":1750}},"recruit":[{"startTs":0,"finishTs":4102444800,"state":0},{"startTs":0,"finishTs":4102444800,"state":0},{"startTs":0,"finishTs":0,"state":0},{"startTs":0,"finishTs":0,"state":0}],"chars":[{"charId":"char_1","rarity":0},{"charId":"char_2","rarity":0},{"charId":"char_3","rarity":0}],"charInfoMap":{"char_1":{"rarity":5},"char_2":{"rarity":3},"char_3":{"rarity":5},"char_9":{"rarity":5}}}}
                 """;
             AccountSnapshot ark = AccountSnapshot.Parse(arkSample, out string arkError);
             if (arkError is not null || ark is null) return "账号卡：方舟快照解析失败: " + (arkError ?? "空快照");
             if (ark.NickName != "芮星阑#0822") return "账号卡：昵称没有从 data.status.name 读取";
             if (ark.DisplayName != "Dr.芮星阑#0822") return "账号卡：方舟大字前缀不是 Dr.";
             if (ark.Level != 120 || ark.Uid != "12345678") return "账号卡：方舟等级 / UID 解析失败";
+            if (ark.ApCurrent != 181 || ark.ApMax != 199) return "账号卡：理智 current / max 解析失败";
+            if (ark.DailyCurrent != 3 || ark.DailyTotal != 5) return "账号卡：每日任务解析失败";
+            if (ark.WeeklyCurrent != 9 || ark.WeeklyTotal != 12) return "账号卡：每周任务解析失败";
+            if (ark.CampaignCurrent != 0 || ark.CampaignTotal != 1750) return "账号卡：剿灭周奖励解析失败";
+            if (ark.RecruitSlots != 4 || ark.RecruitBusy != 2) return "账号卡：公招槽位 / 进行中数量解析失败";
+            if (string.IsNullOrEmpty(ark.RecruitNextAt)) return "账号卡：公招最近完成时间没有解析";
             if (ark.CharCount != 3) return "账号卡：干员数量没有保留";
             if (ark.SixStarCount != 2) return $"账号卡：charInfoMap 六星映射错误（得到 {ark.SixStarCount}，期望 2）";
             if (!ark.SixStarReliable) return "账号卡：charInfoMap 存在时六星数应标记为可信";
@@ -210,14 +262,21 @@ public sealed class AccountCard : RichCardModuleBase, ICardSettingsModule, ICard
             if (legacy.SixStarReliable) return "账号卡：缺失 charInfoMap 时六星数不应标记为可信";
             if (legacy.SixStarCount != 1) return "账号卡：缺失 charInfoMap 时没有按 chars[].rarity 兜底";
 
-            // 终末地：data.detail.base 解析。
+            // 终末地：base + 动态数据；curStamina / maxStamina 在真实响应里是字符串，必须容错。
             const string endfieldSample = """
-                {"code":0,"data":{"detail":{"base":{"name":"芮星阑","level":57,"worldLevel":3,"charNum":12,"weaponNum":4,"docNum":2,"serverName":"官服","roleId":"1459015012"},"chars":[{},{},{}]}}}
+                {"code":0,"data":{"detail":{"base":{"name":"芮星阑","level":57,"worldLevel":3,"charNum":12,"weaponNum":4,"docNum":2,"serverName":"官服","roleId":"1459015012"},"dungeon":{"curStamina":"394","maxStamina":"354","maxTs":"0"},"dailyMission":{"dailyActivation":40,"maxDailyActivation":100},"weeklyMission":{"score":7,"total":10},"bpSystem":{"curLevel":10,"maxLevel":60},"seekSuspicion":{"count":8660,"total":200000},"domain":[{},{}],"chars":[{},{},{}]}}}
                 """;
             EndfieldSnapshot endfield = EndfieldSnapshot.Parse(endfieldSample, out string endfieldError);
             if (endfieldError is not null || endfield is null) return "账号卡：终末地 base 解析失败";
             if (endfield.DisplayName != "Endmin.芮星阑") return "账号卡：终末地大字前缀不是 Endmin.";
             if (endfield.Level != 57 || endfield.WorldLevel != 3) return "账号卡：终末地等级 / 世界等级解析失败";
+            if (endfield.StaminaCurrent != 394 || endfield.StaminaMax != 354)
+                return "账号卡：终末地理智（字符串数字）解析失败";
+            if (endfield.DailyCurrent != 40 || endfield.DailyTotal != 100) return "账号卡：终末地每日活跃解析失败";
+            if (endfield.WeeklyCurrent != 7 || endfield.WeeklyTotal != 10) return "账号卡：终末地每周任务解析失败";
+            if (endfield.BpLevel != 10 || endfield.BpMaxLevel != 60) return "账号卡：终末地通行证等级解析失败";
+            if (endfield.SeekCount != 8660 || endfield.SeekTotal != 200000) return "账号卡：终末地蚀像寻遗解析失败";
+            if (endfield.DomainCount != 2) return "账号卡：终末地地区数量解析失败";
             if (endfield.CharCount != 12 || endfield.WeaponNum != 4 || endfield.DocNum != 2)
                 return "账号卡：终末地干员 / 武器 / 密档数量解析失败";
             if (endfield.ServerName != "官服" || endfield.RoleId != "1459015012")
@@ -279,11 +338,27 @@ public sealed class AccountSnapshot
     public int Level;
     public string Uid = "";
     public int ApCurrent;
+    /// <summary>理智上限（data.status.ap.max）；缺失时为 0，UI 只显示当前值。</summary>
+    public int ApMax;
     public string ApRecoverAt = "";
     public int CharCount;
     public int SixStarCount;
     /// <summary>六星数是否来自可信来源（charInfoMap）；false 时 UI 显示「—」而不是假的 0。</summary>
     public bool SixStarReliable;
+
+    // ===== 动态数据（优先于等级 / 角色数展示） =====
+    public int DailyCurrent;
+    public int DailyTotal;
+    public int WeeklyCurrent;
+    public int WeeklyTotal;
+    public int CampaignCurrent;
+    public int CampaignTotal;
+    /// <summary>公开招募槽位总数（data.recruit 数组长度）。</summary>
+    public int RecruitSlots;
+    /// <summary>finishTs 还没到的槽位数（不猜 state 语义，只用时间判断“进行中”）。</summary>
+    public int RecruitBusy;
+    /// <summary>最近一次公招完成时间（本地 HH:mm）；没有进行中的槽位时为空。</summary>
+    public string RecruitNextAt = "";
 
     /// <summary>卡片大字：Dr. + 游戏内玩家名（真实值在 data.status.name）。</summary>
     public string DisplayName => "Dr." + (string.IsNullOrWhiteSpace(NickName) ? "未知账号" : NickName);
@@ -308,7 +383,8 @@ public sealed class AccountSnapshot
 
             if (status.TryGetProperty("ap", out JsonElement ap))
             {
-                snapshot.ApCurrent = SklandJson.Int(ap, "current");
+                snapshot.ApCurrent = SklandJson.IntLoose(ap, "current");
+                snapshot.ApMax = SklandJson.IntLoose(ap, "max");
                 long ts = SklandJson.Long(ap, "completeRecoveryTime");
                 if (ts > 0)
                 {
@@ -323,6 +399,25 @@ public sealed class AccountSnapshot
                     }
                 }
             }
+
+            // 每日 / 每周任务：数值可能是字符串，统一走 IntLoose。
+            if (data.TryGetProperty("routine", out JsonElement routine) && routine.ValueKind == JsonValueKind.Object)
+            {
+                ReadPair(routine, "daily", out snapshot.DailyCurrent, out snapshot.DailyTotal);
+                ReadPair(routine, "weekly", out snapshot.WeeklyCurrent, out snapshot.WeeklyTotal);
+            }
+
+            // 剿灭周奖励：data.campaign.reward = { current, total }。
+            if (data.TryGetProperty("campaign", out JsonElement campaign)
+                && campaign.ValueKind == JsonValueKind.Object
+                && campaign.TryGetProperty("reward", out JsonElement reward)
+                && reward.ValueKind == JsonValueKind.Object)
+            {
+                snapshot.CampaignCurrent = SklandJson.IntLoose(reward, "current");
+                snapshot.CampaignTotal = SklandJson.IntLoose(reward, "total");
+            }
+
+            ParseRecruit(data, snapshot);
 
             bool hasCharInfoMap = data.TryGetProperty("charInfoMap", out JsonElement charInfoMap)
                                   && charInfoMap.ValueKind == JsonValueKind.Object;
@@ -370,6 +465,51 @@ public sealed class AccountSnapshot
             return null;
         }
     }
+
+    static void ReadPair(JsonElement parent, string name, out int current, out int total)
+    {
+        current = 0;
+        total = 0;
+        if (!parent.TryGetProperty(name, out JsonElement node) || node.ValueKind != JsonValueKind.Object) return;
+        current = SklandJson.IntLoose(node, "current");
+        total = SklandJson.IntLoose(node, "total");
+    }
+
+    /// <summary>
+    /// 公招 4 个槽位：只用 finishTs 与当前时间判断“进行中”，不猜 state 的枚举语义。
+    /// 这样即使接口换了 state 取值，显示也不会突然全错。
+    /// </summary>
+    static void ParseRecruit(JsonElement data, AccountSnapshot snapshot)
+    {
+        if (!data.TryGetProperty("recruit", out JsonElement recruit) || recruit.ValueKind != JsonValueKind.Array) return;
+
+        long now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        long next = long.MaxValue;
+        foreach (JsonElement slot in recruit.EnumerateArray())
+        {
+            if (slot.ValueKind != JsonValueKind.Object) continue;
+            snapshot.RecruitSlots++;
+            long finish = SklandJson.LongLoose(slot, "finishTs");
+            if (finish <= now) continue;
+            snapshot.RecruitBusy++;
+            if (finish < next) next = finish;
+        }
+        if (next != long.MaxValue) snapshot.RecruitNextAt = FormatClock(next);
+    }
+
+    static string FormatClock(long unixSeconds)
+    {
+        try
+        {
+            return DateTimeOffset.FromUnixTimeSeconds(unixSeconds)
+                .LocalDateTime.ToString("HH:mm", CultureInfo.InvariantCulture);
+        }
+        catch (ArgumentException ex)
+        {
+            Log.Debug($"账号卡时间戳解析失败: {ex.Message}");
+            return "";
+        }
+    }
 }
 
 /// <summary>
@@ -386,6 +526,25 @@ public sealed class EndfieldSnapshot
     public int DocNum;
     public string ServerName = "";
     public string RoleId = "";
+
+    // ===== 动态数据（优先于等级 / 角色数展示） =====
+    /// <summary>detail.dungeon.curStamina / maxStamina：真实响应里是字符串。</summary>
+    public int StaminaCurrent;
+    public int StaminaMax;
+    /// <summary>detail.dailyMission.dailyActivation / maxDailyActivation。</summary>
+    public int DailyCurrent;
+    public int DailyTotal;
+    /// <summary>detail.weeklyMission.score / total。</summary>
+    public int WeeklyCurrent;
+    public int WeeklyTotal;
+    /// <summary>detail.bpSystem.curLevel / maxLevel。</summary>
+    public int BpLevel;
+    public int BpMaxLevel;
+    /// <summary>detail.seekSuspicion.count / total（蚀像寻遗）。</summary>
+    public int SeekCount;
+    public int SeekTotal;
+    /// <summary>detail.domain 的地区数组长度；缺失为 0。</summary>
+    public int DomainCount;
 
     /// <summary>卡片大字：Endmin. + 游戏内玩家名。</summary>
     public string DisplayName => "Endmin." + (string.IsNullOrWhiteSpace(Name) ? "未知账号" : Name);
@@ -420,6 +579,37 @@ public sealed class EndfieldSnapshot
                 RoleId = SklandJson.StringOrNumber(baseInfo, "roleId")
             };
 
+            // 动态数据：curStamina / maxStamina 是字符串，统一走 IntLoose；缺字段给 0 仍可显示。
+            if (detail.TryGetProperty("dungeon", out JsonElement dungeon) && dungeon.ValueKind == JsonValueKind.Object)
+            {
+                snapshot.StaminaCurrent = SklandJson.IntLoose(dungeon, "curStamina");
+                snapshot.StaminaMax = SklandJson.IntLoose(dungeon, "maxStamina");
+            }
+            if (detail.TryGetProperty("dailyMission", out JsonElement daily)
+                && daily.ValueKind == JsonValueKind.Object)
+            {
+                snapshot.DailyCurrent = SklandJson.IntLoose(daily, "dailyActivation");
+                snapshot.DailyTotal = SklandJson.IntLoose(daily, "maxDailyActivation");
+            }
+            if (detail.TryGetProperty("weeklyMission", out JsonElement weekly)
+                && weekly.ValueKind == JsonValueKind.Object)
+            {
+                snapshot.WeeklyCurrent = SklandJson.IntLoose(weekly, "score");
+                snapshot.WeeklyTotal = SklandJson.IntLoose(weekly, "total");
+            }
+            if (detail.TryGetProperty("bpSystem", out JsonElement bp) && bp.ValueKind == JsonValueKind.Object)
+            {
+                snapshot.BpLevel = SklandJson.IntLoose(bp, "curLevel");
+                snapshot.BpMaxLevel = SklandJson.IntLoose(bp, "maxLevel");
+            }
+            if (detail.TryGetProperty("seekSuspicion", out JsonElement seek) && seek.ValueKind == JsonValueKind.Object)
+            {
+                snapshot.SeekCount = SklandJson.IntLoose(seek, "count");
+                snapshot.SeekTotal = SklandJson.IntLoose(seek, "total");
+            }
+            if (detail.TryGetProperty("domain", out JsonElement domain) && domain.ValueKind == JsonValueKind.Array)
+                snapshot.DomainCount = domain.GetArrayLength();
+
             if (snapshot.CharCount <= 0)
                 snapshot.CharCount = ArrayLength(detail, "chars");
             return snapshot;
@@ -437,32 +627,39 @@ public sealed class EndfieldSnapshot
             : 0;
 }
 
-/// <summary>账号卡界面：上方方舟块、下方终末地块；两块各自失败、各自显示原因。</summary>
+/// <summary>
+/// 账号卡界面：只画 <see cref="AccountExtras.Game"/> 选中的那一个游戏。
+/// 动态数据（理智 / 每日 / 每周 / 剿灭 / 通行证 / 蚀像寻遗）走 <see cref="CardProgressBar"/>，
+/// 等级与数量退为小字；失败原因直接写底部状态行。
+/// </summary>
 internal sealed class AccountView : Grid
 {
+    /// <summary>一条进度行：右侧读数字 + 下面一条 CardProgressBar。</summary>
+    sealed class Meter
+    {
+        public TextBlock Value;
+        public CardProgressBar Bar;
+    }
+
     readonly Settings _settings;
     readonly CardSettings _config;
     readonly AccountExtras _extras;
     readonly StyleSettings _style;
-    readonly TextBlock _arkName;
-    readonly TextBlock _arkMeta;
-    readonly TextBlock _arkStats;
-    readonly TextBlock _arkStatus;
-    readonly TextBlock _endName;
-    readonly TextBlock _endMeta;
-    readonly TextBlock _endStats;
-    readonly TextBlock _endStatus;
+    /// <summary>当前显示的游戏（归一化后）：只建这一个块，另一个游戏完全不请求。</summary>
+    readonly string _game;
+    readonly TextBlock _name;
+    readonly TextBlock _meta;
+    readonly TextBlock _detail;
     readonly TextBlock _status;
     readonly DispatcherTimer _timer;
+    readonly Dictionary<string, Meter> _meters = new(StringComparer.Ordinal);
 
     CancellationTokenSource _cts = new();
     bool _busy;
     bool _disposed;
-    bool _arkLoaded;
-    bool _endLoaded;
+    bool _loaded;
     bool _sixStarNoticeLogged;
-    string _arkFailure = "";
-    string _endFailure = "";
+    string _failure = "";
 
     public AccountView(Settings settings, CardSettings config)
     {
@@ -470,6 +667,7 @@ internal sealed class AccountView : Grid
         _config = config;
         _style = _settings.Style ?? new StyleSettings();
         _extras = config is null ? new AccountExtras() : config.ExtrasAs<AccountExtras>(AccountCard.SettingsKey);
+        _game = AccountExtras.NormalizeGame(_extras.Game);
 
         Width = Math.Max(320, Math.Min(500, _style.FixedWidth > 0 ? _style.FixedWidth : 390));
         Background = Brushes.Transparent;
@@ -477,46 +675,37 @@ internal sealed class AccountView : Grid
 
         var panel = new StackPanel();
         panel.Children.Add(Text("森空岛 · 账号状态", Math.Max(10, _style.FontSize - 3), 0.6, false));
+        panel.Children.Add(SectionTitle(IsEndfield ? "终末地" : "明日方舟"));
 
-        // 方舟块
-        TextBlock arkTitle = Text("明日方舟", Math.Max(10, _style.FontSize - 3), 0.6, true);
-        arkTitle.Margin = new Thickness(0, 6, 0, 0);
-        panel.Children.Add(arkTitle);
-        _arkName = Text("Dr.", _style.FontSize + 6, 1.0, true);
-        _arkName.Margin = new Thickness(0, 2, 0, 2);
-        panel.Children.Add(_arkName);
-        _arkMeta = Text("", Math.Max(10, _style.FontSize - 2), 0.65, false);
-        panel.Children.Add(_arkMeta);
-        _arkStats = Text("", _style.FontSize, 0.85, false);
-        _arkStats.Margin = new Thickness(0, 5, 0, 1);
-        panel.Children.Add(_arkStats);
-        _arkStatus = Text("", Math.Max(9, _style.FontSize - 4), 0.45, false);
-        panel.Children.Add(_arkStatus);
+        _name = Text(IsEndfield ? "Endmin." : "Dr.", _style.FontSize + 6, 1.0, true);
+        _name.Margin = new Thickness(0, 2, 0, 2);
+        panel.Children.Add(_name);
+        _meta = Text("", Math.Max(10, _style.FontSize - 2), 0.65, false);
+        panel.Children.Add(_meta);
 
-        Color foreground = CardPalette.TryColor(_style.Foreground, Colors.White);
-        panel.Children.Add(new Border
+        // 只建当前游戏需要的进度行；切换游戏后 Extras 变化，宿主会重建整张卡片。
+        if (IsEndfield)
         {
-            Height = 1,
-            Margin = new Thickness(0, 8, 0, 8),
-            Background = CardPalette.Brush(foreground, 0.16)
-        });
+            AddMeter(panel, "stamina", "理智");
+            AddMeter(panel, "daily", "每日活跃");
+            AddMeter(panel, "weekly", "每周任务");
+            AddMeter(panel, "bp", "通行证等级");
+            AddMeter(panel, "seek", "蚀像寻遗");
+        }
+        else
+        {
+            AddMeter(panel, "ap", "理智");
+            AddMeter(panel, "daily", "每日任务");
+            AddMeter(panel, "weekly", "每周任务");
+            AddMeter(panel, "campaign", "剿灭周奖励");
+        }
 
-        // 终末地块
-        TextBlock endTitle = Text("终末地", Math.Max(10, _style.FontSize - 3), 0.6, true);
-        panel.Children.Add(endTitle);
-        _endName = Text("Endmin.", _style.FontSize + 6, 1.0, true);
-        _endName.Margin = new Thickness(0, 2, 0, 2);
-        panel.Children.Add(_endName);
-        _endMeta = Text("", Math.Max(10, _style.FontSize - 2), 0.65, false);
-        panel.Children.Add(_endMeta);
-        _endStats = Text("", _style.FontSize, 0.85, false);
-        _endStats.Margin = new Thickness(0, 5, 0, 1);
-        panel.Children.Add(_endStats);
-        _endStatus = Text("", Math.Max(9, _style.FontSize - 4), 0.45, false);
-        panel.Children.Add(_endStatus);
+        _detail = Text("", Math.Max(9, _style.FontSize - 4), 0.5, false);
+        _detail.Margin = new Thickness(0, 8, 0, 0);
+        panel.Children.Add(_detail);
 
         _status = Text("等待森空岛数据…", Math.Max(9, _style.FontSize - 4), 0.45, false);
-        _status.Margin = new Thickness(0, 6, 0, 0);
+        _status.Margin = new Thickness(0, 4, 0, 0);
         _status.TextTrimming = TextTrimming.CharacterEllipsis;
         panel.Children.Add(_status);
 
@@ -552,6 +741,50 @@ internal sealed class AccountView : Grid
         TextWrapping = TextWrapping.Wrap
     };
 
+    bool IsEndfield => _game == AccountExtras.GameEndfield;
+
+    /// <summary>日志与状态行里的游戏名，避免两处各写一遍三元表达式。</summary>
+    string GameLabel => IsEndfield ? "终末地" : "方舟";
+
+    TextBlock SectionTitle(string text)
+    {
+        TextBlock title = Text(text, Math.Max(10, _style.FontSize - 3), 0.6, true);
+        title.Margin = new Thickness(0, 6, 0, 0);
+        return title;
+    }
+
+    /// <summary>一行「名称 ……… 读数」+ 下面一条进度条；读数由快照回填。</summary>
+    void AddMeter(StackPanel panel, string key, string caption)
+    {
+        var header = new Grid { Margin = new Thickness(0, 8, 0, 0) };
+        header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+        TextBlock captionBlock = Text(caption, Math.Max(10, _style.FontSize - 2), 0.7, false);
+        TextBlock valueBlock = Text("—", Math.Max(10, _style.FontSize - 2), 0.55, false);
+        valueBlock.HorizontalAlignment = HorizontalAlignment.Right;
+        Grid.SetColumn(valueBlock, 1);
+        header.Children.Add(captionBlock);
+        header.Children.Add(valueBlock);
+
+        var bar = new CardProgressBar { Margin = new Thickness(0, 3, 0, 0) };
+        bar.ApplyStyle(_style);
+
+        panel.Children.Add(header);
+        panel.Children.Add(bar);
+        _meters[key] = new Meter { Value = valueBlock, Bar = bar };
+    }
+
+    /// <summary>0–1 进度由 CardProgressBar 自己夹取；这里只负责格式化读数。</summary>
+    void SetMeter(string key, int current, int max)
+    {
+        if (!_meters.TryGetValue(key, out Meter meter)) return;
+        string currentText = current.ToString(CultureInfo.InvariantCulture);
+        string maxText = max.ToString(CultureInfo.InvariantCulture);
+        meter.Value.Text = max > 0 ? $"{currentText} / {maxText}" : currentText;
+        meter.Bar.Value = max > 0 ? Math.Max(0, Math.Min(1, (double)current / max)) : 0;
+    }
+
     async Task RefreshAsync()
     {
         if (_busy || _disposed) return;
@@ -563,20 +796,26 @@ internal sealed class AccountView : Grid
         {
             if (string.IsNullOrWhiteSpace(_extras.Cred) || string.IsNullOrWhiteSpace(_extras.Salt))
             {
-                FailArknights("未配置森空岛凭据（设置里扫码登录）");
-                FailEndfield("未配置森空岛凭据（设置里扫码登录）");
+                Fail("未配置森空岛凭据（设置里扫码登录）");
                 return;
             }
 
             using var client = new SklandClient(_extras.Cred, _extras.Salt);
 
-            // 绑定列表两个块都要用，一次刷新只取一次；取失败不影响"已填 UID"的方舟读取。
-            SklandBindings bindings;
-            string bindingsError;
-            (bindings, bindingsError) = await client.GetBindingsAsync(token);
-
-            await RefreshArknightsAsync(client, bindings, bindingsError, token);
-            await RefreshEndfieldAsync(client, bindings, bindingsError, token);
+            // 只请求当前选中的游戏：终末地必须先拿绑定角色；方舟只有没填 UID 时才需要绑定。
+            if (IsEndfield)
+            {
+                (SklandBindings endfieldBindings, string endfieldError) = await client.GetBindingsAsync(token);
+                await RefreshEndfieldAsync(client, endfieldBindings, endfieldError, token);
+            }
+            else
+            {
+                SklandBindings bindings = null;
+                string bindingsError = null;
+                if (string.IsNullOrWhiteSpace(_extras.Uid))
+                    (bindings, bindingsError) = await client.GetBindingsAsync(token);
+                await RefreshArknightsAsync(client, bindings, bindingsError, token);
+            }
 
             // salt 过期时 SklandClient 已自动 refresh 并重试；把新 salt 写回本地，
             // 下次启动 / 5 分钟刷新不必再换一次。失败路径不写，避免覆盖用户刚填的凭据。
@@ -597,8 +836,7 @@ internal sealed class AccountView : Grid
         }
         catch (Exception ex)
         {
-            FailArknights("读取异常: " + ex.Message);
-            FailEndfield("读取异常: " + ex.Message);
+            Fail("读取异常: " + ex.Message);
             Log.Warn($"账号卡读取失败: {ex.Message}");
         }
         finally
@@ -618,7 +856,7 @@ internal sealed class AccountView : Grid
                 SklandBinding role = bindings is null ? null : bindings.Arknights;
                 if (role is null || role.Uid.Length == 0)
                 {
-                    FailArknights(bindingsError ?? "绑定列表中没有方舟角色");
+                    Fail(bindingsError ?? "绑定列表中没有方舟角色");
                     return;
                 }
                 uid = role.Uid;
@@ -630,10 +868,10 @@ internal sealed class AccountView : Grid
             }
 
             (string json, string error) = await client.GetArknightsInfoAsync(uid, token);
-            if (json is null) { FailArknights(error ?? "读取方舟数据失败"); return; }
+            if (json is null) { Fail(error ?? "读取方舟数据失败"); return; }
 
             AccountSnapshot snapshot = AccountSnapshot.Parse(json, out string parseError);
-            if (snapshot is null) { FailArknights(parseError ?? "方舟响应解析失败"); return; }
+            if (snapshot is null) { Fail(parseError ?? "方舟响应解析失败"); return; }
             IfNotDisposed(() => ApplyArknights(snapshot));
         }
         catch (OperationCanceledException)
@@ -642,7 +880,7 @@ internal sealed class AccountView : Grid
         }
         catch (Exception ex)
         {
-            FailArknights("方舟读取异常: " + ex.Message);
+            Fail("方舟读取异常: " + ex.Message);
         }
     }
 
@@ -654,20 +892,20 @@ internal sealed class AccountView : Grid
             SklandBinding role = bindings is null ? null : bindings.Endfield;
             if (role is null)
             {
-                FailEndfield(bindingsError ?? "绑定列表中没有终末地角色");
+                Fail(bindingsError ?? "绑定列表中没有终末地角色");
                 return;
             }
 
             // userId 必须取 teenager.userId；用方舟角色 uid 会 403 / code 10001。
             (string userId, string teenagerError) = await client.GetTeenagerUserIdAsync(token);
-            if (userId is null) { FailEndfield(teenagerError ?? "未取到 teenager userId"); return; }
+            if (userId is null) { Fail(teenagerError ?? "未取到 teenager userId"); return; }
 
             (string json, string error) = await client.GetEndfieldCardAsync(
                 role.RoleId, role.ServerId, userId, token);
-            if (json is null) { FailEndfield(error ?? "读取终末地数据失败"); return; }
+            if (json is null) { Fail(error ?? "读取终末地数据失败"); return; }
 
             EndfieldSnapshot snapshot = EndfieldSnapshot.Parse(json, out string parseError);
-            if (snapshot is null) { FailEndfield(parseError ?? "终末地响应解析失败"); return; }
+            if (snapshot is null) { Fail(parseError ?? "终末地响应解析失败"); return; }
             IfNotDisposed(() => ApplyEndfield(snapshot));
         }
         catch (OperationCanceledException)
@@ -676,97 +914,93 @@ internal sealed class AccountView : Grid
         }
         catch (Exception ex)
         {
-            FailEndfield("终末地读取异常: " + ex.Message);
+            Fail("终末地读取异常: " + ex.Message);
         }
     }
 
     void ApplyArknights(AccountSnapshot snapshot)
     {
-        _arkLoaded = true;
-        _arkFailure = "";
-        _arkName.Text = snapshot.DisplayName;
-        _arkMeta.Text = string.IsNullOrEmpty(snapshot.Uid)
+        _loaded = true;
+        _failure = "";
+        _name.Text = snapshot.DisplayName;
+        _meta.Text = string.IsNullOrEmpty(snapshot.Uid)
             ? $"Lv.{snapshot.Level}"
             : $"Lv.{snapshot.Level} · UID {snapshot.Uid}";
+
+        SetMeter("ap", snapshot.ApCurrent, snapshot.ApMax);
+        SetMeter("daily", snapshot.DailyCurrent, snapshot.DailyTotal);
+        SetMeter("weekly", snapshot.WeeklyCurrent, snapshot.WeeklyTotal);
+        SetMeter("campaign", snapshot.CampaignCurrent, snapshot.CampaignTotal);
+
+        var detail = new List<string>();
+        if (!string.IsNullOrWhiteSpace(snapshot.ApRecoverAt)) detail.Add($"理智回满 {snapshot.ApRecoverAt}");
+        if (snapshot.RecruitSlots > 0)
+        {
+            detail.Add(snapshot.RecruitBusy > 0
+                ? $"公招 {snapshot.RecruitBusy}/{snapshot.RecruitSlots} 进行中"
+                  + (string.IsNullOrEmpty(snapshot.RecruitNextAt) ? "" : $" · 最近 {snapshot.RecruitNextAt}")
+                : $"公招 {snapshot.RecruitSlots} 槽空闲");
+        }
 
         string six = snapshot.SixStarReliable
             ? snapshot.SixStarCount.ToString(CultureInfo.InvariantCulture)
             : "—";
-        _arkStats.Text = $"理智 {snapshot.ApCurrent} · 干员 {snapshot.CharCount} · 六星 {six}";
-
-        string status = string.IsNullOrWhiteSpace(snapshot.ApRecoverAt)
-            ? "森空岛只读数据"
-            : $"理智回满 {snapshot.ApRecoverAt}";
-        if (!snapshot.SixStarReliable)
+        detail.Add($"干员 {snapshot.CharCount} · 六星 {six}");
+        if (!snapshot.SixStarReliable && !_sixStarNoticeLogged)
         {
-            status += " · 响应缺少可信的 charInfoMap，六星数不可用";
-            if (!_sixStarNoticeLogged)
-            {
-                _sixStarNoticeLogged = true;
-                Log.Warn("方舟 player/info 缺少可信的 charInfoMap.rarity，六星数显示为「—」");
-            }
+            _sixStarNoticeLogged = true;
+            Log.Warn("方舟 player/info 缺少可信的 charInfoMap.rarity，六星数显示为「—」");
         }
-        _arkStatus.Text = status;
+        _detail.Text = string.Join(" · ", detail);
         UpdateFooter();
     }
 
     void ApplyEndfield(EndfieldSnapshot snapshot)
     {
-        _endLoaded = true;
-        _endFailure = "";
-        _endName.Text = snapshot.DisplayName;
+        _loaded = true;
+        _failure = "";
+        _name.Text = snapshot.DisplayName;
 
         string meta = $"Lv.{snapshot.Level} · 世界等级 {snapshot.WorldLevel}";
         if (!string.IsNullOrWhiteSpace(snapshot.ServerName)) meta += " · " + snapshot.ServerName;
-        _endMeta.Text = meta;
-        _endStats.Text = $"干员 {snapshot.CharCount} · 武器 {snapshot.WeaponNum} · 密档 {snapshot.DocNum}";
-        _endStatus.Text = "森空岛只读数据";
+        _meta.Text = meta;
+
+        SetMeter("stamina", snapshot.StaminaCurrent, snapshot.StaminaMax);
+        SetMeter("daily", snapshot.DailyCurrent, snapshot.DailyTotal);
+        SetMeter("weekly", snapshot.WeeklyCurrent, snapshot.WeeklyTotal);
+        SetMeter("bp", snapshot.BpLevel, snapshot.BpMaxLevel);
+        SetMeter("seek", snapshot.SeekCount, snapshot.SeekTotal);
+
+        var detail = new List<string>
+        {
+            $"干员 {snapshot.CharCount} · 武器 {snapshot.WeaponNum} · 密档 {snapshot.DocNum}"
+        };
+        if (snapshot.DomainCount > 0) detail.Add($"地区 {snapshot.DomainCount}");
+        _detail.Text = string.Join(" · ", detail);
         UpdateFooter();
     }
 
-    void FailArknights(string reason)
+    void Fail(string reason)
     {
-        _arkFailure = string.IsNullOrWhiteSpace(reason) ? "读取失败" : reason;
-        Log.Warn($"账号卡方舟读取失败: {_arkFailure}");
+        _failure = string.IsNullOrWhiteSpace(reason) ? "读取失败" : reason;
+        Log.Warn($"账号卡{GameLabel}读取失败: {_failure}");
         IfNotDisposed(() =>
         {
-            if (!_arkLoaded)
+            if (!_loaded)
             {
-                _arkName.Text = "Dr.—";
-                _arkMeta.Text = "";
-                _arkStats.Text = "";
+                _name.Text = IsEndfield ? "Endmin.—" : "Dr.—";
+                _meta.Text = "";
+                _detail.Text = "";
             }
-            _arkStatus.Text = _arkFailure;
             UpdateFooter();
         });
     }
 
-    void FailEndfield(string reason)
-    {
-        _endFailure = string.IsNullOrWhiteSpace(reason) ? "读取失败" : reason;
-        Log.Warn($"账号卡终末地读取失败: {_endFailure}");
-        IfNotDisposed(() =>
-        {
-            if (!_endLoaded)
-            {
-                _endName.Text = "Endmin.—";
-                _endMeta.Text = "";
-                _endStats.Text = "";
-            }
-            _endStatus.Text = _endFailure;
-            UpdateFooter();
-        });
-    }
-
-    /// <summary>两个块各自的失败原因都汇总到底部状态行，避免"一块安静地坏着"。</summary>
-    void UpdateFooter()
-    {
-        var parts = new List<string>();
-        if (_arkFailure.Length > 0) parts.Add("方舟：" + _arkFailure);
-        if (_endFailure.Length > 0) parts.Add("终末地：" + _endFailure);
-        parts.Add("森空岛只读 · 每 5 分钟刷新");
-        _status.Text = string.Join("；", parts);
-    }
+    /// <summary>只剩一个块：失败原因直接写状态行，同时保留刷新说明。</summary>
+    void UpdateFooter() =>
+        _status.Text = _failure.Length > 0
+            ? _failure + "；森空岛只读 · 每 5 分钟刷新"
+            : "森空岛只读 · 每 5 分钟刷新";
 
     void IfNotDisposed(Action action)
     {

@@ -48,3 +48,19 @@ public interface ICardHost
     /// <summary>宿主 Shell 能力（剪贴板 / 图标 / 拖出 / 打开文件）。</summary>
     ICardShellService Shell { get; }
 }
+
+/// <summary>
+/// 可选宿主能力：让需要实时指标的卡片读取宿主当前这一帧的采样快照。
+///
+/// 为什么不把 <c>MetricsSnapshot</c> 直接塞进 <see cref="ICardHost"/>：老插件、截图路径与
+/// 设置预览都只提供基础宿主，给基接口加成员会强制它们全部实现一遍；这里按可选能力做类型探测，
+/// 拿不到（截图 / 预览 / 未来宿主）时调用方回落到 <see cref="CardRenderContext.Snapshot"/>，
+/// 只是不刷新，不是错误。
+///
+/// 快照可能为 null（宿主尚未完成首轮采样），调用方必须按"预热"处理。
+/// </summary>
+public interface ICardMetricsHost
+{
+    /// <summary>宿主当前这一帧的系统指标快照；可能为 null。</summary>
+    MetricsSnapshot Snapshot { get; }
+}

@@ -219,7 +219,11 @@ public sealed class LyricsCard : RichCardModuleBase, ICardSettingsModule, ICardE
                      && offset.Count == 1 && Math.Abs(offset[0].Time - 1.7) < 0.001
                      && colon.Count == 1 && enhanced.Count == 1 && enhanced[0].Text == "逐字"
                      && none.Count == 0 && noneWarning is not null;
-        return parserOk && gbk == "中文" ? null : "LRC 解析器细节或 GB18030 回退失败";
+        // 2.49.1：LRCLIB 的《虚拟》全篇是繁体，远端结果必须转成软件 UI 的简体。
+        bool scriptOk = ChineseText.ToSimplified("載著我飛呀飛呀飛 越過了意義")
+                        == "载着我飞呀飞呀飞 越过了意义";
+        return parserOk && gbk == "中文" && scriptOk
+            ? null : "LRC 解析器细节、GB18030 回退或繁转简失败";
     }
 
     static string NormalizeSource(string value) =>
@@ -710,6 +714,8 @@ internal sealed class LyricsView : Grid
                 SetStatus(warning ?? "歌词为空", "");
                 return;
             }
+            // LRCLIB 的中文歌词常是繁体：远端结果统一转简体，本地 LRC 不动。
+            foreach (LyricLine line in lines) line.Text = ChineseText.ToSimplified(line.Text);
             ApplyLines(lines, duration, label);
             return;
         }
@@ -726,7 +732,11 @@ internal sealed class LyricsView : Grid
                 foreach (string row in rows)
                 {
                     if (string.IsNullOrWhiteSpace(row)) continue;
-                    estimated.Add(new LyricLine { Time = estimated.Count * 4.0, Text = row.Trim() });
+                    estimated.Add(new LyricLine
+                    {
+                        Time = estimated.Count * 4.0,
+                        Text = ChineseText.ToSimplified(row.Trim())
+                    });
                 }
                 ApplyLines(estimated, Math.Max(lrclibDuration, estimated.Count * 4.0),
                            label + " 无时间轴 · 按 4 秒估算");
@@ -737,7 +747,7 @@ internal sealed class LyricsView : Grid
                 foreach (string row in rows)
                 {
                     if (string.IsNullOrWhiteSpace(row)) continue;
-                    staticLines.Add(new LyricLine { Time = 0, Text = row.Trim() });
+                    staticLines.Add(new LyricLine { Time = 0, Text = ChineseText.ToSimplified(row.Trim()) });
                     if (staticLines.Count >= 4) break;
                 }
                 ApplyLines(staticLines, 0, label + " 无时间轴 · 静态显示");

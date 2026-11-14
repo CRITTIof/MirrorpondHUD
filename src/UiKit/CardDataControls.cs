@@ -517,6 +517,7 @@ public sealed class CardProgressRing : FrameworkElement, ICardFormControl
     string _valueFormat = "0'%'";
     bool _showValue = true;
     double _ringThickness = 6;
+    PenLineCap _cap = PenLineCap.Round;
 
     public CardProgressRing()
     {
@@ -532,6 +533,22 @@ public sealed class CardProgressRing : FrameworkElement, ICardFormControl
     public string ValueFormat { get => _valueFormat; set { _valueFormat = value ?? "0"; InvalidateVisual(); } }
     public bool ShowValue { get => _showValue; set { _showValue = value; InvalidateVisual(); } }
     public double RingThickness { get => _ringThickness; set { _ringThickness = Math.Max(2, value); InvalidateVisual(); } }
+
+    /// <summary>
+    /// 线帽：Round = 圆角环（默认，保持 2.47 旧观感），Flat = 直角环。
+    /// 轨道、满环、弧段三处画笔都必须吃这个值，否则满环与弧段的端头会不一致。
+    /// </summary>
+    public PenLineCap Cap
+    {
+        get => _cap;
+        set
+        {
+            if (_cap == value) return;
+            _cap = value;
+            InvalidateVisual();
+        }
+    }
+
     public CardBadgeTone Tone { get => _tone; set { _tone = value; InvalidateVisual(); } }
 
     protected override AutomationPeer OnCreateAutomationPeer() => new FrameworkElementAutomationPeer(this);
@@ -566,7 +583,11 @@ public sealed class CardProgressRing : FrameworkElement, ICardFormControl
         double thickness = Math.Max(2, Math.Min(_ringThickness, Math.Min(w, h) * 0.16));
         double radius = Math.Max(1, (Math.Min(w, h) - thickness) / 2 - 3);
         var center = new Point(w / 2, h / 2);
-        var track = new Pen(CardPalette.Brush(tokens.Border), thickness);
+        var track = new Pen(CardPalette.Brush(tokens.Border), thickness)
+        {
+            StartLineCap = _cap,
+            EndLineCap = _cap
+        };
         track.Freeze();
         dc.DrawEllipse(null, track, center, radius, radius);
 
@@ -575,13 +596,17 @@ public sealed class CardProgressRing : FrameworkElement, ICardFormControl
         {
             if (ratio >= 0.999)
             {
-                var full = new Pen(CardPalette.Brush(tone), thickness);
+                var full = new Pen(CardPalette.Brush(tone), thickness)
+                {
+                    StartLineCap = _cap,
+                    EndLineCap = _cap
+                };
                 full.Freeze();
                 dc.DrawEllipse(null, full, center, radius, radius);
             }
             else
             {
-                DrawArc(dc, center, radius, -90, 360 * ratio, thickness, CardPalette.Brush(tone));
+                DrawArc(dc, center, radius, -90, 360 * ratio, thickness, CardPalette.Brush(tone), _cap);
             }
         }
 
@@ -610,7 +635,7 @@ public sealed class CardProgressRing : FrameworkElement, ICardFormControl
     }
 
     static void DrawArc(DrawingContext dc, Point center, double radius, double startDegrees, double sweepDegrees,
-                        double thickness, Brush brush)
+                        double thickness, Brush brush, PenLineCap cap)
     {
         if (radius <= 0 || Math.Abs(sweepDegrees) < 0.01) return;
 
@@ -631,8 +656,8 @@ public sealed class CardProgressRing : FrameworkElement, ICardFormControl
 
         var pen = new Pen(brush, thickness)
         {
-            StartLineCap = PenLineCap.Round,
-            EndLineCap = PenLineCap.Round
+            StartLineCap = cap,
+            EndLineCap = cap
         };
         pen.Freeze();
         dc.DrawGeometry(null, pen, geometry);

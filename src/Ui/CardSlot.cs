@@ -46,7 +46,7 @@ internal sealed class CardSlot
 /// 每张卡片一份的宿主服务实现：把状态读写落到 <c>cards\&lt;id&gt;\</c>，
 /// 把「重画 / 重新布局」转给控制器。模块是单例，所以这只是下发对象，不长期持有。
 /// </summary>
-internal sealed class CardHost : ICardHost
+internal sealed class CardHost : ICardHost, ICardMetricsHost
 {
     readonly OverlayController _owner;
     readonly CardShellService _shell = new();
@@ -73,6 +73,9 @@ internal sealed class CardHost : ICardHost
     public void RefreshContentSignature() => _owner.RefreshContentSignature(Config);
 
     public ICardShellService Shell => _shell;
+
+    /// <summary>数据仪表卡的可选宿主能力：当前采样快照（可能为 null，宿主尚未完成首轮采样）。</summary>
+    public MetricsSnapshot Snapshot => _owner.CurrentSnapshot;
 
     public void RequestRender() => _owner.RequestRenderFromModule();
 

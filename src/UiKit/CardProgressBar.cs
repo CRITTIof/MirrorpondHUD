@@ -22,7 +22,11 @@ public sealed class CardProgressBar : Grid
     readonly Grid _legacy;
     readonly Border _track;
     readonly Border _fill;
+    StyleSettings _style;
     bool _segmented = true;
+    bool? _forcedSegmented;
+    double _barThickness = 3;
+    bool _squareCap;
     double _value;
 
     public CardProgressBar()
@@ -69,8 +73,52 @@ public sealed class CardProgressBar : Grid
         }
     }
 
-    /// <summary>true = 直角分段；false = 3px 连续条。</summary>
+    /// <summary>true = 直角分段；false = 连续条（厚度由 <see cref="BarThickness"/> 决定）。</summary>
     public bool Segmented => _segmented;
+
+    /// <summary>
+    /// 强制分段开关；null（默认）= 跟随样式的「分段进度」令牌。
+    /// 必须在 <see cref="ApplyStyle"/> 之后调用也能覆盖——数据仪表卡的直角条要
+    /// 「实心直角」而不是 28 段分段，就是靠这里把分段关掉。
+    /// </summary>
+    public bool? ForcedSegmented
+    {
+        get => _forcedSegmented;
+        set
+        {
+            if (_forcedSegmented == value) return;
+            _forcedSegmented = value;
+            ApplyMode();
+        }
+    }
+
+    /// <summary>
+    /// 连续态（非分段）的条高（DIP）。默认 3 保持旧观感；数据仪表卡用 6 让
+    /// 直角 / 圆角进度条在四行布局里仍然看得清。分段态不受影响。
+    /// </summary>
+    public double BarThickness
+    {
+        get => _barThickness;
+        set
+        {
+            double next = Math.Max(1, Math.Min(16, value));
+            if (Math.Abs(_barThickness - next) < 1e-9) return;
+            _barThickness = next;
+            ApplyGeometry();
+        }
+    }
+
+    /// <summary>连续态是否直角：true = 端头切平，false = 半圆端头（默认，旧观感）。</summary>
+    public bool SquareCap
+    {
+        get => _squareCap;
+        set
+        {
+            if (_squareCap == value) return;
+            _squareCap = value;
+            ApplyGeometry();
+        }
+    }
 
     /// <summary>轨道画刷（连续 / 分段共用）。</summary>
     public Brush TrackBrush
@@ -107,9 +155,31 @@ public sealed class CardProgressBar : Grid
         TrackBrush = CardPalette.Brush(foreground, 0.12);
         FillBrush = CardPalette.Brush(tokens.Progress);
 
+        _style = s;
         _segmented = EndfieldVisuals.SegmentProgress(s);
-        _segment.Visibility = _segmented ? Visibility.Visible : Visibility.Collapsed;
-        _legacy.Visibility = _segmented ? Visibility.Collapsed : Visibility.Visible;
+        ApplyMode();
+        ApplyGeometry();
+    }
+
+    /// <summary>把「默认令牌 / 强制值」解析成实际形态。强制值优先，且 ApplyStyle 之后设置也生效。</summary>
+    void ApplyMode()
+    {
+        bool segmented = _forcedSegmented ?? (_style is null ? true : EndfieldVisuals.SegmentProgress(_style));
+        _segmented = segmented;
+        _segment.Visibility = segmented ? Visibility.Visible : Visibility.Collapsed;
+        _legacy.Visibility = segmented ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    /// <summary>连续态的厚度与端头：直角 = 圆角 0，圆角 = 半高。</summary>
+    void ApplyGeometry()
+    {
+        double thickness = Math.Max(1, _barThickness);
+        _track.Height = thickness;
+        _fill.Height = thickness;
+
+        double radius = _squareCap ? 0 : thickness / 2.0;
+        _track.CornerRadius = new CornerRadius(radius);
+        _fill.CornerRadius = new CornerRadius(radius);
     }
 
     void UpdateFillWidth() => _fill.Width = Math.Max(0, _track.ActualWidth * _value);

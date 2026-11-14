@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Windows;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using MirrorpondHUD.Core;
@@ -32,6 +33,8 @@ internal sealed class ParticleTextLayer : FrameworkElement
     const double SnapDistance = 0.6;
     const double BaseSettleMs = 220.0;
     const double Responsiveness = 24.0;
+    /// <summary>收敛后粒子淡出时长；普通文字同时显示，避免瞬间切换。</summary>
+    const double FadeMs = 160.0;
 
     /// <summary>T-5：候选点上限。超过就只取前 N 个（后面还要随机洗牌，不会偏向某一行）。</summary>
     const int MaxCandidatePoints = 12000;
@@ -116,6 +119,7 @@ internal sealed class ParticleTextLayer : FrameworkElement
     int _requestedCount = 900;
     bool _hasParticles;
     bool _playing;
+    bool _fading;
     bool _pending;
     bool _resampling;
     bool _sampling;
@@ -232,7 +236,7 @@ internal sealed class ParticleTextLayer : FrameworkElement
     {
         // T-20：取消也是"本轮结束"的一条出口。只有真的排了 / 在播的一轮才回发，
         // 避免 Unloaded 之类的空停路径给宿主发假事件。
-        bool hadRound = _playing || _pending || _resampling;
+        bool hadRound = _playing || _fading || _pending || _resampling;
 
         _version++;
         _pending = false;
@@ -240,9 +244,9 @@ internal sealed class ParticleTextLayer : FrameworkElement
         _timer.Stop();
         _clock.Stop();
         _playing = false;
+        CancelFade();
         _count = 0;
 
-        Opacity = 1;
         Visibility = Visibility.Collapsed;
         _canvas?.ClearHiddenChars();
         // 2.45.3：允许集合属于本轮，旧代的掩码 / 重算器不能带进下一轮（新轮由 BeginPlay 重新绑定）。
@@ -1111,7 +1115,7 @@ internal sealed class ParticleTextLayer : FrameworkElement
     void FinishInstant()
     {
         // 新一轮已经排队时，旧动画收尾不能清掉它刚接管的遮罩。
-        if (_pending) return;
+        if (_pending || _fading) return;
 
         // 收敛后把粒子贴到目标位置，下一次文字变化直接从干净字形附近起步。
         for (int i = 0; i < _count; i++)
@@ -1124,17 +1128,45 @@ internal sealed class ParticleTextLayer : FrameworkElement
         // 它们可能已经属于刚排入的下一次播放，旧动画收尾不能把它取消。
         _timer.Stop();
         _clock.Stop();
-        _playing = false;
-        _count = 0;
-        Visibility = Visibility.Collapsed;
+        _fading = true;
+        // 先清遮罩让普通文字出现，粒子在其上方淡出；不能先藏粒子再等文字。
         _canvas?.ClearHiddenChars();
-        ReleaseCanvas();
         NotifyFinished(null);
+        BeginFadeOut();
+    }
+
+    void BeginFadeOut()
+    {
+        var fade = new DoubleAnimation(Opacity, 0, TimeSpan.FromMilliseconds(FadeMs))
+        {
+            FillBehavior = FillBehavior.Stop
+        };
+        fade.Completed += (s, e) =>
+        {
+            if (!_fading) return;
+            _fading = false;
+            _playing = false;
+            _count = 0;
+            Visibility = Visibility.Collapsed;
+            BeginAnimation(OpacityProperty, null);
+            Opacity = 1;
+            _canvas?.ClearHiddenChars();
+            ReleaseCanvas();
+        };
+        BeginAnimation(OpacityProperty, fade);
+    }
+
+    void CancelFade()
+    {
+        if (!_fading) return;
+        _fading = false;
+        BeginAnimation(OpacityProperty, null);
+        Opacity = 1;
     }
 
     protected override void OnRender(DrawingContext dc)
     {
-        if (!_playing || _count == 0) return;
+        if ((!_playing && !_fading) || _count == 0) return;
 
         double half = _size * 0.5;
         for (int i = 0; i < _count; i++)

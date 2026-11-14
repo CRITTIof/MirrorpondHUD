@@ -941,3 +941,65 @@ P2 87 项与 P3 62 项覆盖玻璃线程、媒体状态机、文本布局、插�
 - 账号卡真实凭据在 14:20 成功、14:40 复测 401/10000；`/api/v1/auth/refresh` 用当前 cred 能换到新 salt，
   证明是 salt 过期而不是签名/字段回归。C# 探针随后跑通全链路：`saltRefreshed=True`，
   `Dr.芮星阑#0822 / 133 干员 / 15 六星`，`Endmin.芮星阑 / Lv.57 / 世界等级 7 / 27 干员 / 50 武器`。
+
+---
+
+## 21. v2.49.1（歌词繁转简 / 粒子淡出 / 账号单游戏动态 / 数据仪表卡，未推送）
+
+### 歌词繁转简
+
+- 根因：LRCLIB 的《虚拟》`/api/get` 与 14 条 `/api/search` 结果全部是繁体（`載著我飛呀飛呀飛`），
+  不是歌词卡自己转错。软件 UI 为简体，显示繁体形成割裂。
+- 修复：新增 `ChineseText.ToSimplified`，调用 .NET 自带 `Microsoft.VisualBasic.Strings.StrConv`
+  做繁转简，零第三方依赖；只用于 LRCLIB 的 synced / plain 行，本地 LRC 保持原样。
+  转换失败保留原文并记 Debug；`RunSelfTest` 断言 `載著我飛…` → `载着我飞…`。
+
+### 粒子淡出
+
+- 歌词卡 `CardParticleText` 与信息卡 `ParticleTextLayer` 收敛后不再瞬间切回文字：
+  先触发 `Settled` / `Finished` 显示普通文字，粒子在 160ms 内淡出；新一轮播放 / 取消会立即取消淡出并复位透明度。
+- 信息卡仍保留 2.49.0 的“播放期间冻结数据”，淡出阶段继续挂起最新帧，结束后再应用。
+
+### 账号卡：单游戏 + 动态数据
+
+- `AccountExtras.Game`（arknights / endfield），设置页顶部「显示游戏」下拉；只建当前游戏块，
+  未选中的游戏完全不请求。旧配置缺省即方舟，无迁移。
+- 方舟动态：理智 `status.ap.current/max` + 回满时间、每日/每周 `routine`、剿灭 `campaign.reward`、
+  公招 `recruit`（按 `finishTs` 与当前时间判定进行中）、干员/六星作次要小字。
+- 终末地动态：理智 `dungeon`（字符串数字容错）、每日 `dailyMission`、每周 `weeklyMission`、
+  通行证 `bpSystem`、蚀像寻遗 `seekSuspicion`、地区数 `domain`；Lv/世界等级/服务器为小字。
+- 进度条统一复用 `CardProgressBar`；缺 total 时显示当前值、条为 0；394/354 这类超上限值保留真实读数、条夹满。
+- salt 自动 refresh 保留，仍只读、无签到/写接口。
+
+### 数据仪表卡（更多显示方式）
+
+- 新增 `builtin.data`「数据仪表」富内容卡（`src/Plugins/Data/`），把 `assets/IconDesign.svg` 的四种显示方式落地：
+  直角环形 / 圆角环形（`CardProgressRing.Cap = Flat/Round`）、
+  直角进度条 / 圆角进度条（`CardProgressBar.ForcedSegmented=false` + `BarThickness` + `SquareCap`）。
+- 环形显示 CPU / 内存 / GPU，进度条显示 CPU / 内存 / GPU / 磁盘；预热帧与 GPU 不可用显示「—」。
+  250ms 读取宿主快照，`Loaded/Unloaded/IsVisibleChanged/OnVisibilityChanged` 控制启停。
+- `CardProgressRing` 新增 `Cap`（默认 Round，旧观感不变）；`CardProgressBar` 新增
+  `ForcedSegmented` / `BarThickness` / `SquareCap`，默认路径行为不变。
+- Contracts 新增可选 `ICardMetricsHost`（`Snapshot`）；`CardHost` 实现，截图 / 设置预览拿不到时回落
+  `CardRenderContext.Snapshot`，不破坏旧插件。
+- 不把 InfoText 改成富内容：会同时废掉粒子聚字、启动打字与模板占位符。数据仪表作为独立可添加卡承载图表。
+- 内置卡从 8 张变 9 张；README、插件指南、cards-architecture 已同步。
+
+### 模块化控件审计（只读，不修改）
+
+- UiKit 公开类型 83 个：37 个零生产引用（仅自检 / samples）、4 个 `*SelfTest` 入口、42 个有生产或间接使用。
+- 零引用集中在 5 个大文件 + `CardIcon`：`CardOverlayControls` 1291 行、`CardDataControls` 1275、
+  `CardChartControls` 1006、`CardFormControls` 877、`CardTreeTimeline` 886、`CardIcon` 68；加自检共 6,204 行。
+- 四指标落点：圆角环 / 圆角条可直接复用；直角环补 `Cap`；直角条补 `SquareCap` + 厚度；
+  `CardGauge` 是 240° 弧，不能当整圆环。
+- 候选废弃（未执行）：CardFormControls 全套、CardChartControls 三件套、CardTree/CardTimeline、CardTable、
+  CardModal/CardDialog/CardPopover/CardTooltip/CardContextMenu、CardIcon；保留待接线：CardToast、
+  CardBadge/CardTag/CardMetricTile、CardGauge/CardProgressRing。所有删除动作需先同步插件指南并评估插件 ABI。
+
+### 版本与验证
+
+- 宿主 **2.49.1**；账号卡、歌词卡独立版本各 **1.2.0**，数据仪表 **1.0.0**，`appVersion=2.49.1`。
+- `dotnet build -c Release` 0 警告 0 错误（9 张卡 manifest）；`--selftest --isolated` 退出 0；
+  纯逻辑测试 29/29；格式 / 空 catch 门禁通过。
+- 数据仪表四模式离屏渲染验收（`.tmp/shots/data-modes.png`）；歌词繁转简用《虚拟》原句断言。
+- 公招 `finishTs` 仍按秒级时间戳比较；若接口改毫秒会误判进行中，已在代码注释中标注为已知边界。
