@@ -1,4 +1,4 @@
-# UiKit 控件速查表
+﻿# UiKit 控件速查表
 
 > **动手写 UI 之前先查这张表。** 目标是把"这功能是不是已经有控件了"的检索成本压到 30 秒以内，避免同一套视觉再写一遍。
 >
@@ -114,7 +114,7 @@
 | `CardTimelineItem` | `CardTreeTimeline.cs:496` | 时间线条目 | `Time`、`Title`、`Detail`、`Icon`、`Tone`、`Tag` | 🔵 | 保留 |
 | `CardTimelineTone` | `CardTreeTimeline.cs:483` | 时间线语气色 | — | 🟡 | 保留 |
 | `CardStatus` | `CardStatus.cs:27` | 卡片状态行：就绪/忙碌/进度/错误 + 图标 | `SetText`、`SetBusy`、`SetProgress`、`Kind`、`ShowIcon`、`TextFont` | 🟢 | 优先复用 |
-| `CardStatusKind` | `CardStatus.cs:10` | 状态类型枚举 | `Normal`/`Busy`/`Success`/`Warning`/`Error` | 🟢 | 优先复用 |
+| `CardStatusKind` | `CardStatus.cs:10` | 状态类型枚举 | `Normal`/`Busy`/`Info`/`Success`/`Warning`/`Error` | 🟢 | 优先复用 |
 | `CardList` | `CardList.cs:20` | 列表：空态、磁贴模式、选中、激活 | `ItemsSource`、`ItemTemplate`、`SetViewMode(tiles)`、`SetEmptyText`、`ItemActivated`、`SelectionChanged`、`ScrollToEnd` | 🟢 | 优先复用 |
 | `CardIcon` | `CardIcon.cs:17` | 主题化图标（Lucide，字体族随主题） | `Icon`、`Size` | 🟢 | 优先复用（不要直接 new `TextBlock` 设字体） |
 
@@ -131,7 +131,8 @@
 | `CardToast` | `CardOverlayControls.cs:1015` | 自动消失的浮层提示（4 种语气） | `Text`、`Tone`、`Closed`、Dismiss | 🟡 | 优先复用 |
 | `CardToastTone` | `CardOverlayControls.cs:29` | Toast 语气 | `Info`/`Success`/`Warning`/`Danger` | 🟡 | 保留 |
 | `HudDialog` | `HudDialog.cs:67` | **系统级**对话框（需要 `Window` owner，非叠层内） | `Show`、`ShowConfirm`、`ShowError`、`ShowWarning`、`DefaultWidth` | 🟢 | 优先复用（替代 `MessageBox`） |
-| `HudDialogButtons` / `HudDialogIcon` / `HudDialogResult` | `HudDialog.cs:14/23/36` | 系统对话框的按钮/图标/结果枚举 | — | 🟢 | 保留 |
+| `HudDialogButtons` / `HudDialogResult` | `HudDialog.cs:14/36` | 系统对话框的按钮/结果枚举 | — | 🟢 | 保留 |
+| `HudDialogIcon` | `HudDialog.cs:23` | 对话框图标枚举 | — | 🟡 | **预留：当前不生效**（`HudDialog` 传参恒为 `None`，`showIcon` 只透传不读取；删除属插件 ABI 变更，需先 `[Obsolete]`） |
 | `HudColorPicker` | `HudColorPicker.cs:20` | 系统级取色对话框 | `Pick(owner, current, dark, style)` | 🟢 | 优先复用 |
 
 > 选 `CardDialog` 还是 `HudDialog`：**叠层卡片内部**用 `CardDialog`（不抢窗口、跟随叠层鼠标穿透策略）；**设置窗 / 启动 / 全局确认**用 `HudDialog`（`AGENTS §10` 要求不得 `MessageBox.Show`）。

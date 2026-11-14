@@ -464,8 +464,9 @@ ffmpeg 路线把视频解成逐帧原始像素，什么格式都能放（代价�
 
 ## 6. 热键
 
-- 全局热键：`toggle-overlay` / `open-settings` / `toggle-lock`，被占用时退到 `Ctrl+Alt+原键`
-- 卡片热键：动作名 `card:<Id>`，关闭常驻的卡片各注册一个；同样带 `Ctrl+Alt+原键` 兜底，
+- 全局热键：`toggle-overlay` / `open-settings` / `toggle-lock`；**无修饰键**的组合被占用时退到
+  `Ctrl+Alt+原键`，带修饰键的组合（如 `Ctrl+Alt+Shift+M`）不做兜底，只提示本次未生效
+- 卡片热键：动作名 `card:<Id>`，关闭常驻的卡片各注册一个；同样只在无修饰键时用 `Ctrl+Alt+原键` 兜底，
   兜底成功后把实际生效的组合键写回卡片设置
 - 卡片**通用动作**热键（`ICardHotkeySource` / `ICardHotkeyTarget`）：动作名形如
   `media.play-pause`、`chat.toggle-mode`，一个动作作用于**所有同类卡片**，设置页「热键」按卡片分组列出。

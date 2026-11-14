@@ -1,4 +1,4 @@
-# DLL 卡片插件开发指南（2.24.0+）
+﻿# DLL 卡片插件开发指南（2.24.0+）
 
 本文面向要在 MirrorpondHUD 里添加**运行时卡片插件**的开发者。插件是一个独立的 .NET 8 WPF 类库（DLL），
 通过 `plugins/cards/<id>/manifest.json` 被宿主加载，可以贡献文字卡或富内容卡，并复用宿主的设置页、
@@ -397,7 +397,8 @@ control.ApplyStyle(context.Settings.Style, context.Settings.Overlay.CornerRadius
 | `CardMediaView` + `MediaSettings` | `Bind(settings)`、`Play/Pause`、`ShowPoster`、`HandleHotkey`、`ApplyStyle` | 图片 / 动图 / 视频 |
 | `CardTable` | `AddColumn` / `AddRow` / `ItemsSource` / `SortBy` / `SelectedItem` / `SelectionMode` / `ItemActivated` / `SetEmptyText` | 虚拟化表格 |
 | `CardBadge` / `CardTag` / `CardMetricTile` | `Text` / `Tone` / `Value` / `Trend` / `ApplyStyle` | 徽标 / 标签 / 指标块 |
-| `CardGauge` / `CardProgressRing` | `Value`、`Label`、`Unit`、`ValueFormat`、`Cap`、`Shape`、`ApplyStyle` | 仪表 / 圆环（`Shape` 选直角/圆角/分段，见 §数据展示控件） |
+| `CardGauge` | `Value`、`Label`、`Unit`、`ValueFormat`、`Tone`、`ApplyStyle` | 仪表（240° 圆弧；**没有 `Cap` / `Shape`**） |
+| `CardProgressRing` | `Value`、`Label`、`Unit`、`ValueFormat`、`Cap`、`Shape`、`ApplyStyle` | 圆环（`Shape` 选直角/圆角/分段，见 §数据展示控件） |
 | `CardSparkline` / `CardLineChart` / `CardBarChart` | `SetValues` / `Series` / `Labels` / `ApplyStyle` | 趋势 / 折线 / 柱状 |
 | `CardTree` / `CardTimeline` | `AddRoot` / `Add` / `SelectedItem` / `ItemActivated` / `ApplyStyle` | 树 / 时间线 |
 | `CardModal` / `CardDialog` | `Show(host)` / `ShowAsync(host)` / `Close` / `ApplyStyle` | 卡片内模态 |

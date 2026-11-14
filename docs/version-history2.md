@@ -1265,3 +1265,69 @@ P2 87 项与 P3 62 项覆盖玻璃线程、媒体状态机、文本布局、插�
 - 这补齐了“设置界面换外观”未完成的一部分：终末地 ↔ 明日方舟硬边 ↔ 武陵之间切换，
   分组标题不会残留上一套 recipe。
 - 版本 2.49.9；build 0/0、selftest 0、format 通过。
+
+---
+
+## 30. v2.49.10（2026-11-14 深度代码审阅修复：P0×1 / P1×3 + 51 项，未推送）
+
+### 来源
+
+- 审阅：`docs/review/2026-11-14-deep-code-audit.md`（98 条：P0×1 / P1×3 / P2×39 / P3×55，
+  6 个只读切片 + 6 份交叉复核，取证明细见同目录 `...-appendix.md`）。
+- 本轮只修**有把握**的 58 条（6 个写者隔离工作树并行 + Lead 串行集成）。跨写域、序列化 DTO、
+  XAML 资源键、插件 ABI、结构性重构（玻璃取样单泵化等）按类别留待后续。
+
+### P0
+
+- **W6-01**：歌词卡可把 B 站登录态（SESSDATA）发往任意主机。旧实现用整串 `IndexOf("b23.tv")`
+  判定短链、把整段用户输入当 URL，而三处 `AddCookie` 共用的附加函数没有任何 host 校验——
+  粘贴 `https://b23.tv.evil.tld/x`（子域伪装）或 `https://evil.tld/?u=b23.tv` 即可外泄凭据。
+  现在：判定改用 `Uri.Host`，`AddCookie` 内统一白名单（`b23.tv` / `*.bilibili.com` / `*.hdslb.com`，
+  后缀带前导点防 `evilbilibili.com`），302 落点二次校验，拒绝附加时留 `Log.Warn`；
+  界面层三处复制也收敛到同一判定。
+
+### P1
+
+- **W2-01**：配置「损坏 + 备份失败」只跳过自动落盘、没置 `LastLoadReadOnly`，用户点一次保存就用
+  默认设置覆盖掉损坏现场。两条失败路径都置只读，保存闸门与设置窗据此拒绝。
+- **W2-02**：主题五个 `Range` 比 `Settings.Normalize` 窄（`contourLevels` 4–30 vs 3–48 等），
+  导出自己的主题再导入被自家解析器拒绝；对齐区间并补 Normalize 上限的边界值往返断言。
+- **W2-05**：自检只断言 5 个内置 Kind 却打印「9 个齐全」，4 张内置卡挂掉仍退出 0；补齐 9 个单源清单。
+
+### 其余（按程序集）
+
+- 插件卡：W6-08 常量名/文案、W6-11 命令卡工作目录降级可见、W6-12 歌词卡 200ms 同值短路。
+- 契约与核心：W2-04 主题 `progress` 令牌、W2-10 目录可写探测收敛（`DirectoryProbe`，不进插件 ABI）、
+  W2-11 等级映射合并、W2-15/16/17/18 死代码与注释。
+- 指标：W2-03 `PDH_NO_DATA` 常量错（两分支语义互换）、W2-06 分区表 5s 缓存、W2-07 实例枚举缓存
+  （去掉设置页 120ms UI 阻塞）、W2-08 超时分支走节流、W2-09 删 `Keycaps.IsKeycap`。
+- 运行时：W1-02 主卡片字体走 `HudFont.Resolve`、W3-05 兼容玻璃复用 `WriteableBitmap`/`ImageBrush`、
+  W3-06 描边几何与 Pen 缓存、W3-07 删空方法全链路、W3-10 注释体 catch 记日志、W3-11 在途帧矩形校验、
+  W3-12 `SetLastError`、W3-13 截图 DPI 口径、W3-14 `BoxBlur` 复用 scratch、W3-15 起点表提到循环外。
+- 设置窗：W4-01 八个滑块区间、W4-02 `Justify`、W4-03 圆角令牌（外观包 4px 硬边生效）、
+  W4-04 提示不再被清空、W4-05 字体兜底、W4-10 导航色令牌、W4-11 热键文案、W4-12 摘除实现合并、
+  W4-15/16/17/18/20/22。
+- UiKit：W5-01 四角括号复用 `CornerBrackets`、W5-02 颜色/画刷工厂收敛到 `CardPalette`
+  （删除零引用的公共 `WithAlpha`）、W5-04 `ToStretch`、W5-05 状态色统一走令牌、
+  W5-06 颜色解析可省 `#`、W5-07 兜底前景常量、W5-10 `SetBusy(true)` 真能转圈、
+  W5-11 Popover 落位、W5-12 令牌缓存、W5-13 图表画刷缓存、W5-14 空 catch 带日志。
+- 工具链：**W6-02** `write-manifests.ps1` 注入 `contractsVersion`（9 份源 manifest 删掉手写值，
+  构建成为唯一来源；修前每次启动刷 9 条「针对较旧 Contracts 编译」误报，日志累计 433 条）；
+  空 catch 棘轮补「注释体 catch」统计（此前这类写法完全隐身），基线 31 → 27。
+
+### 验证
+
+- `dotnet build -c Release` 0 警告 0 错误；`--selftest --isolated` 退出 0；
+  纯逻辑测试 29/29；`dotnet format --verify-no-changes` 通过；空 catch 棘轮 27（基线 27）。
+- 截图自查：`--screenshot-cards` 5 张卡渲染正常（内嵌字体生效）；`--screenshot-settings`
+  endfield 外观 4px 硬边生效（修前被写死 22 覆盖）。
+
+### 遗留（本批未修，已记录）
+
+- W6-01 的 302 是「先发后判」：首跳 Cookie 发给的是合法的 `b23.tv`，落点不合规会放弃解析并留痕；
+  要「中途绝不带 Cookie」需 `AllowAutoRedirect=false` 手写跳转，属行为变更。
+- 分享文案夹带链接（`【标题】https://b23.tv/x`）由「抛异常」变成「解析失败提示」，更安全但可用性
+  回退；恢复需加 URL token 提取（新功能）。
+- `HudDialog` 的 `icon`/`showIcon` 死参数未删（插件 ABI，需先 `[Obsolete]`）；
+  `ThemeResolver` 默认前景与 `#E6EDF3` 未合并（跨 Contracts）；宿主第三份 `ParseStretch` 未动。
+- 插件程序集无新增单测：`tests` 只 `ProjectReference` 宿主，补断言需下沉 Contracts（ABI 变更）。
