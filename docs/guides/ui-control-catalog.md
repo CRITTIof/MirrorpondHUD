@@ -36,14 +36,14 @@
 
 | 状态 | 含义 | 数量 |
 | --- | --- | --- |
-| 🟢 生产使用 | 被 9 张内置卡插件或宿主（`src/Ui`、`App`）引用 | 40 |
+| 🟢 生产使用 | 被 9 张内置卡插件或宿主（`src/Ui`、`App`）引用 | 39 |
 | 🟡 仅自检 | 有实现、有 `*SelfTest` 覆盖，但暂无生产消费者（22 个控件 + 4 个 `*SelfTest` 类） | 26 |
-| 🔵 UiKit 内部 | 只被其它 UiKit 控件使用（经它们间接进入生产） | 18 |
+| 🔵 UiKit 内部 | 只被其它 UiKit 控件使用（经它们间接进入生产） | 19 |
 | ⚪ 未使用 | 除自身外无消费者（本轮新增、尚未接线） | 1 |
 
-`40 + 26 + 18 + 1 = 85`。
+`39 + 26 + 19 + 1 = 85`。
 
-**零生产引用（插件 + 宿主口径）= 40**。审计报告（2.44.2）记 37 个，数据仪表落地后 `CardProgressRing` / `CardBadgeTone` 转为生产使用 → 严格 35；本轮 `CardInlineRing` 已由 Data/Account 接线 → 再减 1，`CardMeterShape` 作为内部配套枚举仍计入"仅内部"。**🟡 和 🔵 不表示控件有问题**——它们正是"别重复造"清单的主体。
+**零生产引用（插件 + 宿主口径）= 41**。审计报告（2.44.2）记 37 个，数据仪表落地后 `CardProgressRing` / `CardBadgeTone` 转为生产使用 → 严格 35；本轮 `CardInlineRing` 已由 Data/Account 接线 → 再减 1，`CardMeterShape` 作为内部配套枚举仍计入"仅内部"；实验性演示卡删除后 `CardTextBox` 从 🟢 回到 🔵（仍被 `CardInput` / `CardNumberInput` 使用）。**🟡 和 🔵 不表示控件有问题**——它们正是"别重复造"清单的主体。
 
 **结论列**：`优先复用` = 首选；`保留` = 场景明确、按需使用；`候选废弃` = 有更强替代或长期无消费者。
 
@@ -70,7 +70,7 @@
 | `CardButton` | `CardButton.cs:34` | 主题化按钮（普通/主操作/危险，支持选中态） | 构造 `(text, tone)`、`Text`、`Tone`、`SetActive`、`ApplyStyle` | 🟢 | 优先复用 |
 | `CardButtonTone` | `CardButton.cs:13` | 按钮语气枚举 | `Normal`/`Primary`/`Danger` | 🟢 | 优先复用 |
 | `CardInput` | `CardInput.cs:14` | 单行/多行输入 + 占位文字 + 回车提交 + 错误态 | `Text`、`Placeholder`、`Submit`、`Submitted`、`SetError` | 🟢 | 优先复用 |
-| `CardTextBox` | `CardTextBox.cs:13` | 裸主题化 `TextBox`（无占位/边框容器，给复合控件当内芯） | `ApplyStyle` | 🟢 | 需要纯输入框时用 |
+| `CardTextBox` | `CardTextBox.cs:13` | 裸主题化 `TextBox`（无占位/边框容器，给复合控件当内芯） | `ApplyStyle` | 🔵 | 需要纯输入框时用（原唯一直接消费者已删除，仍被 `CardInput`/`CardNumberInput` 使用） |
 | `CardEditorNotifier` | `CardEditorNotifier.cs:13` | 设置区块的"已改动"通知器（`INotifyPropertyChanged` + 回调） | `Raise`、`MarkChanged`、`PropertyChanged` | 🟢 | 优先复用 |
 
 ## 4. 表单
@@ -207,7 +207,7 @@
 
 **🟡 仅自检（22 个控件 + 4 个 `*SelfTest`）**：`CardBadge`、`CardTag`、`CardMetricTile`、`CardMetricTrend`、`CardGauge`、`CardTable`、`CardSparkline`、`CardLineChart`、`CardChartSeries`、`CardBarChart`、`CardTree`、`CardTreeItem`、`CardTimeline`、`CardTimelineTone`、`CardModal`、`CardDialog`、`CardDialogButtons`、`CardPopover`、`CardTooltip`、`CardContextMenu`、`CardToast`、`CardToastTone`。
 
-**🔵 仅内部（18）**：`CardToolbar`、`CardFormRow`、`CardSlider`、`CardToggle`、`CardNumberInput`、`CardColorPicker`、`CardSegmentedControl`、`ICardFormControl`、`CardSegmentBar`、`CutCornerBorder`、`CutCorner`、`CardMeterShape`、`CardTableColumn`、`CardTableItem`、`CardTimelineItem`、`ParticleField`、`ParticleTextSampler`、`GifAnimator`。
+**🔵 仅内部（19）**：`CardToolbar`、`CardFormRow`、`CardSlider`、`CardToggle`、`CardNumberInput`、`CardColorPicker`、`CardSegmentedControl`、`ICardFormControl`、`CardSegmentBar`、`CutCornerBorder`、`CutCorner`、`CardMeterShape`、`CardTableColumn`、`CardTableItem`、`CardTimelineItem`、`ParticleField`、`ParticleTextSampler`、`GifAnimator`、`CardTextBox`。
 
 > **给插件作者**：🟡 这 27 个不是"废弃草稿"，是**已实现、已自检、还没有人用**的成熟控件。账号卡（Account）、数据仪表（Data）、歌词卡（Lyrics）这类新卡在写"读数/进度/列表/提示"之前，先在这里找一遍。
 
