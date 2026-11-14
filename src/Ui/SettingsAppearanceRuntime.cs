@@ -16,6 +16,13 @@ namespace MirrorpondHUD.Ui;
 /// </summary>
 internal static class SettingsAppearanceRuntime
 {
+    /// <summary>
+    /// 2.49.9：首次覆盖前缓存 Theme.xaml 的默认分组标题样式。
+    /// 不能切回时再用 TryFindResource("SectionTitle") 取名——那时它已经被上一个包替换，
+    /// 查到的还是硬边样式，导致 arknights → endfield 后分组标题不恢复。
+    /// </summary>
+    static Style _defaultSectionTitle;
+
     public static void Apply(SettingsAppearancePack pack, bool dark, string previewBg)
     {
         if (pack is null) return;
@@ -38,8 +45,13 @@ internal static class SettingsAppearanceRuntime
         resources["AppFontFamily"] = HudFont.Resolve(pack.FontFamily);
 
         // recipe：分组标题样式按包替换；DynamicResource SectionTitle 的消费者会立即刷新。
-        if (Application.Current.TryFindResource(pack.SectionTitleStyle) is Style section)
-            resources["SectionTitle"] = section;
+        // 包的 SectionTitleStyle 可能指向默认键（endfield）；此时必须恢复缓存的默认样式，
+        // 不能再从 Application.Resources 按同名键取（那已经被上一个包覆盖）。
+        _defaultSectionTitle ??= resources["SectionTitle"] as Style;
+        Style section = string.Equals(pack.SectionTitleStyle, "SectionTitle", StringComparison.Ordinal)
+            ? _defaultSectionTitle
+            : Application.Current.TryFindResource(pack.SectionTitleStyle) as Style;
+        if (section is not null) resources["SectionTitle"] = section;
     }
 
     /// <summary>导航项不是全局样式（ListBox 显式指定），窗口拿到样式后自己赋给 NavList。</summary>

@@ -1253,3 +1253,15 @@ P2 87 项与 P3 62 项覆盖玻璃线程、媒体状态机、文本布局、插�
 - `dotnet build -c Release` 0 警告 0 错误（9 张卡 manifest）；`--selftest --isolated` 退出 0；
   纯逻辑测试 29/29；`grep builtin.buttons` / “按钮演示”无残留。
 - 版本 2.49.8；音频卡仍是 1.0.0，账号 1.5.0，歌词 1.3.0，数据 1.2.0。
+
+---
+
+## 29. v2.49.9（修复设置页外观 recipe 切回不恢复，未推送）
+
+- 根因：`SettingsAppearanceRuntime.Apply` 把全局 `SectionTitle` 替换成 `SectionTitleArknights` 后，
+  切回 `endfield` 时按 `"SectionTitle"` 再查，查到的已经是被覆盖的硬边样式。
+- 修复：首次覆盖前缓存 Theme.xaml 默认 `SectionTitle`；包指向默认键时恢复缓存样式，
+  不再从已被覆盖的 Application.Resources 同名键取。
+- 这补齐了“设置界面换外观”未完成的一部分：终末地 ↔ 明日方舟硬边 ↔ 武陵之间切换，
+  分组标题不会残留上一套 recipe。
+- 版本 2.49.9；build 0/0、selftest 0、format 通过。
