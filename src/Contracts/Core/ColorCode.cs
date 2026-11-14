@@ -6,9 +6,9 @@ namespace MirrorpondHUD.Core;
 /// 颜色字符串的唯一解析入口：只认 <c>#RRGGBB</c> / <c>#AARRGGBB</c>（与 <see cref="Settings.IsColorToken"/> 一致）。
 /// 不认颜色名、不认 3 位短写——配置里本来也只允许这两种格式。
 ///
-/// 以前这段逻辑在 7 个地方各写了一遍（OverlaySurface / CardButton / CardTextBox / ButtonsCard /
+/// 以前这段逻辑在 7 个地方各写了一遍（OverlaySurface / CardButton / CardTextBox / 按钮演示卡 /
 /// MediaView / ThemeResolver / ThemeFile），而且“解析失败”分别返回白 / 前景 / false；这里统一成
-/// 「返回 false，调用方自己决定 fallback」。
+/// 「返回 false，调用方自己决定 fallback」。（2.49.8 删掉了按钮演示卡，只在这里保留历史原因，W2-16）
 /// </summary>
 public static class ColorCode
 {

@@ -38,6 +38,8 @@ public sealed class ThemeColors
     public ThemeSoftColor Panel;
     public ThemeSoftColor Scrollbar;
     public ThemeSoftColor ScrollbarHot;
+    /// <summary>2.47.0 进度条填充色；空 / 缺省 = 跟随 Accent（W2-04）。</summary>
+    public string Progress;
 }
 
 public sealed class ThemeTypography
@@ -156,6 +158,7 @@ public sealed class ThemeDocument
         if (Colors.Danger is not null) style.Danger = Colors.Danger;
         if (Colors.Success is not null) style.Success = Colors.Success;
         if (Colors.Warning is not null) style.Warning = Colors.Warning;
+        if (Colors.Progress is not null) style.Progress = Colors.Progress;
 
         bool hasForeground = ColorCode.TryParse(style.Foreground, out var a, out var r, out var g, out var b);
         ApplySoft(Colors.Muted, hasForeground, a, r, g, b, ref style.Muted);
@@ -462,6 +465,8 @@ public static class ThemeFile
         // M3：空串是合法配置（= 沿用派生值），但主题文件里不写空颜色，避免解析器把它当非法。
         if (!string.IsNullOrWhiteSpace(style.Success)) colors["success"] = style.Success;
         if (!string.IsNullOrWhiteSpace(style.Warning)) colors["warning"] = style.Warning;
+        // W2-04：进度条颜色也是用户显式选择，必须进主题文件；空串仍表示「跟随 Accent」。
+        if (!string.IsNullOrWhiteSpace(style.Progress)) colors["progress"] = style.Progress;
         AddSoft(colors, "muted", style.Muted);
         AddSoft(colors, "border", style.Border);
         AddSoft(colors, "panel", style.Panel);
@@ -636,6 +641,8 @@ public static class ThemeFile
             doc.Colors.Danger = colors.Color("danger");
             doc.Colors.Success = colors.Color("success");
             doc.Colors.Warning = colors.Color("warning");
+            // W2-04：与 Export 对称；文件里没写 = 不覆盖当前值。
+            doc.Colors.Progress = colors.Color("progress");
 
             ThemeSoftColor? soft = colors.Soft("muted");
             if (soft.HasValue) doc.Colors.Muted = soft.Value;
@@ -741,18 +748,21 @@ public static class ThemeFile
                 }
             }
 
+            // W2-02：下面五个区间必须与 Settings.Normalize 的钳制范围逐字一致，
+            // 否则「导出自家外观 → 再导入」会被自己的校验拒掉（用户没改任何文件，只是拖了滑杆）。
+            // 区间以 Settings.Normalize（Settings.cs:145-150）为唯一权威，改那边必须同步这里。
             doc.Industrial.DecorationDensity = industrial.Number("decorationDensity");
-            industrial.Range(doc.Industrial.DecorationDensity, "decorationDensity", 0, 1);
+            industrial.Range(doc.Industrial.DecorationDensity, "decorationDensity", 0, 2);
             doc.Industrial.ContourLevels = industrial.Number("contourLevels");
-            industrial.Range(doc.Industrial.ContourLevels, "contourLevels", 4, 30);
+            industrial.Range(doc.Industrial.ContourLevels, "contourLevels", 3, 48);
             doc.Industrial.ContourEvening = industrial.Number("contourEvening");
             industrial.Range(doc.Industrial.ContourEvening, "contourEvening", 0, 1);
             doc.Industrial.ContourRelief = industrial.Number("contourRelief");
-            industrial.Range(doc.Industrial.ContourRelief, "contourRelief", 0.5, 1.8);
+            industrial.Range(doc.Industrial.ContourRelief, "contourRelief", 0.2, 4.0);
             doc.Industrial.ContourSmooth = industrial.Number("contourSmooth");
-            industrial.Range(doc.Industrial.ContourSmooth, "contourSmooth", 0, 3);
+            industrial.Range(doc.Industrial.ContourSmooth, "contourSmooth", 0, 6);
             doc.Industrial.ContourMinLoopArea = industrial.Number("contourMinLoopArea");
-            industrial.Range(doc.Industrial.ContourMinLoopArea, "contourMinLoopArea", 0, 400);
+            industrial.Range(doc.Industrial.ContourMinLoopArea, "contourMinLoopArea", 0, 5000);
         }
 
         var motion = appearance.Child("motion");

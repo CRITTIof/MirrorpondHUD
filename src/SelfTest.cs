@@ -9,7 +9,6 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
-using System.Windows.Threading;
 using MirrorpondHUD.Cards;
 using MirrorpondHUD.Core;
 using MirrorpondHUD.Ui;
@@ -905,8 +904,9 @@ internal static class SelfTest
         try
         {
             bool roundTripOk = CheckThemeRoundTrip();
+            bool boundaryOk = CheckThemeBoundaryRoundTrip();
             bool samplesOk = CheckThemeSamples();
-            themeFileOk = roundTripOk && samplesOk;
+            themeFileOk = roundTripOk && boundaryOk && samplesOk;
         }
         catch (Exception ex)
         {
@@ -944,6 +944,8 @@ internal static class SelfTest
             Panel = "#0B101820",
             Scrollbar = "#2E101820",
             ScrollbarHot = "#66101820",
+            // W2-04：进度条颜色必须能进主题文件并原样回来（空串 = 跟随 Accent 是另一条路径）。
+            Progress = "#FF3366",
             MonoFont = "Consolas",
             MonoReadouts = true,
             ProgressShape = "Segmented",
@@ -994,6 +996,48 @@ internal static class SelfTest
         bool stable = ThemeFile.Export(applied, "往返测试") == json;
 
         return parseOk && same && alphaOk && stable;
+    }
+
+    /// <summary>
+    /// W2-02：主题校验的区间必须与 <see cref="Settings.Normalize"/> 的钳制区间一致。
+    /// 原往返测试只取交集内的值（ContourLevels = 14 等），所以「导出自家外观 → 再导入被自己拒绝」
+    /// 这条路径永远绿；这里各字段都取 Normalize 上限，走同一条导出 → 解析 → 套用 → 再导出。
+    /// </summary>
+    static bool CheckThemeBoundaryRoundTrip()
+    {
+        var source = new Settings();
+        source.Style = new StyleSettings
+        {
+            Decoration = "Contour",
+            DecorationDensity = 2,          // Settings.Normalize: 0–2
+            ContourLevels = 48,             // 3–48
+            ContourEvening = 1,             // 0–1
+            ContourRelief = 4.0,            // 0.2–4.0
+            ContourSmooth = 6,              // 0–6
+            ContourMinLoopArea = 5000,      // 0–5000
+            Progress = "#FF00AA"
+        };
+
+        string json = ThemeFile.Export(source, "边界测试");
+        bool parsed = ThemeFile.TryParse(json, out var doc, out var error) && doc is not null;
+        if (!parsed) Log.Error($"边界值主题往返：导出的主题被自己的校验拒绝: {error}");
+
+        var applied = new Settings();
+        if (doc is not null) doc.ApplyTo(applied);
+        applied.Normalize();
+
+        bool same = parsed
+            && applied.Style.Decoration == source.Style.Decoration
+            && Math.Abs(applied.Style.DecorationDensity - source.Style.DecorationDensity) < 1e-9
+            && applied.Style.ContourLevels == source.Style.ContourLevels
+            && Math.Abs(applied.Style.ContourEvening - source.Style.ContourEvening) < 1e-9
+            && Math.Abs(applied.Style.ContourRelief - source.Style.ContourRelief) < 1e-9
+            && applied.Style.ContourSmooth == source.Style.ContourSmooth
+            && Math.Abs(applied.Style.ContourMinLoopArea - source.Style.ContourMinLoopArea) < 1e-9
+            && applied.Style.Progress == source.Style.Progress;
+
+        // 「再导出逐字节一致」由 CheckThemeRoundTrip 覆盖全字段，这里只关心边界值能否被接受并原样回来。
+        return same;
     }
 
     /// <summary>仓库示例主题（docs/themes/*.mptheme）必须都能解析并套用；发布版没有 docs 目录时跳过。</summary>
@@ -1073,6 +1117,7 @@ internal static class SelfTest
             && applied.Style.Panel == source.Style.Panel
             && applied.Style.Scrollbar == source.Style.Scrollbar
             && applied.Style.ScrollbarHot == source.Style.ScrollbarHot
+            && applied.Style.Progress == source.Style.Progress
             && applied.Style.MonoFont == source.Style.MonoFont
             && applied.Style.ProgressShape == source.Style.ProgressShape
             && applied.Style.RingShape == source.Style.RingShape
@@ -1942,6 +1987,17 @@ internal static class SelfTest
         return cardOk;
     }
 
+    /// <summary>
+    /// 内置卡片插件必须全部注册的 Kind（W2-05）。这里是**唯一清单**：
+    /// 判定用它、报告文案的「N 个内置 Kind 齐全」也用它的长度，避免文案再去覆盖没断言的领域。
+    /// 以前只有 5 个却写「9 个齐全」，data / account / lyrics / audio-visualizer 四个挂了仍假绿。
+    /// </summary>
+    static readonly string[] BuiltinKinds =
+    {
+        "account", "audio-visualizer", "chat", "command", "data",
+        "dropstation", "infotext", "lyrics", "media"
+    };
+
     /// <summary>契约边界与注册表：插件 API 在 Contracts，宿主实现与归一化钩子仍在宿主程序集。</summary>
     static bool CheckContractsAndRegistry()
     {
@@ -1954,7 +2010,6 @@ internal static class SelfTest
                         && ConfigStore.SettingsNormalizer is not null;
 
         // 注册表：内置卡片插件必须全部注册；Kind 唯一且元数据完整。
-        string[] requiredKinds = { "infotext", "command", "media", "chat", "dropstation" };
         IList<ICardModule> modules = CardRegistry.Modules;
         var kinds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var missing = new List<string>();
@@ -1966,9 +2021,11 @@ internal static class SelfTest
             if (kind.Length == 0 || !kinds.Add(kind)) metadataOk = false;
             if (string.IsNullOrWhiteSpace(module.DisplayName) || string.IsNullOrWhiteSpace(module.Icon)) metadataOk = false;
         }
-        foreach (string required in requiredKinds)
+        // 清单本身不能有重复：否则「N 个齐全」的 N 会大于实际不同的 Kind 数。
+        bool kindsUnique = new HashSet<string>(BuiltinKinds, StringComparer.OrdinalIgnoreCase).Count == BuiltinKinds.Length;
+        foreach (string required in BuiltinKinds)
             if (!kinds.Contains(required)) missing.Add(required);
-        bool registryOk = modules.Count >= requiredKinds.Length && missing.Count == 0 && metadataOk;
+        bool registryOk = kindsUnique && modules.Count >= BuiltinKinds.Length && missing.Count == 0 && metadataOk;
 
         // 未知 Kind 必须有占位模块（保留 Kind、不可交互、给出提示）。
         ICardModule missingModule = CardRegistry.Get("selftest-missing-plugin");
@@ -2267,7 +2324,7 @@ internal static class SelfTest
             ? "OK（行数 → 期望高度；固定宽度 / 工作区上限收紧；隐藏字符清理；换行计数；排版缓存失效；布局文本回落）" : "FAIL");
         Fix(sb, "配置修复", results.ConfigRepairOk
             ? "OK（null 判空 / 损坏标记 / 旧 Schema 按损坏 / 未来版本只读 / 未知 Kind 保留 / 状态 .bak 回退）" : "FAIL");
-        Fix(sb, "主题文件", results.ThemeFileOk ? "OK（导出 → 解析 → 套用 → 再导出一致，数字透明度按前景派生）" : "FAIL");
+        Fix(sb, "主题文件", results.ThemeFileOk ? "OK（导出 → 解析 → 套用 → 再导出一致，数字透明度按前景派生，外观区间取 Normalize 上限也一致）" : "FAIL");
         Fix(sb, "主题文件校验", results.ThemeRejectOk ? "OK（高版本 / 坏颜色 / 越界 / 缺 appearance 均拒绝，坏文件不动当前设置）" : "FAIL");
         Fix(sb, "内置主题", results.ThemeCatalogOk ? "OK（已编进程序集并全部解析）" : "FAIL");
         Fix(sb, "设置副本", results.CloneGuardOk ? "OK（克隆失败返回 null + 原因，不退回默认值）" : "FAIL");
@@ -2283,7 +2340,7 @@ internal static class SelfTest
         Fix(sb, "图标字体", results.IconFontOk ? "OK（Lucide 码位 / 查询 / CardIcon 渲染）" : "FAIL");
         Fix(sb, "渲染上下文", results.ContextHostOk ? "OK（富内容创建上下文透传 ICardHost）" : "FAIL");
         Fix(sb, "Key 加密", results.SecretOk ? "OK（DPAPI 往返；明文不落盘）" : "FAIL");
-        Fix(sb, "卡片注册", results.CardOk ? "OK（9 个内置 Kind 齐全；卡片版本独立；契约在 Contracts；未知 Kind 占位）" : "FAIL");
+        Fix(sb, "卡片注册", results.CardOk ? $"OK（{BuiltinKinds.Length} 个内置 Kind 齐全；卡片版本独立；契约在 Contracts；未知 Kind 占位）" : "FAIL");
         Fix(sb, "Shell / 拖出", results.ShellOk ? "OK（图标缓存一致；空输入安全）" : "FAIL");
     }
 
@@ -2405,21 +2462,6 @@ internal static class SelfTest
     {
         if (double.IsNaN(v)) return "n/a";
         return v.ToString("0.0", CultureInfo.InvariantCulture);
-    }
-
-    /// <summary>自检里跑一次 WPF 消息泵，等待后台任务回到 UI 线程（最多 timeoutMs）。</summary>
-    static bool PumpUntil(Func<bool> condition, int timeoutMs)
-    {
-        DateTime deadline = DateTime.UtcNow.AddMilliseconds(timeoutMs);
-        while (!condition() && DateTime.UtcNow < deadline)
-        {
-            var frame = new DispatcherFrame();
-            Dispatcher.CurrentDispatcher.BeginInvoke(
-                DispatcherPriority.Background, new Action(() => frame.Continue = false));
-            Dispatcher.PushFrame(frame);
-            Thread.Sleep(10);
-        }
-        return condition();
     }
 
     /// <summary>自检用的假宿主：状态放内存，不读写磁盘。</summary>

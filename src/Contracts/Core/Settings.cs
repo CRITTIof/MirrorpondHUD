@@ -211,7 +211,6 @@ public sealed class Settings
         }
     }
 
-    /// <summary>卡片对齐：Auto / Left / Right。</summary>
     /// <summary>2.46.3：角处理两档；未知值回退原版圆角。</summary>
     public static string NormalizeCornerStyle(string value) =>
         string.Equals((value ?? "").Trim(), "Cut", StringComparison.OrdinalIgnoreCase)
@@ -239,6 +238,7 @@ public sealed class Settings
         }
     }
 
+    /// <summary>卡片对齐：Auto / Left / Right。</summary>
     public static string NormalizeCardAlign(string value)
     {
         switch ((value ?? "").Trim().ToLowerInvariant())

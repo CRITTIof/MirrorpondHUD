@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.IO;
@@ -64,16 +64,14 @@ public static class Log
     /// <summary>按设置字符串设置最小等级；非法值由 NormalizeLogLevel 回落 Info。</summary>
     public static void SetMinLevel(string value) => MinLevel = ParseSeverity(Settings.NormalizeLogLevel(value));
 
+    /// <summary>
+    /// W2-11：等级字符串 → 枚举只有这一份映射（大小写不敏感，设置页写 Debug / 队列写 DEBUG 都走它）。
+    /// 非法值一律回落 Info，与 <see cref="Settings.NormalizeLogLevel"/> 的兜底一致。
+    /// </summary>
     static LogSeverity ParseSeverity(string level) =>
         string.Equals(level, "Debug", StringComparison.OrdinalIgnoreCase) ? LogSeverity.Debug
         : string.Equals(level, "Warn", StringComparison.OrdinalIgnoreCase) ? LogSeverity.Warn
         : string.Equals(level, "Error", StringComparison.OrdinalIgnoreCase) ? LogSeverity.Error
-        : LogSeverity.Info;
-
-    static LogSeverity SeverityOf(string level) =>
-        string.Equals(level, "DEBUG", StringComparison.OrdinalIgnoreCase) ? LogSeverity.Debug
-        : string.Equals(level, "WARN", StringComparison.OrdinalIgnoreCase) ? LogSeverity.Warn
-        : string.Equals(level, "ERROR", StringComparison.OrdinalIgnoreCase) ? LogSeverity.Error
         : LogSeverity.Info;
 
     readonly struct Entry
@@ -126,7 +124,7 @@ public static class Log
         try
         {
             string exeDir = AppContext.BaseDirectory;
-            if (CanWrite(exeDir)) return Path.Combine(exeDir, "mirrorpond.log");
+            if (DirectoryProbe.CanWrite(exeDir)) return Path.Combine(exeDir, "mirrorpond.log");
         }
         catch { }
 
@@ -138,7 +136,7 @@ public static class Log
             {
                 string dir = Path.Combine(local, "MirrorpondHUD");
                 Directory.CreateDirectory(dir);
-                if (CanWrite(dir)) return Path.Combine(dir, "mirrorpond.log");
+                if (DirectoryProbe.CanWrite(dir)) return Path.Combine(dir, "mirrorpond.log");
             }
         }
         catch { }
@@ -153,19 +151,6 @@ public static class Log
         catch { }
 
         return "mirrorpond.log";
-    }
-
-    static bool CanWrite(string dir)
-    {
-        try
-        {
-            if (string.IsNullOrEmpty(dir)) return false;
-            string probe = Path.Combine(dir, $".wo-probe-{Guid.NewGuid():N}.tmp");
-            File.WriteAllText(probe, "x");
-            File.Delete(probe);
-            return true;
-        }
-        catch { return false; }
     }
 
     /// <summary>DEBUG 级别默认关闭；MIRRORPONDHUD_DEBUG=1 / true 打开。</summary>
@@ -252,7 +237,7 @@ public static class Log
     static void Write(string level, string msg)
     {
         // 日志等级过滤放在入队之前：低于最小等级的记录既不占队列也不碰磁盘。
-        if (SeverityOf(level) < MinLevel) return;
+        if (ParseSeverity(level) < MinLevel) return;
 
         // X-8：先计数再入队，写线程消费后减回去；队列满则丢弃并计数。
         Interlocked.Increment(ref _pending);

@@ -26,7 +26,10 @@ public static class ConfigStore
     /// <summary>最近一次加载设置的警告（损坏 / 从备份恢复 / 未来版本只读）。正常加载为空。</summary>
     public static string LastLoadWarning { get; private set; } = "";
 
-    /// <summary>配置处于只读加载状态：更高 SchemaVersion，或本次读取 I/O 失败；Save 拒绝覆盖。</summary>
+    /// <summary>
+    /// 配置处于只读加载状态：更高 SchemaVersion、本次读取 I/O 失败，或损坏现场备份不下来
+    /// （配置损坏 / 归一化失败 + 备份失败）；<see cref="Save"/> 一律拒绝覆盖原文件。
+    /// </summary>
     public static bool LastLoadReadOnly { get; private set; }
 
     /// <summary>
@@ -61,7 +64,7 @@ public static class ConfigStore
             if (_path is not null) return _path;
 
             string portable = System.IO.Path.Combine(AppContext.BaseDirectory, "settings.json");
-            if (CanWrite(AppContext.BaseDirectory))
+            if (DirectoryProbe.CanWrite(AppContext.BaseDirectory))
             {
                 _path = portable;
             }
@@ -75,18 +78,6 @@ public static class ConfigStore
             }
             return _path;
         }
-    }
-
-    static bool CanWrite(string dir)
-    {
-        try
-        {
-            string probe = System.IO.Path.Combine(dir, $".write-probe-{Guid.NewGuid():N}");
-            File.WriteAllText(probe, "x");
-            File.Delete(probe);
-            return true;
-        }
-        catch { return false; }
     }
 
     public static Settings Load()
@@ -130,8 +121,11 @@ public static class ConfigStore
                     brokenBackupFailed = !TryBackupBroken();
                     if (brokenBackupFailed)
                     {
+                        // W2-01：保存闸门（SaveCore）与设置窗只认 LastLoadReadOnly，
+                        // 单靠 brokenBackupFailed 只能拦住加载后的自动落盘，用户点一次保存就覆盖掉损坏现场。
+                        LastLoadReadOnly = true;
                         Log.Error($"设置文件损坏，且备份失败（磁盘满 / 只读 / 文件被占用）。后续不会把默认设置覆盖到原文件上，请先把 settings.json 手动拷出再处理");
-                        LastLoadWarning = $"设置文件损坏，且备份失败：请先把 {file} 手动拷出（详情见日志）";
+                        LastLoadWarning = $"设置文件损坏，且备份失败：请先把 {file} 手动拷出（详情见日志）。本次会话内的保存都会被拒绝。";
                     }
                     else
                     {
@@ -208,7 +202,9 @@ public static class ConfigStore
             corrupted = true;
             if (localizedBackupFailed)
             {
-                LastLoadWarning = $"设置归一化失败，且损坏现场备份失败：请先把 {file} 手动拷出（详情见日志）；本次不会写入默认设置。";
+                // W2-01：同「损坏 + 备份失败」——只读标志才是保存闸门的唯一依据。
+                LastLoadReadOnly = true;
+                LastLoadWarning = $"设置归一化失败，且损坏现场备份失败：请先把 {file} 手动拷出（详情见日志）；本次不会写入默认设置，本次会话内的保存都会被拒绝。";
             }
             else
             {
@@ -260,13 +256,17 @@ public static class ConfigStore
             string[] broken = Directory.GetFiles(dir, pattern);
             if (broken.Length <= 3) return;
 
-            Array.Sort(broken, (a, b) =>
-                File.GetLastWriteTimeUtc(b).CompareTo(File.GetLastWriteTimeUtc(a)));
+            // W2-18：比较器里读文件时间会让排序对每个比较都打一次 IO（O(n log n) 次系统调用），
+            // 而且时间戳在排序途中可能被并发修改。先各取一次时间，再按内存里的值排。
+            var stamps = new (string File, DateTime TimeUtc)[broken.Length];
+            for (int i = 0; i < broken.Length; i++)
+                stamps[i] = (broken[i], File.GetLastWriteTimeUtc(broken[i]));
+            Array.Sort(stamps, (a, b) => b.TimeUtc.CompareTo(a.TimeUtc));
 
-            for (int i = 3; i < broken.Length; i++)
+            for (int i = 3; i < stamps.Length; i++)
             {
-                try { File.Delete(broken[i]); }
-                catch (Exception ex) { Log.Debug($"清理旧损坏备份失败({broken[i]}): {ex.Message}"); }
+                try { File.Delete(stamps[i].File); }
+                catch (Exception ex) { Log.Debug($"清理旧损坏备份失败({stamps[i].File}): {ex.Message}"); }
             }
             Log.Info($"已清理 {broken.Length - 3} 个旧的损坏配置备份");
         }
@@ -374,7 +374,7 @@ public static class ConfigStore
 
         if (LastLoadReadOnly)
         {
-            LastSaveError = "配置处于只读加载状态（更高版本或本次读取失败），拒绝覆盖原文件";
+            LastSaveError = "配置处于只读加载状态（更高版本 / 本次读取失败 / 损坏现场备份不下来），拒绝覆盖原文件";
             Log.Warn("配置只读，拒绝保存");
             return false;
         }
