@@ -847,3 +847,47 @@ P2 87 项与 P3 62 项覆盖玻璃线程、媒体状态机、文本布局、插�
 
 - `dotnet build -c Release` 0/0；`--selftest --isolated` 0；真实凭据 binding/player.info 均成功。
 - 粒子探针：6 句连续采样幽灵点 0；格式化模式差异 -0.4 DIP；普通行分配 ~5KB。
+
+---
+
+## 19. v2.48.2（歌词空白热修 / 剩余评审项 / 边缘条擦入 / Apache 2.0，未推送）
+
+### 歌词卡空白（热修）
+
+- 根因：P0-10 把底栏改成两列时，`_time` / `_status` 在列定义前后各被加入同一个 `Grid` 一次，
+  WPF 抛“指定的 Visual 已经是另一个 Visual 的子级”，`CreateContent` 整体失败，卡片只剩底板与边缘条。
+- 修复：删除列定义前的旧 `Children.Add`；`--screenshot-cards` 已恢复标题 / 当前行 / 进度 / 页脚。
+- 教训：富内容视图构造失败会被宿主兜成空卡，日志里只有一条 Warn；改布局时要看实际截图。
+
+### 剩余歌词评审项
+
+- P1-1：LRCLIB 精确 `/api/get` 404 时退回 `/api/search`，先取带时间轴的条目，再退纯文本 / 纯音乐。
+- P1-6：外推时钟改用 `Stopwatch` 单调推进；SMTC 报告位置变化才重置锚点，NTP / 睡眠唤醒不再甩飞。
+- P1-9：识别 LRCLIB `instrumental`，显示“♪ 纯音乐”，不落到“暂无歌词”。
+- P2-2：`Validate` 检查本地 LRC 是否存在、扩展名与偏移范围。
+- P2-3：自检补 offset 方向、CRLF、冒号时间戳、增强标签、无时间轴 warning、GBK。
+- P2-4：UA 版本从程序集读取，不再写死 2.46.6。
+- 仍未做：P1-2 磁盘缓存、P1-3 翻译、P1-4 逐字、P1-7 自适应 timeline、P1-8 SMTC 事件、P2-7 就地换肤。
+
+### 边缘条擦入出场（可选）
+
+- 新增 `Style.EdgeBarWipe`：外观 → 卡片 → 边缘条下的“擦入出场”，仅在边缘条开启时可用。
+- 参考 `samples/EndfieldCardStackWeb` 的 wipe：从边缘条一侧用`RectangleGeometry.Clip` 把内容擦出来，
+  280ms ease-out，不缩放、不淡入；不做严格多卡错峰，按实际单卡尺寸退化。
+- 截图 / 自检 / 减少动效 / Off 档仍然一票否决；`Surface.ActualWidth` 未布局时回退普通淡入。
+
+### 许可证：MIT → Apache 2.0
+
+- 评估：项目无 GPL/AGPL 依赖；Lucide 为 ISC、ReiconFont / Noto Sans SC 为 SIL OFL 1.1，均可与 Apache 2.0 共存分发。
+- 修改：`LICENSE` 换成 Apache 2.0 全文，新增 `NOTICE`（版权 + 第三方字体归属），
+  README 徽章 / 许可证段与 `THIRD-PARTY-NOTICES.md` 同步；各文件不强制加头部声明。
+- 影响：Apache 2.0 含显式专利授权与商标限制；再分发需保留 `LICENSE` / `NOTICE` 与第三方许可证。
+
+### 版本
+
+- 宿主 2.48.2；歌词卡与账号卡各升 **1.0.1**（独立卡片版本），`appVersion=2.48.2`。
+
+### 验证
+
+- `dotnet build -c Release` 0/0；`--selftest --isolated` 0；纯逻辑测试 26/26；`dotnet format` 通过；空 catch 棘轮通过。
+- 歌词卡截图恢复内容；日志显示卡片 `1.0.1（app=2.48.2）`。

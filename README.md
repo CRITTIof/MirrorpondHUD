@@ -10,7 +10,7 @@
   <img alt="dotnet" src="https://img.shields.io/badge/.NET-8.0-512BD4?logo=dotnet&logoColor=white">
   <img alt="arch" src="https://img.shields.io/badge/arch-x64%20%7C%20ARM64-555">
   <img alt="ui" src="https://img.shields.io/badge/UI-WPF-2C8EBB">
-  <img alt="license" src="https://img.shields.io/badge/license-MIT-3DA639">
+  <img alt="license" src="https://img.shields.io/badge/license-Apache_2.0-3DA639">
 </p>
 
 <p align="center">
@@ -22,7 +22,7 @@
 - **卡片化**：信息与文本 / 命令行 / 媒体 / 歌词 / 明日方舟账号 / AI 对话 / 文件中转站 / 按钮演示，八种卡片可增删、排序、常驻或绑定热键。
 - **实时数据**：CPU / GPU / 内存 / 磁盘 / 网络 / 分区 / 时间 / 运行时长，PDH 采样，独立线程。
 - **模板内容**：`{cpu:0.0}%`、`{net_down}`、`{cpu_icon}` 等占位符，支持 .NET 格式串。
-- **外观**：主题令牌、外观包、字体 / 描边 / 圆角 / 投影 / 毛玻璃 / 卡片动效 / 粒子聚字，设置页即时预览。
+- **外观**：主题令牌、外观包、字体 / 描边 / 圆角 / 投影 / 毛玻璃 / 卡片动效 / 粒子聚字；边缘条可选出场擦入。
 - **插件化**：内置卡也是运行时 DLL 插件；每张卡有独立版本（从 `1.0.0` 开始），manifest 的 `appVersion` 记录匹配的宿主版本。
 - **单文件**：一个 exe + `plugins/cards/`，发布页只提供依赖 .NET 8 桌面运行时的版本。
 
@@ -108,4 +108,4 @@ Docs: [docs/README.md](docs/README.md).
 
 ## License
 
-MIT。第三方组件与字体许可见 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)。
+Apache License 2.0，见 [LICENSE](LICENSE) 与 [NOTICE](NOTICE)；第三方字体许可见 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)。

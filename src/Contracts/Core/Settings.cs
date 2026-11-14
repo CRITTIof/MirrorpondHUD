@@ -645,6 +645,9 @@ public sealed class StyleSettings
     public double EdgeBarWidth = 3;
     public string EdgeBarColor = "";
 
+    /// <summary>2.48.2：边缘条开启时的专属出场擦入动效；边缘条关闭时不生效。</summary>
+    public bool EdgeBarWipe;
+
     /// <summary>2.46.3：滚动条 / 角括号样式（Default / Chat，Chat 取自 AI 对话设计稿）。</summary>
     public string ScrollbarStyle = "Default";
     public string BracketStyle = "Default";

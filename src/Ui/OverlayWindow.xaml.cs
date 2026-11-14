@@ -509,6 +509,7 @@ public partial class OverlayWindow : Window
         StopPositionMotion();
         CancelContentMotion();
         Surface.Opacity = 0;
+        Surface.Clip = null;
         Surface.IsHitTestVisible = true;
     }
 
@@ -518,6 +519,7 @@ public partial class OverlayWindow : Window
         StopPositionMotion();
         CancelContentMotion();
         Surface.Opacity = 1;
+        Surface.Clip = null;
         Surface.IsHitTestVisible = true;
     }
 
@@ -553,6 +555,12 @@ public partial class OverlayWindow : Window
         var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
         TimeSpan duration = TimeSpan.FromMilliseconds(CardMotion.ShowDurationMs);
 
+        if (CardMotion.EdgeWipeEnabled && Surface.ActualWidth >= 2 && TryGetPhysicalPosition(out var wipeLeft, out var wipeTop))
+        {
+            AnimateEdgeWipe(wipeLeft, wipeTop, version);
+            return;
+        }
+
         if (!TryGetPhysicalPosition(out var targetLeft, out var targetTop))
         {
             ResetContentMotion();
@@ -587,6 +595,38 @@ public partial class OverlayWindow : Window
         };
 
         Surface.BeginAnimation(UIElement.OpacityProperty, opacity);
+    }
+
+    /// <summary>
+    /// 2.48.2：边缘条专属擦入。从边缘条那一侧开始把内容裁出来，不缩放、不淡入；
+    /// 时间轴参考 samples/EndfieldCardStackWeb 的 wipe，按卡片实际尺寸退化，不做严格对齐。
+    /// </summary>
+    void AnimateEdgeWipe(int targetLeft, int targetTop, int version)
+    {
+        SetPhysicalPosition(targetLeft, targetTop);
+        Surface.Opacity = 1;
+
+        double width = Math.Max(1, Surface.ActualWidth);
+        double height = Math.Max(1, Surface.ActualHeight);
+        bool fromRight = Surface.EdgeBarOnRight;
+        var from = new Rect(fromRight ? width : 0, 0, 0, height);
+        var to = new Rect(0, 0, width, height);
+
+        var clip = new RectangleGeometry(from);
+        Surface.Clip = clip;
+
+        var animation = new RectAnimation(from, to, TimeSpan.FromMilliseconds(CardMotion.EdgeWipeDurationMs))
+        {
+            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut },
+            FillBehavior = FillBehavior.HoldEnd
+        };
+        animation.Completed += (s, e) =>
+        {
+            if (version != _contentMotionVersion) return;
+            Surface.BeginAnimation(UIElement.ClipProperty, null);
+            Surface.Clip = null;
+        };
+        clip.BeginAnimation(RectangleGeometry.RectProperty, animation);
     }
 
     /// <summary>
@@ -662,6 +702,7 @@ public partial class OverlayWindow : Window
         if (Surface is null) return;
 
         Surface.BeginAnimation(UIElement.OpacityProperty, null);
+        Surface.Clip = null;
         Surface.Opacity = 1;
         Surface.IsHitTestVisible = true;
     }

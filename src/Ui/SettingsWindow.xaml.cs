@@ -327,8 +327,10 @@ public partial class SettingsWindow : Window
         PaddingSlider.ValueChanged += (s, e) => UiChanged();
         LineHeightSlider.ValueChanged += (s, e) => UiChanged();
         CornerSlider.ValueChanged += (s, e) => UiChanged();
-        EdgeBarCheck.Checked += (s, e) => UiChanged();
-        EdgeBarCheck.Unchecked += (s, e) => UiChanged();
+        EdgeBarCheck.Checked += (s, e) => { UiChanged(); EdgeBarWipeCheck.IsEnabled = true; };
+        EdgeBarCheck.Unchecked += (s, e) => { UiChanged(); EdgeBarWipeCheck.IsEnabled = false; };
+        EdgeBarWipeCheck.Checked += (s, e) => UiChanged();
+        EdgeBarWipeCheck.Unchecked += (s, e) => UiChanged();
         EdgeBarWidthSlider.ValueChanged += (s, e) => UiChanged();
         EdgeBarColorBox.TextChanged += (s, e) => UiChanged();
         ProgressColorBox.TextChanged += (s, e) => UiChanged();

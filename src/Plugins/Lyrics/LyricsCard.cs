@@ -1,8 +1,11 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Globalization;
 using System.Net.Http;
+using System.Linq;
 using System.Text.Json;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
@@ -180,7 +183,21 @@ public sealed class LyricsCard : RichCardModuleBase, ICardSettingsModule, ICardE
         return panel;
     }
 
-    public string Validate(CardSettings config) => null;
+    public string Validate(CardSettings config)
+    {
+        if (config is null) return null;
+        LyricsExtras extras = config.ExtrasAs<LyricsExtras>(SettingsKey);
+        string source = NormalizeSource(extras.Source);
+        string path = (extras.LrcPath ?? "").Trim();
+        if (source == "Local" && path.Length == 0) return "选了「只用本地歌词」，但没有选择 LRC 文件";
+        if (path.Length > 0)
+        {
+            if (!path.EndsWith(".lrc", StringComparison.OrdinalIgnoreCase)) return "本地歌词必须是 .lrc 文件";
+            if (!System.IO.File.Exists(path)) return "本地歌词文件不存在: " + path;
+        }
+        if (extras.OffsetMs < -30000 || extras.OffsetMs > 30000) return "时间偏移必须在 -30000 到 30000 毫秒之间";
+        return null;
+    }
 
     public string Summary(CardSettings config)
     {
@@ -193,8 +210,16 @@ public sealed class LyricsCard : RichCardModuleBase, ICardSettingsModule, ICardE
         List<LyricLine> lines = LrcParser.Parse("[00:01.00]a\n[00:02.50][00:03.00]b", out string warning);
         // P0-7：GBK 的「中文」= D6 D0 CE C4，不能被当成非法 UTF-8 丢掉。
         string gbk = LrcFile.DecodeBytes(new byte[] { 0xD6, 0xD0, 0xCE, 0xC4 });
-        return lines.Count == 3 && lines[0].Time < lines[1].Time && warning is null && gbk == "中文"
-            ? null : "LRC 解析器未正确处理多时间戳/排序或 GB18030 回退";
+        // P2-3：offset 方向、CRLF、冒号写法、增强标签、无时间轴 warning。
+        List<LyricLine> offset = LrcParser.Parse("[offset:+300]\r\n[00:02.00]x", out _);
+        List<LyricLine> colon = LrcParser.Parse("[00:01:50]y", out _);
+        List<LyricLine> enhanced = LrcParser.Parse("[00:01.00]<00:01.00>逐<00:01.50>字", out _);
+        List<LyricLine> none = LrcParser.Parse("没有时间轴", out string noneWarning);
+        bool parserOk = lines.Count == 3 && lines[0].Time < lines[1].Time && warning is null
+                     && offset.Count == 1 && Math.Abs(offset[0].Time - 1.7) < 0.001
+                     && colon.Count == 1 && enhanced.Count == 1 && enhanced[0].Text == "逐字"
+                     && none.Count == 0 && noneWarning is not null;
+        return parserOk && gbk == "中文" ? null : "LRC 解析器细节或 GB18030 回退失败";
     }
 
     static string NormalizeSource(string value) =>
@@ -251,6 +276,10 @@ internal sealed class LyricsView : Grid
     string _failedKey = "";
     DateTime _loadRetryUtc = DateTime.MinValue;
     int _loadAttempts;
+    // P1-6：播放时钟用单调 Stopwatch 推进，避免 NTP / 睡眠唤醒把位置甩飞。
+    readonly Stopwatch _playClock = new();
+    bool _playClockSet;
+    double _playClockPosition;
 
     public LyricsView(Settings settings, CardSettings config)
     {
@@ -304,7 +333,6 @@ internal sealed class LyricsView : Grid
         var bottom = new Grid();
         _time = MakeText(Math.Max(9, _style.FontSize - 4), 0.48, false);
         _time.HorizontalAlignment = HorizontalAlignment.Left;
-        bottom.Children.Add(_time);
         _status = MakeText(Math.Max(9, _style.FontSize - 4), 0.48, false);
         _status.HorizontalAlignment = HorizontalAlignment.Right;
         _status.TextTrimming = TextTrimming.CharacterEllipsis;
@@ -443,9 +471,24 @@ internal sealed class LyricsView : Grid
             if (timelineValid)
             {
                 duration = Math.Max(0, (timeline.EndTime - timeline.StartTime).TotalSeconds);
-                position = timeline.Position.TotalSeconds;
+                double reported = timeline.Position.TotalSeconds;
                 if (playing && timeline.LastUpdatedTime.Year >= 2000)
-                    position += Math.Max(0, (DateTimeOffset.Now - timeline.LastUpdatedTime).TotalSeconds);
+                {
+                    // 报告位置变化时重置锚点；两次上报之间用 Stopwatch 单调推进。
+                    if (!_playClockSet || Math.Abs(reported - _playClockPosition) > 0.05)
+                    {
+                        _playClockSet = true;
+                        _playClockPosition = reported;
+                        _playClock.Restart();
+                    }
+                    position = _playClockPosition + _playClock.Elapsed.TotalSeconds;
+                }
+                else
+                {
+                    _playClockSet = false;
+                    _playClock.Stop();
+                    position = reported;
+                }
                 _fallbackActive = false;
             }
             else
@@ -565,7 +608,8 @@ internal sealed class LyricsView : Grid
             int status = (int)response.StatusCode;
             if (status == 404)
             {
-                // P0-6：404 = “没有这首歌的歌词”，不是获取失败；不重试。
+                // P1-1：精确匹配 404 时退回 /api/search，兼容 feat. / live / 艺人写法差异。
+                if (await TrySearchAsync(title, artist, generation, cts.Token)) return;
                 _loadAttempts = 0;
                 _failedKey = "";
                 SetStatus("LRCLIB 无歌词", "");
@@ -585,55 +629,7 @@ internal sealed class LyricsView : Grid
             if (Stale(generation)) return;
 
             using JsonDocument doc = JsonDocument.Parse(json);
-            double lrclibDuration = 0;
-            if (doc.RootElement.TryGetProperty("duration", out JsonElement dur)
-                && dur.ValueKind == JsonValueKind.Number) lrclibDuration = dur.GetDouble();
-            if (doc.RootElement.TryGetProperty("syncedLyrics", out JsonElement sync)
-                && sync.ValueKind == JsonValueKind.String)
-            {
-                List<LyricLine> lines = LrcParser.Parse(sync.GetString(), out string warning);
-                double duration = lrclibDuration > 0 ? lrclibDuration
-                    : (lines.Count > 0 ? lines[lines.Count - 1].Time + 4 : 0);
-                if (lines.Count == 0)
-                {
-                    SetStatus(warning ?? "歌词为空", "");
-                    return;
-                }
-                ApplyLines(lines, duration, "LRCLIB");
-            }
-            else if (doc.RootElement.TryGetProperty("plainLyrics", out JsonElement plain)
-                     && plain.ValueKind == JsonValueKind.String
-                     && !string.IsNullOrWhiteSpace(plain.GetString()))
-            {
-                string[] rows = plain.GetString().Replace("\r\n", "\n").Split('\n');
-                if (_extras.EstimatePlainLines)
-                {
-                    // P1-5：假同步必须显式开启；默认只静态显示，避免长短句明显错位。
-                    var estimated = new List<LyricLine>();
-                    foreach (string row in rows)
-                    {
-                        if (string.IsNullOrWhiteSpace(row)) continue;
-                        estimated.Add(new LyricLine { Time = estimated.Count * 4.0, Text = row.Trim() });
-                    }
-                    ApplyLines(estimated, Math.Max(lrclibDuration, estimated.Count * 4.0),
-                               "LRCLIB 无时间轴 · 按 4 秒估算");
-                }
-                else
-                {
-                    var staticLines = new List<LyricLine>();
-                    foreach (string row in rows)
-                    {
-                        if (string.IsNullOrWhiteSpace(row)) continue;
-                        staticLines.Add(new LyricLine { Time = 0, Text = row.Trim() });
-                        if (staticLines.Count >= 4) break;
-                    }
-                    ApplyLines(staticLines, 0, "LRCLIB 无时间轴 · 静态显示");
-                }
-            }
-            else
-            {
-                SetStatus("LRCLIB 无歌词", "");
-            }
+            ApplyLrclib(doc.RootElement, "LRCLIB");
         }
         catch (OperationCanceledException)
         {
@@ -649,6 +645,107 @@ internal sealed class LyricsView : Grid
             SetStatus("歌词获取失败", "");
             Log.Warn($"歌词卡获取歌词失败: {ex.Message}");
         }
+    }
+
+    async Task<bool> TrySearchAsync(string title, string artist, int generation, CancellationToken token)
+    {
+        string url = "https://lrclib.net/api/search?track_name=" + Uri.EscapeDataString(title)
+                   + "&artist_name=" + Uri.EscapeDataString(artist ?? "");
+        using HttpResponseMessage response = await Http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, token);
+        if (Stale(generation)) return true;
+        if (!response.IsSuccessStatusCode) return false;
+
+        string json = await response.Content.ReadAsStringAsync(token);
+        if (Stale(generation)) return true;
+
+        using JsonDocument doc = JsonDocument.Parse(json);
+        if (doc.RootElement.ValueKind != JsonValueKind.Array) return false;
+
+        // 先找带时间轴的条目，再退到纯文本 / 纯音乐；第一个可用结果即可，
+        // 不再做时长打分（歌词行本身会按播放位置自然对齐）。
+        JsonElement[] items = doc.RootElement.EnumerateArray().ToArray();
+        foreach (JsonElement item in items)
+        {
+            if (HasNonEmptyString(item, "syncedLyrics")) { ApplyLrclib(item, "LRCLIB 搜索"); return true; }
+        }
+        foreach (JsonElement item in items)
+        {
+            if (HasNonEmptyString(item, "plainLyrics")
+                || (item.TryGetProperty("instrumental", out JsonElement inst) && inst.ValueKind == JsonValueKind.True))
+            {
+                ApplyLrclib(item, "LRCLIB 搜索");
+                return true;
+            }
+        }
+        return false;
+    }
+
+    static bool HasNonEmptyString(JsonElement element, string name) =>
+        element.TryGetProperty(name, out JsonElement value)
+        && value.ValueKind == JsonValueKind.String
+        && !string.IsNullOrWhiteSpace(value.GetString());
+
+    void ApplyLrclib(JsonElement root, string label)
+    {
+        // P1-9：纯音乐明确标注，不落到“暂无歌词”，也不跑进度。
+        if (root.TryGetProperty("instrumental", out JsonElement instrumental)
+            && instrumental.ValueKind == JsonValueKind.True)
+        {
+            ApplyLines(new List<LyricLine> { new() { Time = 0, Text = "♪ 纯音乐" } }, 0, label + " 纯音乐");
+            return;
+        }
+
+        double lrclibDuration = 0;
+        if (root.TryGetProperty("duration", out JsonElement dur)
+            && dur.ValueKind == JsonValueKind.Number) lrclibDuration = dur.GetDouble();
+
+        if (root.TryGetProperty("syncedLyrics", out JsonElement sync)
+            && sync.ValueKind == JsonValueKind.String)
+        {
+            List<LyricLine> lines = LrcParser.Parse(sync.GetString(), out string warning);
+            double duration = lrclibDuration > 0 ? lrclibDuration
+                : (lines.Count > 0 ? lines[lines.Count - 1].Time + 4 : 0);
+            if (lines.Count == 0)
+            {
+                SetStatus(warning ?? "歌词为空", "");
+                return;
+            }
+            ApplyLines(lines, duration, label);
+            return;
+        }
+
+        if (root.TryGetProperty("plainLyrics", out JsonElement plain)
+            && plain.ValueKind == JsonValueKind.String
+            && !string.IsNullOrWhiteSpace(plain.GetString()))
+        {
+            string[] rows = plain.GetString().Replace("\r\n", "\n").Split('\n');
+            if (_extras.EstimatePlainLines)
+            {
+                // P1-5：假同步必须显式开启；默认只静态显示，避免长短句明显错位。
+                var estimated = new List<LyricLine>();
+                foreach (string row in rows)
+                {
+                    if (string.IsNullOrWhiteSpace(row)) continue;
+                    estimated.Add(new LyricLine { Time = estimated.Count * 4.0, Text = row.Trim() });
+                }
+                ApplyLines(estimated, Math.Max(lrclibDuration, estimated.Count * 4.0),
+                           label + " 无时间轴 · 按 4 秒估算");
+            }
+            else
+            {
+                var staticLines = new List<LyricLine>();
+                foreach (string row in rows)
+                {
+                    if (string.IsNullOrWhiteSpace(row)) continue;
+                    staticLines.Add(new LyricLine { Time = 0, Text = row.Trim() });
+                    if (staticLines.Count >= 4) break;
+                }
+                ApplyLines(staticLines, 0, label + " 无时间轴 · 静态显示");
+            }
+            return;
+        }
+
+        SetStatus(label + " 无歌词", "");
     }
 
     void ApplyLines(List<LyricLine> lines, double duration, string status)
@@ -787,7 +884,8 @@ internal sealed class LyricsView : Grid
     static HttpClient CreateHttp()
     {
         var client = new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
-        client.DefaultRequestHeaders.UserAgent.ParseAdd("MirrorpondHUD/2.46.6 (lyrics card)");
+        Version version = typeof(LyricsCard).Assembly.GetName().Version;
+        client.DefaultRequestHeaders.UserAgent.ParseAdd($"MirrorpondHUD/{version?.ToString(3) ?? "2.48"} (lyrics card)");
         return client;
     }
 }

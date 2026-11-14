@@ -1,4 +1,4 @@
-<Window x:Class="MirrorpondHUD.Ui.SettingsWindow"
+﻿<Window x:Class="MirrorpondHUD.Ui.SettingsWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
@@ -759,6 +759,9 @@
                                 <TextBox x:Name="EdgeBarColorBox" Width="92" />
                                 <Button Content="选择…" Margin="8,0,0,0" Padding="9,2"
                                         Click="PickEdgeBarColorClick" />
+                                <CheckBox x:Name="EdgeBarWipeCheck" Content="擦入出场" Margin="14,0,0,0"
+                                          VerticalAlignment="Center"
+                                          ToolTip="边缘条专属：呼出时从边缘条一侧把内容擦出来；关闭边缘条时不生效" />
                             </StackPanel>
                         </Grid>
                         <TextBlock Style="{StaticResource Hint}" Margin="110,0,0,10" TextWrapping="Wrap"

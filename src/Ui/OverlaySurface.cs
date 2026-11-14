@@ -977,6 +977,9 @@ public sealed class OverlaySurface : Border
     }
 
     /// <summary>边缘条跟随卡片对齐：右对齐在右，其余在左；Auto 按卡片在屏幕的位置解析。</summary>
+    /// <summary>2.48.2：边缘条当前是否在右侧（擦入方向由它决定）。</summary>
+    internal bool EdgeBarOnRight => _barRight;
+
     bool ResolveEdgeBarRight(StyleSettings style)
     {
         if (!style.EdgeBar) return false;

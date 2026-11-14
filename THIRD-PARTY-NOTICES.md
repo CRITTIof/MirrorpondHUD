@@ -1,6 +1,9 @@
-# Third-party notices
+﻿# Third-party notices
 
-本项目包含以下第三方字体资源。完整许可证文本随资源文件一起分发。
+本项目以 **Apache License 2.0** 发布（见 `LICENSE` / `NOTICE`）。
+
+本项目包含以下第三方字体资源。完整许可证文本随资源文件一起分发；这些资源保持各自许可证，
+与 Apache 2.0 兼容，再分发时请保留对应许可证与版权声明。
 
 ## Lucide Icons
 

@@ -20,6 +20,7 @@ internal static class CardMotion
     static bool _loopMotion;
     static bool _overallMotion = true;
     static string _slide = "None";
+    static bool _edgeWipe;
 
     /// <summary>
     /// 截图 / --selftest 等离屏模式会关闭；正常运行时由设置里的「减少动效」控制。
@@ -44,6 +45,23 @@ internal static class CardMotion
 
     /// <summary>卡片滑入滑出方向：None / Left / Right / Follow；Follow 取整叠最终左 / 右对齐。</summary>
     public static string SlideDirection => _slide;
+
+    /// <summary>2.48.2：边缘条专属的擦入出场；必须同时开着边缘条与卡片动效。</summary>
+    public static bool EdgeWipeEnabled => Enabled && _edgeWipe;
+
+    public static int EdgeWipeDurationMs
+    {
+        get
+        {
+            switch (_profile)
+            {
+                case "Off": return 0;
+                case "Cut": return 120;
+                case "Industrial": return 200;
+                default: return 280;
+            }
+        }
+    }
 
     public static string Profile => _profile;
 
@@ -135,6 +153,7 @@ internal static class CardMotion
         _loopMotion = settings is not null && settings.Style.LoopEffect != "None";
         _overallMotion = settings is null || settings.Behavior.OverallMotion;
         _slide = settings is null ? "None" : Settings.NormalizeCardSlide(settings.Behavior.CardSlide);
+        _edgeWipe = settings is not null && settings.Style.EdgeBar && settings.Style.EdgeBarWipe;
     }
 
     /// <summary>三档 ease-out；Cut 用线性，接近工业界面的“直接切入”。</summary>
