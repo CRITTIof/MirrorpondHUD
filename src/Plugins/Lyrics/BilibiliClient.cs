@@ -152,22 +152,65 @@ internal static class BilibiliClient
         return true;
     }
 
+    /// <summary>
+    /// W6-01：判定一段用户输入是不是 b23 短链。只认 Host，**不看整串子串**——
+    /// 旧实现用 `input.IndexOf("b23.tv")`，于是 `https://b23.tv.evil.tld/x`（子域名伪装）
+    /// 与 `https://evil.tld/?u=b23.tv`（查询串夹带）都被当成短链，随后的请求会把
+    /// SESSDATA 明文发给攻击者控制的主机。界面层（设置校验、主链路提示）也统一走这里。
+    /// </summary>
+    public static bool LooksLikeB23Link(string input)
+    {
+        if (string.IsNullOrWhiteSpace(input)) return false;
+        return Uri.TryCreate(NormalizeUrl(input), UriKind.Absolute, out Uri uri)
+            && IsShortLinkHost(uri);
+    }
+
+    /// <summary>
+    /// W6-01：Cookie / 请求目标的域名白名单。只放行 b23.tv 与 B 站的 .bilibili.com /
+    /// .hdslb.com（字幕、封面等静态域）。域名后缀必须带前导点，避免 `evilbilibili.com` 混进来。
+    /// </summary>
+    static bool IsBilibiliHost(Uri uri)
+    {
+        if (uri is null || !uri.IsAbsoluteUri) return false;
+        string host = uri.Host;
+        if (string.IsNullOrEmpty(host)) return false;
+        if (string.Equals(host, "b23.tv", StringComparison.OrdinalIgnoreCase)) return true;
+        return host.EndsWith(".bilibili.com", StringComparison.OrdinalIgnoreCase)
+            || host.EndsWith(".hdslb.com", StringComparison.OrdinalIgnoreCase);
+    }
+
+    static bool IsShortLinkHost(Uri uri) =>
+        uri is not null && uri.IsAbsoluteUri && string.Equals(uri.Host, "b23.tv", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>用户可能只粘贴 `b23.tv/xxx`（没有 scheme），补 https 后再交给 Uri 解析。</summary>
+    static string NormalizeUrl(string input)
+    {
+        string text = (input ?? "").Trim();
+        return text.StartsWith("http", StringComparison.OrdinalIgnoreCase) ? text : "https://" + text;
+    }
+
     /// <summary>b23.tv 短链：跟随一次跳转，从最终 URL 里取 BV；解析失败返回 null。</summary>
     public static async Task<string> ResolveBvidAsync(string input, string sessData, CancellationToken token)
     {
         string direct = ParseBvid(input);
         if (direct is not null) return direct;
-        if (string.IsNullOrWhiteSpace(input)) return null;
-        if (input.IndexOf("b23.tv", StringComparison.OrdinalIgnoreCase) < 0) return null;
+        if (!LooksLikeB23Link(input)) return null;
+        if (!Uri.TryCreate(NormalizeUrl(input), UriKind.Absolute, out Uri uri) || !IsShortLinkHost(uri)) return null;
 
         try
         {
-            string url = input.StartsWith("http", StringComparison.OrdinalIgnoreCase) ? input.Trim() : "https://" + input.Trim();
-            using var request = new HttpRequestMessage(HttpMethod.Get, url);
+            using var request = new HttpRequestMessage(HttpMethod.Get, uri);
             AddCookie(request, sessData);
             using HttpResponseMessage response = await Http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token);
             Uri final = response.RequestMessage?.RequestUri;
-            return final is null ? null : ParseBvid(final.AbsoluteUri);
+            if (final is null) return null;
+            // 默认 HttpClient 会跟随 302：首跳合法不代表落点合法，落点必须再过一次白名单。
+            if (!IsBilibiliHost(final))
+            {
+                Log.Warn($"B 站短链跳转到了白名单外的主机，已放弃解析: {final.Host}");
+                return null;
+            }
+            return ParseBvid(final.AbsoluteUri);
         }
         catch (OperationCanceledException)
         {
@@ -745,10 +788,24 @@ internal static class BilibiliClient
         }
     }
 
+    /// <summary>
+    /// W6-01：登录态唯一附加点。请求地址可能来自用户输入（短链）或远端响应体（字幕地址），
+    /// 所以白名单校验必须放在**这里**统一做，而不是指望每个调用点自己记得查——
+    /// 旧实现无任何 host 判断，任何一处地址被污染就等于把 SESSDATA 明文外发。
+    /// </summary>
     static void AddCookie(HttpRequestMessage request, string sessData)
     {
-        if (!string.IsNullOrEmpty(sessData))
-            request.Headers.TryAddWithoutValidation("Cookie", "SESSDATA=" + sessData);
+        if (string.IsNullOrEmpty(sessData)) return;
+
+        Uri target = request?.RequestUri;
+        if (target is null || !IsBilibiliHost(target))
+        {
+            // 不附加 Cookie 是安全默认值；但降级原因必须可见（AGENTS §5）。
+            Log.Warn($"B 站登录态未附加：目标主机不在 B 站域名白名单内（{(target is null ? "无请求地址" : target.Host)}）");
+            return;
+        }
+
+        request.Headers.TryAddWithoutValidation("Cookie", "SESSDATA=" + sessData);
     }
 
     static BiliFailKind ReadCode(JsonElement root, out string error)

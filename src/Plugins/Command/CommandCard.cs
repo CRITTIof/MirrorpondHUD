@@ -198,7 +198,17 @@ internal sealed class CommandView : CliPanelView
 
     string WorkingDirectory() => CommandRunner.ResolveWorkingDirectory(_command);
 
-    string IdleHint() => $"● 就绪 · 输入命令后回车 · Esc 关闭 · {WorkingDirectory()}";
+    /// <summary>
+    /// W6-11：配置的工作目录不可用时命令会在回退目录里“成功”执行（del 删在别处、
+    /// git status 报另一个仓库），所以原因必须出现在用户能看到的就绪提示里，不能只进日志。
+    /// </summary>
+    string WorkingDirectoryNote()
+    {
+        string reason = CommandRunner.WorkingDirectoryDowngradeNote(_command);
+        return reason.Length == 0 ? "" : $" · 注意：{reason}";
+    }
+
+    string IdleHint() => $"● 就绪 · 输入命令后回车 · Esc 关闭 · {WorkingDirectory()}{WorkingDirectoryNote()}";
 
     /// <summary>热键唤起：清空上一轮的记录（焦点由窗口在激活之后交给输入行）。</summary>
     public override void Begin()

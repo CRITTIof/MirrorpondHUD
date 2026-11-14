@@ -375,7 +375,7 @@ public sealed class LyricsCard : RichCardModuleBase, ICardSettingsModule, ICardE
         string bv = (extras.BiliBv ?? "").Trim();
         if (bv.Length > 0
             && BilibiliClient.ParseBvid(bv) is null
-            && bv.IndexOf("b23.tv", StringComparison.OrdinalIgnoreCase) < 0)
+            && !BilibiliClient.LooksLikeB23Link(bv))
             return "B 站 BV 号无法识别：请填写 BV 号或完整视频链接";
         if (!string.IsNullOrEmpty(extras.BiliSessData) && !SecretStore.IsProtected(extras.BiliSessData))
             return "B 站 SESSDATA 未加密保存，请重新输入";
@@ -864,7 +864,10 @@ internal sealed class LyricsView : Grid
         if (manual)
         {
             bvid = BilibiliClient.ParseBvid(_biliManualInput);
-            if (bvid is null && _biliManualInput.IndexOf("b23.tv", StringComparison.OrdinalIgnoreCase) >= 0)
+            // W6-01：这里原来也是整串 IndexOf("b23.tv")，同样会被子域名伪装骗过；
+            // 统一改用 BilibiliClient 的 host 判定，避免两处各写一份不安全的拷贝。
+            bool looksShortLink = BilibiliClient.LooksLikeB23Link(_biliManualInput);
+            if (bvid is null && looksShortLink)
             {
                 SetStatus("正在解析 B 站短链接…", "");
                 bvid = await BilibiliClient.ResolveBvidAsync(_biliManualInput, _sessData, CancellationToken.None);
@@ -872,7 +875,7 @@ internal sealed class LyricsView : Grid
             }
             if (bvid is null)
             {
-                SetStatus(_biliManualInput.IndexOf("b23.tv", StringComparison.OrdinalIgnoreCase) >= 0
+                SetStatus(looksShortLink
                     ? "短链接解析失败，请直接填 BV 号"
                     : "BV 号无法识别，请粘贴完整视频链接", "");
                 return BiliLoadOutcome.Handled;
@@ -1400,7 +1403,10 @@ internal sealed class LyricsView : Grid
     {
         double ratio = _duration > 0 ? Math.Max(0, Math.Min(1, _position / _duration)) : 0;
         _progressBar.Value = ratio;
-        _time.Text = CardFormat.Clock(_position) + " / " + CardFormat.Clock(_duration);
+        // W6-12：Clock 精度只到秒，200ms 定时器每 tick 都拼两段再写依赖属性是纯浪费；
+        // 只有秒数真的变了才重写（同文件 SetCurrentLine 已是这个策略）。
+        string time = CardFormat.Clock(_position) + " / " + CardFormat.Clock(_duration);
+        if (!string.Equals(_time.Text, time, StringComparison.Ordinal)) _time.Text = time;
     }
 
     /// <summary>P0-9：宿主注入的 M6 面包屑与系统页脚；标题只放歌曲，页脚单独一行。</summary>
@@ -1416,10 +1422,17 @@ internal sealed class LyricsView : Grid
         SetHeader(_titleText, _artistText);
     }
 
-    void SetHeader(string title, string artist) =>
-        _title.Text = _metaCode + (string.IsNullOrWhiteSpace(title)
+    void SetHeader(string title, string artist)
+    {
+        string text = _metaCode + (string.IsNullOrWhiteSpace(title)
             ? "歌词 · 未知曲目"
             : $"♪ {title}" + (string.IsNullOrWhiteSpace(artist) ? "" : $" — {artist}"));
+
+        // W6-12：Tick 每 200ms 调一次这里，标题绝大多数 tick 不变；
+        // 同值就返回，省掉一次依赖属性写入（与 SetCurrentLine:1361 保持一致）。
+        if (string.Equals(_title.Text, text, StringComparison.Ordinal)) return;
+        _title.Text = text;
+    }
 
     void SetStatus(string status, string title)
     {

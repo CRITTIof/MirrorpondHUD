@@ -91,8 +91,28 @@ public static class CommandRunner
         return name;
     }
 
+    /// <summary>
+    /// 工作目录降级日志节流：提示符/状态行会反复解析目录，同一故障不该每帧刷一条 Warn。
+    /// W6-11：降级本身不是错误，但「配置的目录被无声忽略」必须留痕（AGENTS §5）。
+    /// </summary>
+    static readonly LogThrottle WorkingDirectoryLog = new("命令行工作目录", 60000);
+
     public static string ResolveWorkingDirectory(CommandSettings settings)
     {
+        string dir = ResolveWorkingDirectory(settings, out string downgradeReason);
+        if (downgradeReason is null) WorkingDirectoryLog.Success();
+        else WorkingDirectoryLog.Failure(downgradeReason);
+        return dir;
+    }
+
+    /// <summary>
+    /// 同上，额外给出降级原因（null = 用的是用户配置的目录）。
+    /// 目录**选择顺序完全不变**（配置目录 → 程序目录 → C:\），只把「为什么换了」带出来：
+    /// 命令仍会在回退目录里“成功”执行，例如 del 删在别的目录，所以原因必须能到界面。
+    /// </summary>
+    public static string ResolveWorkingDirectory(CommandSettings settings, out string downgradeReason)
+    {
+        downgradeReason = null;
         string dir = settings is null ? "" : (settings.WorkingDirectory ?? "").Trim();
         if (dir.Length == 0)
             dir = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
@@ -100,15 +120,33 @@ public static class CommandRunner
         try
         {
             if (!string.IsNullOrEmpty(dir) && Directory.Exists(dir)) return dir;
+            downgradeReason = dir.Length == 0
+                ? "用户主目录不可用"
+                : $"配置的工作目录不可用: {dir}";
         }
-        catch { }
+        catch (Exception ex)
+        {
+            // 权限不足、UNC 断开时 Directory.Exists 会抛；原因照样要带给调用方。
+            downgradeReason = $"无法访问配置的工作目录: {dir}（{ex.Message}）";
+        }
 
-        try { return AppContext.BaseDirectory; } catch { }
+        try { return AppContext.BaseDirectory; }
+        catch (Exception ex)
+        {
+            downgradeReason += $"；程序目录也不可用（{ex.Message}）";
+        }
         return "C:\\";
     }
 
     /// <summary>命令行提示符：[工具] [工作目录] &gt;。</summary>
     public static string BuildPrompt(CommandSettings settings) => $"[{ToolLabel(settings)}] [{ResolveWorkingDirectory(settings)}] >";
+
+    /// <summary>W6-11：工作目录被回退时的可见提示；用的是配置目录时返回空串。</summary>
+    public static string WorkingDirectoryDowngradeNote(CommandSettings settings)
+    {
+        ResolveWorkingDirectory(settings, out string downgradeReason);
+        return string.IsNullOrEmpty(downgradeReason) ? "" : downgradeReason;
+    }
 
     static string ResolveTemplate(CommandSettings settings)
     {
