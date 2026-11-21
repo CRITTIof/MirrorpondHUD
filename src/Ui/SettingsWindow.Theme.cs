@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Threading.Tasks;
 using System.Windows;
@@ -28,6 +29,33 @@ public partial class SettingsWindow
     bool _applyingSettingsAppearance;
     readonly List<AppearancePack> _appearances = new();
     readonly List<SettingsAppearancePack> _settingsAppearances = new();
+
+    // ==================== 主题预览的复用缓存（批次 B / P1-02） ====================
+    // 过去每次预览都 new OverlaySurface（阴影开启时还带一个 DropShadowEffect）+ 2×
+    // RenderTargetBitmap，一份一次性的几十毫秒。这里改成：
+    // · 一个离屏 surface 在整个窗口生命周期内复用（尺寸由 Apply/Measure 决定，可重复套用）；
+    // · 两张同尺寸位图交替用（前缓冲显示、后缓冲渲染）。为什么不是一张：RenderTargetBitmap
+    //   不是变更通知源，同一实例重新 Render 后 Image 不会重绘，必须换一次引用才会换图；
+    //   两张同尺寸位图 = 零分配 + 每次换图必然重绘 + 渲染完成后再换图，不会看到半成品。
+    // · 主题签名（Style 全字段 + 圆角/阴影 + 尺寸 + DPI）没变就直接跳过，重复渲染同一主题
+    //   不再新建 surface / 位图。
+
+    /// <summary>离屏预览 surface（含阴影 Effect）；隐藏窗口时随 <see cref="ReleaseThemePreviewCache"/> 释放。</summary>
+    OverlaySurface _previewSurface;
+    RenderTargetBitmap _previewBitmapA;
+    RenderTargetBitmap _previewBitmapB;
+    /// <summary>后缓冲：本次渲染的目标；渲染完成后再换到 <see cref="ThemePreviewImage"/>。</summary>
+    RenderTargetBitmap _previewBackBuffer;
+    int _previewPixelWidth;
+    int _previewPixelHeight;
+    double _previewDpi;
+    /// <summary>上一次真正渲染过的主题签名；相同就跳过整次渲染。</summary>
+    string _previewSignature;
+    /// <summary>surface / 位图的新建次数：只用于日志里的计数证据（累积，不随释放归零）。</summary>
+    int _previewSurfaceBuilds;
+    int _previewBitmapBuilds;
+    /// <summary>预览底色输入防抖（P1-03：每敲一个字符都重写全局资源会逐字符整窗重排）。</summary>
+    DispatcherTimer _previewBgTimer;
 
     // ==================== 主题 ====================
 
@@ -126,7 +154,7 @@ public partial class SettingsWindow
         _applyingAppearance = true;
         try
         {
-            LoadUi(next);
+            ApplyAppearanceDelta(next);
             ThemeStatusText.Text = $"已套用外观包「{pack.Name}」，点“保存并应用”生效";
             MarkDirty();
         }
@@ -201,7 +229,7 @@ public partial class SettingsWindow
             next.Style.AppearanceId = "";
             next.Normalize();
             CardModel.Normalize(next);
-            LoadUi(next);
+            ApplyAppearanceDelta(next);
             ThemeStatusText.Text = $"已套用「{(string.IsNullOrEmpty(name) ? next.Style.ThemeName : name)}」，点“保存并应用”生效";
             MarkDirty();
         }
@@ -263,7 +291,7 @@ public partial class SettingsWindow
             try
             {
                 CardModel.Normalize(applied);
-                LoadUi(applied);
+                ApplyAppearanceDelta(applied);
                 ThemeStatusText.Text = $"已导入「{applied.Style.ThemeName}」，点“保存并应用”生效";
             }
             finally
@@ -336,13 +364,222 @@ public partial class SettingsWindow
             next.Cli = defaults.Cli;
             next.Normalize();
             CardModel.Normalize(next);
-            LoadUi(next);
+            ApplyAppearanceDelta(next);
             ThemeStatusText.Text = "已还原默认外观，点“保存并应用”生效";
         }
         finally
         {
             _applyingTheme = false;
         }
+    }
+
+    // ==================== 外观增量应用（批次 B / P0-02） ====================
+
+    /// <summary>
+    /// 换主题 / 换外观包 / 导入主题 / 还原默认外观的唯一入口：只做**外观增量应用**。
+    ///
+    /// 过去这四条路径全部走 <see cref="LoadUi"/>，而 LoadUi 的重活都在外观之外：
+    /// 设备枚举（断网盘实测 0–8 秒）、<c>GetGpuCount</c> 的 PdhQuery、9 个 CardEditor 重建、
+    /// 卡片热键面板重建、清脏标记与整树 JSON 快照。换肤真正需要的只有
+    /// 「外观页那几十个控件 + 设置页资源 + 预览图」。
+    ///
+    /// 边界（为什么只搬这些字段）：
+    /// · Cards / Data / Hotkeys / 位置 / 毛玻璃 / 行为页字段都不动 —— 主题文档与外观包
+    ///   只写 Style / Overlay.CornerRadius / Overlay.Shadow / Cli / 设置页外观三元组；
+    /// · 绝不整树替换 _working：卡片编辑器持有的是 Cards 里的 CardSettings 实例，
+    ///   换树会让「内容」页上还没提交的编辑凭空消失；
+    /// · 不清脏标记、不重拍快照 —— 换肤是用户编辑，脏标记由调用方 MarkDirty。
+    /// </summary>
+    void ApplyAppearanceDelta(Settings next)
+    {
+        if (_working is null || next?.Style is null) return;
+
+        long started = Stopwatch.GetTimestamp();
+        int surfaceBuildsBefore = _previewSurfaceBuilds;
+
+        _working.Style = next.Style;
+        if (next.Cli is not null) _working.Cli = next.Cli;
+        _working.Overlay ??= new OverlaySettings();
+        if (next.Overlay is not null)
+        {
+            _working.Overlay.CornerRadius = next.Overlay.CornerRadius;
+            _working.Overlay.Shadow = next.Overlay.Shadow;
+        }
+        if (next.Behavior is not null && _working.Behavior is not null)
+        {
+            // 外观包可以顺带换设置页外观（AppearanceRuntime 会写 SettingsAppearanceId）；
+            // 明暗与预览底色由主题/设置页自身决定，一起对齐，避免界面与树不一致。
+            _working.Behavior.SettingsAppearanceId = next.Behavior.SettingsAppearanceId;
+            _working.Behavior.SettingsTheme = next.Behavior.SettingsTheme;
+            _working.Behavior.SettingsPreviewBg = next.Behavior.SettingsPreviewBg;
+        }
+
+        // 设置页资源（明暗 / 外观包 / 预览底色）：内部按三元组去重，没有变化就什么都不写。
+        UpdateSettingsTheme(_working);
+
+        _suppress = true;
+        try
+        {
+            PushAppearanceControls();
+        }
+        finally
+        {
+            _suppress = false;
+        }
+
+        UpdateSwatches();
+        UpdateDecorationUiState();
+        UpdateLoopUiState();
+        UpdateContextUiState();
+        // 圆角令牌可能变了：边框裁切与卡片编辑器标题圆角同源，一起重算（几何已复用，不重建）。
+        UpdateFrameClip();
+        foreach (CardEditor editor in _editors) editor.RefreshHeaderCorner();
+        // 编辑器配色按「设置页外观」派生，签名没变时这里直接返回，不会重建卡片列表。
+        RefreshEditorThemes();
+        RenderThemePreview();
+
+        long elapsedMs = (Stopwatch.GetTimestamp() - started) * 1000 / Stopwatch.Frequency;
+        Log.Info($"外观增量应用完成：{elapsedMs} ms（未重载设备 / 卡片列表 / 热键面板；"
+                 + $"预览 surface 新建 {_previewSurfaceBuilds - surfaceBuildsBefore} 次）");
+    }
+
+    /// <summary>
+    /// 把外观页控件按设置树重刷一遍。
+    ///
+    /// 顺序照抄 <see cref="LoadUi"/> 的外观段（下拉框先选、数字框随后、颜色框最后校验），
+    /// 差别只有一处：这里不碰设备下拉、卡片列表、卡片热键面板与位置输入框。
+    /// 全程在 <c>_suppress</c> 内，控件的 TextChanged / ValueChanged 不会再触发 UiChanged。
+    /// </summary>
+    void PushAppearanceControls()
+    {
+        StyleSettings style = _working.Style;
+        OverlaySettings overlay = _working.Overlay ?? new OverlaySettings();
+        BehaviorSettings behavior = _working.Behavior ?? new BehaviorSettings();
+
+        bool wasApplyingTheme = _applyingTheme;
+        _applyingTheme = true;
+        try
+        {
+            ThemeCombo.SelectedIndex = ThemeIndexOf(style.ThemeName);
+            ThemeNameText.Text = string.IsNullOrWhiteSpace(style.ThemeName) ? "自定义" : style.ThemeName;
+        }
+        finally
+        {
+            _applyingTheme = wasApplyingTheme;
+        }
+
+        bool wasApplyingSettingsAppearance = _applyingSettingsAppearance;
+        _applyingSettingsAppearance = true;
+        try
+        {
+            SettingsAppearanceCombo.SelectedIndex = SettingsAppearanceIndexOf(behavior.SettingsAppearanceId);
+        }
+        finally
+        {
+            _applyingSettingsAppearance = wasApplyingSettingsAppearance;
+        }
+
+        bool wasApplyingAppearance = _applyingAppearance;
+        _applyingAppearance = true;
+        try
+        {
+            int appearanceIndex = AppearanceIndexOf(style.AppearanceId);
+            AppearanceCombo.SelectedIndex = appearanceIndex;
+            // 离屏截图/首次布局时只改 SelectedIndex 偶尔不会刷新选中项文字；
+            // 显式选回同一个 item，保证界面与持久化 id 一致。
+            if (appearanceIndex >= 0 && appearanceIndex < AppearanceCombo.Items.Count)
+                AppearanceCombo.SelectedItem = AppearanceCombo.Items[appearanceIndex];
+        }
+        finally
+        {
+            _applyingAppearance = wasApplyingAppearance;
+        }
+
+        ThemePreviewBgBox.Text = behavior.SettingsPreviewBg;
+
+        // 主题可以换字体族：只换选中项 + 视图筛选，不重建字体表（进程级缓存，S-18）。
+        LoadFontsIntoUi(style.FontFamily);
+
+        // 毛玻璃有三条实现：accent 底板（系统）/ 桌面取样（DesktopFeed）/ 兼容取样（Compat）。
+        string align = Settings.NormalizeCardAlign(style.CardAlign);
+        CardAlignCombo.SelectedIndex = align == "Left" ? 1 : align == "Right" ? 2 : 0;
+
+        string glassMode = Settings.NormalizeGlassMode(style.GlassMode);
+        GlassModeCombo.SelectedIndex = glassMode == "Compat" ? 2 : glassMode == "DesktopFeed" ? 1 : 0;
+        GlassSourceCombo.SelectedIndex = GlassSourceIndex(style.GlassSource);
+        AcrylicCheck.IsChecked = style.Acrylic;
+        GlassBlurSlider.Value = style.BlurRadius;
+        GlassFpsSlider.Value = style.BlurFps;
+        UpdateGlassUiState();
+
+        CliSettings cli = _working.Cli ?? new CliSettings();
+        CliWidthBox.Text = cli.MaxWidth.ToString("0", System.Globalization.CultureInfo.InvariantCulture);
+        CliHeightBox.Text = cli.MaxHeight.ToString("0", System.Globalization.CultureInfo.InvariantCulture);
+        CliEntryBox.Text = cli.EntryMaxHeight.ToString("0", System.Globalization.CultureInfo.InvariantCulture);
+        CliEntriesBox.Text = cli.MaxEntries.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+        FontSizeSlider.Value = style.FontSize;
+        IconScaleSlider.Value = style.IconScale;
+        BoldCheck.IsChecked = style.Bold;
+        FgBox.Text = style.Foreground;
+        BgBox.Text = style.Background;
+        BgOpacitySlider.Value = style.BackgroundOpacity;
+        AlignCombo.SelectedIndex = AlignmentIndex(style.TextAlignment);
+        PaddingSlider.Value = style.Padding;
+        LineHeightSlider.Value = style.LineHeight;
+        CornerSlider.Value = overlay.CornerRadius;
+        CornerStyleCombo.SelectedIndex = string.Equals(style.CornerStyle, "Cut", StringComparison.OrdinalIgnoreCase) ? 1 : 0;
+        ProgressShapeCombo.SelectedIndex = ShapeIndex(style.ProgressShape);
+        RingShapeCombo.SelectedIndex = ShapeIndex(style.RingShape);
+        EdgeBarCheck.IsChecked = style.EdgeBar;
+        EdgeBarWidthSlider.Value = style.EdgeBarWidth;
+        EdgeBarWidthValue.Text = style.EdgeBarWidth.ToString("0", System.Globalization.CultureInfo.InvariantCulture);
+        EdgeBarColorBox.Text = style.EdgeBarColor ?? "";
+        EdgeBarWipeCheck.IsChecked = style.EdgeBarWipe;
+        EdgeBarWipeCheck.IsEnabled = style.EdgeBar;
+        ProgressColorBox.Text = style.Progress ?? "";
+        ShadowCheck.IsChecked = overlay.Shadow;
+        MonoReadoutsCheck.IsChecked = style.MonoReadouts;
+        LoadEndfieldUi(style);
+        DecorationCombo.SelectedIndex = DecorationIndex(style.Decoration);
+        DecorationDensitySlider.Value = style.DecorationDensity;
+        ContourLevelsSlider.Value = style.ContourLevels;
+        ContourEveningSlider.Value = style.ContourEvening;
+        ContourReliefSlider.Value = style.ContourRelief;
+        ContourSmoothSlider.Value = style.ContourSmooth;
+        ContourMinLoopSlider.Value = style.ContourMinLoopArea;
+        MotionProfileCombo.SelectedIndex = MotionProfileIndex(style.MotionProfile);
+        TextEffectCombo.SelectedIndex = TextEffectIndex(style.TextEffect);
+        TextParticleSizeSlider.Value = style.TextParticleSize;
+        TextParticleCountSlider.Value = style.TextParticleCount;
+        TextParticleSpeedSlider.Value = style.TextParticleSpeed;
+        TextParticleNearestCheck.IsChecked = style.TextParticleNearest;
+        TextParticleGeometryCheck.IsChecked = style.TextParticleGeometry;
+        LoopEffectCombo.SelectedIndex = LoopEffectIndex(style.LoopEffect);
+        ContourSpeedSlider.Value = style.ContourSpeed;
+        LoopDurationSlider.Value = style.LoopDurationMs;
+        LoopAmplitudeSlider.Value = style.LoopAmplitude;
+        PulseThicknessSlider.Value = style.LoopPulseThickness;
+        ScanlineThicknessSlider.Value = style.LoopScanlineThickness;
+        SuccessColorBox.Text = style.Success ?? "";
+        WarningColorBox.Text = style.Warning ?? "";
+
+        OutlineCheck.IsChecked = style.TextOutline;
+        OutlineColorBox.Text = style.OutlineColor;
+        OutlineSlider.Value = style.OutlineThickness;
+        ImagePathBox.Text = style.BackgroundImage ?? "";
+        ImageOpacitySlider.Value = style.ImageOpacity;
+        StretchCombo.SelectedIndex = StretchIndex(style.ImageStretch);
+        FixedWidthSlider.Value = style.FixedWidth;
+
+        ValidateColorBox(FgBox, false);
+        ValidateColorBox(BgBox, false);
+        ValidateColorBox(ThemePreviewBgBox, false);
+        ValidateColorBox(OutlineColorBox, true);
+        ValidateColorBox(SuccessColorBox, true);
+        ValidateColorBox(WarningColorBox, true);
+        ValidateColorBox(ProgressColorBox, true);
+        LoadColorFields();
     }
 
     // ==================== 预览 ====================
@@ -399,35 +636,140 @@ public partial class SettingsWindow
         _previewTimer.Start();
     }
 
-    /// <summary>用 OverlaySurface 离屏渲染一张缩略卡：颜色、字体、圆角、投影、内边距都跟着主题走。</summary>
+    /// <summary>预览卡片的示例文本；同一窗口内不变，抽成常量避免每次渲染重新拼字符串。</summary>
+    const string PreviewText = "12:34  CPU 12.4%\nRAM 8.2G / 31.9G\n↓ 1.8 MB/s   ↑ 96 KB/s";
+
+    /// <summary>预览宽度（DIP）；高度由内容量决定。</summary>
+    const double PreviewWidth = 280;
+
+    /// <summary>预览位图像素倍率：2 倍屏下也清晰，又不至于把缩略图做成几 MB。</summary>
+    const double PreviewScale = 2;
+
+    /// <summary>
+    /// 用 OverlaySurface 离屏渲染一张缩略卡：颜色、字体、圆角、投影、内边距都跟着主题走。
+    ///
+    /// 批次 B（P1-02）改成可复用：surface / 位图只在第一次（或尺寸、DPI 变化时）创建，
+    /// 主题签名没变时整次渲染直接跳过。渲染完成后再换 <see cref="ThemePreviewImage"/> 的图源，
+    /// 不会看到画了一半的中间态。
+    /// </summary>
     void RenderThemePreview()
     {
         if (ThemePreviewImage is null || _working is null) return;
 
+        long perfPreview = SettingsPerf.Begin(SettingsPerf.Stages.Preview);
+        long started = Stopwatch.GetTimestamp();
         try
         {
+            // 先把控件里的即时值抄进 _working：签名与渲染必须基于同一份数据。
             SyncPreviewStyle();
 
-            const double width = 280;
-            var surface = new OverlaySurface();
-            surface.Apply(_working, "12:34  CPU 12.4%\nRAM 8.2G / 31.9G\n↓ 1.8 MB/s   ↑ 96 KB/s");
-            surface.Width = width;
-            surface.Measure(new Size(width, double.PositiveInfinity));
-            double height = Math.Max(60, surface.DesiredSize.Height);
-            surface.Arrange(new Rect(0, 0, width, height));
-            surface.UpdateLayout();
+            string signature = ThemePreviewSignature();
+            if (_previewSurface is not null && string.Equals(signature, _previewSignature, StringComparison.Ordinal))
+            {
+                Log.Debug($"主题预览：主题未变，跳过渲染（surface 共新建 {_previewSurfaceBuilds} 次）");
+                return;
+            }
 
-            const double scale = 2;
-            var bitmap = new RenderTargetBitmap(
-                (int)Math.Ceiling(width * scale), (int)Math.Ceiling(height * scale),
-                96 * scale, 96 * scale, PixelFormats.Pbgra32);
-            bitmap.Render(surface);
-            ThemePreviewImage.Source = bitmap;
+            if (_previewSurface is null)
+            {
+                _previewSurface = new OverlaySurface();
+                _previewSurfaceBuilds++;
+            }
+
+            _previewSurface.Apply(_working, PreviewText);
+            _previewSurface.Width = PreviewWidth;
+            _previewSurface.Measure(new Size(PreviewWidth, double.PositiveInfinity));
+            double height = Math.Max(60, _previewSurface.DesiredSize.Height);
+            _previewSurface.Arrange(new Rect(0, 0, PreviewWidth, height));
+            _previewSurface.UpdateLayout();
+
+            double pixelDpi = 96 * PreviewScale;
+            int pixelWidth = (int)Math.Ceiling(PreviewWidth * PreviewScale);
+            int pixelHeight = (int)Math.Ceiling(height * PreviewScale);
+            RenderTargetBitmap target = EnsurePreviewBitmaps(pixelWidth, pixelHeight, pixelDpi);
+
+            // 高度变化时上一帧的残留必须清掉，否则会在底部留一条旧卡片。
+            target.Clear();
+            target.Render(_previewSurface);
+            ThemePreviewImage.Source = target;
+            _previewBackBuffer = ReferenceEquals(target, _previewBitmapA) ? _previewBitmapB : _previewBitmapA;
+            _previewSignature = signature;
+
+            long elapsedMs = (Stopwatch.GetTimestamp() - started) * 1000 / Stopwatch.Frequency;
+            Log.Debug($"主题预览渲染完成：{elapsedMs} ms，尺寸 {pixelWidth}×{pixelHeight}，"
+                      + $"surface 新建 {_previewSurfaceBuilds} 次 / 位图新建 {_previewBitmapBuilds} 次");
         }
         catch (Exception ex)
         {
             Log.Warn($"主题预览渲染失败: {ex.Message}");
         }
+        finally
+        {
+            SettingsPerf.End(SettingsPerf.Stages.Preview, perfPreview);
+            // 预览是静态图：渲染完立即停掉 surface 上的循环动画/定时器（B-02）。
+            _previewSurface?.StopPreviewAnimations();
+        }
+    }
+
+    /// <summary>
+    /// 主题签名：只序列化 Style 子树（单个对象）+ 影响缩略图的圆角/阴影 + 位图尺寸与 DPI。
+    ///
+    /// 不拿整棵设置树做签名（P2-04 点名的正是整树 Json.Serialize）：Style 有几十个字段，
+    /// 成本是亚毫秒级，而且不会漏字段——漏一个字段的后果是「改了设置，缩略图还是旧的」。
+    /// </summary>
+    string ThemePreviewSignature()
+    {
+        string style = Json.Serialize(_working?.Style ?? new StyleSettings());
+        OverlaySettings overlay = _working?.Overlay ?? new OverlaySettings();
+        return string.Join('|',
+            style,
+            overlay.CornerRadius.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture),
+            overlay.Shadow ? "1" : "0",
+            _previewPixelWidth.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            _previewPixelHeight.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            _previewDpi.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture));
+    }
+
+    /// <summary>
+    /// 准备后缓冲位图：尺寸 + DPI 都没变时复用同一对位图（零分配），否则重建一对。
+    /// 返回调用方应当渲染进去的那一张（后缓冲）。
+    /// </summary>
+    RenderTargetBitmap EnsurePreviewBitmaps(int pixelWidth, int pixelHeight, double pixelDpi)
+    {
+        if (_previewBitmapA is not null && _previewBitmapB is not null
+            && _previewPixelWidth == pixelWidth && _previewPixelHeight == pixelHeight
+            && Math.Abs(_previewDpi - pixelDpi) < 0.01)
+        {
+            return _previewBackBuffer;
+        }
+
+        _previewPixelWidth = pixelWidth;
+        _previewPixelHeight = pixelHeight;
+        _previewDpi = pixelDpi;
+        _previewBitmapA = new RenderTargetBitmap(pixelWidth, pixelHeight, pixelDpi, pixelDpi, PixelFormats.Pbgra32);
+        _previewBitmapB = new RenderTargetBitmap(pixelWidth, pixelHeight, pixelDpi, pixelDpi, PixelFormats.Pbgra32);
+        _previewBitmapBuilds += 2;
+        _previewBackBuffer = _previewBitmapB;
+        return _previewBackBuffer;
+    }
+
+    /// <summary>
+    /// 释放预览缓存（S-14 隐藏期间不占内存）：位图与离屏 surface（含阴影 Effect）都放掉，
+    /// 下次 Reload / 打开窗口重新建。签名一并清空，保证重建后一定会重新渲染。
+    /// </summary>
+    void ReleaseThemePreviewCache()
+    {
+        if (ThemePreviewImage is not null) ThemePreviewImage.Source = null;
+        // B-02：释放前兜底停掉预览 surface 的定时器/动画（渲染完成时已停一次）。
+        _previewSurface?.StopPreviewAnimations();
+        _previewSurface = null;
+        _previewBitmapA = null;
+        _previewBitmapB = null;
+        _previewBackBuffer = null;
+        _previewSignature = null;
+        _previewPixelWidth = 0;
+        _previewPixelHeight = 0;
+        _previewDpi = 0;
     }
 
     // ==================== 色板 / 取色 ====================
@@ -441,10 +783,36 @@ public partial class SettingsWindow
         if (!Settings.IsHexColor(text)) return;
         if (string.Equals(_previewBg, text, StringComparison.OrdinalIgnoreCase)) return;
 
+        // P1-03：先把值记进设置树（判脏、保存都看它），资源改写推迟到 250ms 防抖之后。
+        // 每敲一个合法字符就重写全局资源，会让设置窗 101 处 DynamicResource 全部失效、
+        // 逐字符整窗重排，输入框光标都会跳。
         _previewBg = text;
         _working.Behavior.SettingsPreviewBg = text;
-        ApplySettingsAppearance();
         MarkDirty();
+        RequestPreviewBgApply();
+    }
+
+    /// <summary>
+    /// 预览底色输入的防抖（P1-03）：停手 250ms 才真正写资源。
+    /// 只影响设置页资源（PreviewBg 一个键），不碰设置树里的值，也不改脏标记。
+    /// </summary>
+    void RequestPreviewBgApply()
+    {
+        if (_previewBgTimer is null)
+        {
+            _previewBgTimer = new DispatcherTimer(DispatcherPriority.Background)
+            {
+                Interval = TimeSpan.FromMilliseconds(250)
+            };
+            _previewBgTimer.Tick += (s, e) =>
+            {
+                _previewBgTimer.Stop();
+                ApplySettingsAppearance();
+            };
+        }
+
+        _previewBgTimer.Stop();
+        _previewBgTimer.Start();
     }
 
     void CornerStyleChanged(object sender, SelectionChangedEventArgs e) => UiChanged();

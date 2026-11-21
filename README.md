@@ -90,7 +90,7 @@ build.bat      :: 只编译
 publish.bat    :: 生成四个单文件包（x64 / ARM64 × 自带 / 依赖运行时）
 ```
 
-完整插件开发见 [卡片插件指南](docs/guides/dll-card-plugin-guide.md)，文档索引见 [docs/README.md](docs/README.md)。
+完整插件开发见 [卡片插件指南](docs/guides/dll-card-plugin-guide-DLL卡片插件指南.md)，文档索引见 [docs/README.md](docs/README.md)。
 
 ## 已知限制
 
@@ -98,7 +98,7 @@ publish.bat    :: 生成四个单文件包（x64 / ARM64 × 自带 / 依赖运�
 - 视频子窗口无法画在分层窗口内，视频区域不支持卡片内拖动 / 点击。
 - 需要输入或点击的卡片（AI / 命令行 / 中转站 / 按钮）不穿透，会挡住桌面点击。
 - AI 上下文只在内存，重启 / 隐藏即清空；回答为非流式。
-- 毛玻璃默认关闭，详见 [毛玻璃实现](docs/research/glass-implementations.md)。
+- 毛玻璃默认关闭，详见 [毛玻璃实现](docs/research/glass-implementations-毛玻璃实现取舍.md)。
 - 歌词粒子聚字与 SMTC 兜底时钟在部分播放器上无法感知 seek。
 
 ## English

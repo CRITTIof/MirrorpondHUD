@@ -86,11 +86,11 @@ public partial class App : Application
         _mutex = new Mutex(true, "Local\\MirrorpondHUD.SingleInstance", out var createdNew);
         if (!createdNew)
         {
-            // 立即模式（自检 / 截图）必须是“真跑过”才算通过。已有实例在运行时走唤醒分支
+            // 立即模式（自检 / 截图 / 性能探针）必须是“真跑过”才算通过。已有实例在运行时走唤醒分支
             // 再 Shutdown(0)，会让 --selftest 一项没跑却返回 0，等于伪造绿灯。
             if (CommandLineMode.HasImmediateMode(e.Args))
             {
-                Log.Error("检测到已有实例在运行，拒绝执行 --selftest / --screenshot；请先退出正在运行的窗口");
+                Log.Error("检测到已有实例在运行，拒绝执行 --selftest / --screenshot / --perf-settings；请先退出正在运行的窗口");
                 Shutdown(2);
                 return;
             }

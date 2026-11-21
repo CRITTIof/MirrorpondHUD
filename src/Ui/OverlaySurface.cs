@@ -1205,24 +1205,12 @@ public sealed class OverlaySurface : Border
         {
             // 130ms（约 8fps）在等高线上会明显一顿一顿；30fps 配合后台几何生成，
             // 相位推进按真实经过时间计算，UI 偶发卡顿不会让动画越走越慢。
+            // 2.53.0 批次 D：前台模式降到 10fps，完全被遮住时干脆不推进（见 OnContourTick）。
             _contourTimer = new DispatcherTimer(DispatcherPriority.Background, Dispatcher)
             {
-                Interval = TimeSpan.FromMilliseconds(33)
+                Interval = TimeSpan.FromMilliseconds(ContourBaseIntervalMs)
             };
-            _contourTimer.Tick += (s, e) =>
-            {
-                double elapsed = _contourWatch.IsRunning ? _contourWatch.Elapsed.TotalMilliseconds : 33.0;
-                _contourWatch.Restart();
-                // 休眠 / 卡顿后不要一次跳过半个周期，最多按 100ms 推进。
-                if (elapsed < 0) elapsed = 0;
-                if (elapsed > 100) elapsed = 100;
-
-                _contourPhase += (2.0 * Math.PI * elapsed / ContourBasePeriodMs) * _contourSpeed;
-                if (_contourPhase > 2.0 * Math.PI) _contourPhase -= 2.0 * Math.PI;
-                // 重建节奏（量化 / 闸门）由 ContourDecoration 按速度 + 实测生成耗时自适应：
-                // 低速率不再被 1/256 量化压到约 5fps。
-                _contourLayer.SetPhase(_contourPhase, _contourSpeed);
-            };
+            _contourTimer.Tick += (s, e) => OnContourTick();
         }
         if (!_contourTimer.IsEnabled)
         {
@@ -1234,10 +1222,85 @@ public sealed class OverlaySurface : Border
     /// <summary>1.0x 的等高线形变周期（毫秒）；与 StyleSettings.ContourPeriodSeconds 保持一致。</summary>
     const double ContourBasePeriodMs = 10000.0;
 
+    /// <summary>等高线的基准出帧间隔（约 30fps）。</summary>
+    const double ContourBaseIntervalMs = 33.0;
+
+    /// <summary>
+    /// 完全被设置窗盖住时的巡检间隔：不推进相位、不重建几何，只等遮挡解除。
+    /// 250ms 足够快（设置窗关掉后 1 秒内恢复）又不会每 33ms 白醒一次 UI 线程。
+    /// </summary>
+    const double ContourOccludedIntervalMs = 250.0;
+
+    /// <summary>
+    /// 上一轮是否处于降载：降载结束后的第一帧先空着，避免等高线与渲染调度 / 音频 / 玻璃泵
+    /// 在同一个 UI 帧里一起重启（报告 §P1-05「恢复时错峰」）。
+    /// </summary>
+    bool _contourShedWasActive;
+
+    /// <summary>
+    /// 等高线的一轮：按 <see cref="UiLoadShed"/> 的档位决定出帧间隔与是否推进相位。
+    ///
+    /// 为什么改定时器间隔而不是"每帧跳过"：出帧节奏就是相位推进的节奏，
+    /// 直接把间隔拉到 100ms，连 Dispatcher 调度都省下来，且相位仍按真实经过时间推进，
+    /// 形变速度不变（不会看起来变慢）。
+    /// </summary>
+    void OnContourTick()
+    {
+        UiLoadShedLevel level = UiLoadShed.LevelFor(this);
+        bool shed = level != UiLoadShedLevel.None;
+        bool resumeAfterShed = _contourShedWasActive && !shed;
+        _contourShedWasActive = shed;
+
+        double intervalMs = level switch
+        {
+            UiLoadShedLevel.Occluded => ContourOccludedIntervalMs,
+            UiLoadShedLevel.Foreground => ContourDecoration.ShedIntervalMs,
+            _ => ContourBaseIntervalMs
+        };
+        var interval = TimeSpan.FromMilliseconds(intervalMs);
+        if (_contourTimer is not null && _contourTimer.Interval != interval) _contourTimer.Interval = interval;
+
+        if (resumeAfterShed || level == UiLoadShedLevel.Occluded)
+        {
+            // 相位停在原地：恢复时从这里继续，不补帧、不跳变。
+            _contourWatch.Restart();
+            return;
+        }
+
+        double elapsed = _contourWatch.IsRunning ? _contourWatch.Elapsed.TotalMilliseconds : intervalMs;
+        _contourWatch.Restart();
+        // 休眠 / 卡顿后不要一次跳过半个周期，最多按 100ms 推进。
+        if (elapsed < 0) elapsed = 0;
+        if (elapsed > 100) elapsed = 100;
+
+        _contourPhase += (2.0 * Math.PI * elapsed / ContourBasePeriodMs) * _contourSpeed;
+        if (_contourPhase > 2.0 * Math.PI) _contourPhase -= 2.0 * Math.PI;
+        // 重建节奏（量化 / 闸门）由 ContourDecoration 按速度 + 实测生成耗时自适应：
+        // 低速率不再被 1/256 量化压到约 5fps。
+        _contourLayer.SetPhase(_contourPhase, _contourSpeed);
+    }
+
     void StopContourLoop()
     {
         if (_contourTimer is not null && _contourTimer.IsEnabled) _contourTimer.Stop();
         _contourWatch.Stop();
+    }
+
+    /// <summary>
+    /// 离屏预览专用：预览 surface 从未加入可视树，<c>Unloaded</c> 永远不会触发。
+    /// 渲染完成后必须显式停掉所有持续动画与定时器——否则隐藏设置窗后等高线仍按 33ms
+    /// 唤醒 UI 线程，且每次重建预览 surface 都会再起一个定时器（B-02 的累积泄漏）。
+    /// </summary>
+    internal void StopPreviewAnimations()
+    {
+        StopContourLoop();
+        _particleLayer.Stop();
+        _loopLayer.BeginAnimation(UIElement.OpacityProperty, null);
+        _loopLayer.Visibility = Visibility.Collapsed;
+        _loopBand.BeginAnimation(UIElement.OpacityProperty, null);
+        _loopBand.Visibility = Visibility.Collapsed;
+        if (_loopBand.RenderTransform is TranslateTransform band)
+            band.BeginAnimation(TranslateTransform.YProperty, null);
     }
 
     /// <summary>武陵纸纹固定种子：纹样只生成一次并冻结，固定种子保证每次打开/重启都一致。</summary>

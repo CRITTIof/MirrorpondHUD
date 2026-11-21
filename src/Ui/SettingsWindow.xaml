@@ -4,9 +4,9 @@
         xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
         Title="镜潭一览 · 设置" Width="1120" Height="820" MinWidth="1000" MinHeight="700"
         WindowStyle="None" ResizeMode="CanResize"
-        AllowsTransparency="True"
+        AllowsTransparency="False"
+        Background="{DynamicResource WindowBg}"
         WindowStartupLocation="CenterScreen"
-        Background="Transparent"
         FontSize="13"
         UseLayoutRounding="True" SnapsToDevicePixels="True"
         Icon="/assets/MirrorpondHUDLogoBlack.ico">
@@ -413,7 +413,8 @@
 
                     <Grid Grid.Row="2">
                         <ScrollViewer x:Name="CardScroll" VerticalScrollBarVisibility="Auto"
-                                      HorizontalScrollBarVisibility="Disabled" Padding="0,0,6,0">
+                                      HorizontalScrollBarVisibility="Disabled" Padding="0,0,6,0"
+                                      ScrollViewer.IsDeferredScrollingEnabled="True">
                             <ItemsControl x:Name="CardList"
                                           AllowDrop="True"
                                           DragOver="CardListDragOver"
@@ -557,7 +558,9 @@
                                                         </StackPanel>
                                                     </StackPanel>
 
-                                                    <!-- 卡片自己的设置（命令行工具等）：由模块提供，宿主只摆位置 -->
+                                                    <!-- 卡片自己的设置（命令行工具等）：由模块提供，宿主只摆位置。
+                                                         折叠时 CardEditor.SettingsSection 返回 null 且不创建，
+                                                         展开时才由属性通知实化插件区块（评审 P1-01 / P1-04）。 -->
                                                     <ContentControl Content="{Binding SettingsSection}"
                                                                     Visibility="{Binding SettingsSectionVisibility}" />
 
@@ -578,7 +581,7 @@
 
             <!-- ==================== 外观 ==================== -->
             <TabItem Header="外观" Tag="&#xE1DD;">
-                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" ScrollViewer.IsDeferredScrollingEnabled="True">
                     <StackPanel Margin="18,16,18,24">
 
                         <TextBlock Text="主题" Style="{DynamicResource SectionTitle}" Margin="0,0,0,6" />
@@ -1438,7 +1441,7 @@
 
             <!-- ==================== 数据源 ==================== -->
             <TabItem Header="数据源" Tag="&#xE0AD;">
-                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" ScrollViewer.IsDeferredScrollingEnabled="True">
                     <StackPanel Margin="18,16,18,24">
 
                         <TextBlock Text="刷新" Style="{DynamicResource SectionTitle}" Margin="0,0,0,6" />
@@ -1511,7 +1514,7 @@
 
             <!-- ==================== 行为 ==================== -->
             <TabItem Header="行为" Tag="&#xE29A;">
-                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" ScrollViewer.IsDeferredScrollingEnabled="True">
                     <StackPanel Margin="18,16,18,24">
 
                         <TextBlock Text="窗口" Style="{DynamicResource SectionTitle}" Margin="0,0,0,6" />
@@ -1594,7 +1597,7 @@
 
             <!-- ==================== 热键 ==================== -->
             <TabItem Header="热键" Tag="&#xE284;">
-                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" ScrollViewer.IsDeferredScrollingEnabled="True">
                 <StackPanel Margin="18,16,18,24">
                     <TextBlock Style="{StaticResource Hint}" TextWrapping="Wrap"
                                Text="点击输入框后按组合键；Esc 或清空可取消。卡片呼出热键在内容页设置。" />

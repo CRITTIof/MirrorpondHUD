@@ -243,6 +243,7 @@ internal static class SelfTest
         results.PluginSelfTestOk = RunPluginSelfTestChecks(sb);
         results.SecretOk = RunSecretStoreChecks();
         results.RenderOk = RunRenderContextChecks();
+        results.SettingsProbeOk = RunSettingsProbeChecks();
 
         // C-15：过去 24+ 个领域结果被压成 0/1，任何一个失败都只让退出码 +1；
         // 现在按领域累加，退出码等于失败领域数，并逐条输出 FAIL 行。
@@ -2387,6 +2388,101 @@ internal static class SelfTest
         return renderOk;
     }
 
+    /// <summary>
+    /// --perf-settings 的纯逻辑自检（报告 §7.2 批次 E）：
+    /// 参数解析三态、立即模式识别、报告路径校验、p50/p95/&gt;20ms 统计与格式化，
+    /// 以及「非 perf 模式 Begin 直接返回 0、Report 为 null」的零开销契约。
+    /// </summary>
+    static bool RunSettingsProbeChecks()
+    {
+        string tempDir = null;
+        try
+        {
+            // 参数解析：分离式 / 等号式 / 参数不存在 / 缺值 / 把下一个选项当路径。
+            bool separate = SettingsProbe.TryParseArguments(
+                                new[] { "--perf-settings", "perf.txt" }, out string separatePath, out string separateError)
+                            && separatePath == "perf.txt" && separateError is null;
+            bool equals = SettingsProbe.TryParseArguments(
+                              new[] { "--perf-settings=reports/perf.md" }, out string equalsPath, out _)
+                          && equalsPath == "reports/perf.md";
+            bool absent = !SettingsProbe.TryParseArguments(new[] { "--perf", "12" }, out _, out string absentError)
+                          && absentError is null;
+            bool missing = !SettingsProbe.TryParseArguments(new[] { "--perf-settings" }, out _, out string missingError)
+                           && missingError is not null;
+            bool nextOption = !SettingsProbe.TryParseArguments(
+                                  new[] { "--perf-settings", "--visible" }, out _, out string optionError)
+                              && optionError is not null;
+
+            // 已有实例必须按验证命令退出 2：HasImmediateMode 认出 --perf-settings，但 --perf 不算。
+            bool immediate = CommandLineMode.HasImmediateMode(new[] { "--perf-settings", "x.txt" })
+                             && !CommandLineMode.HasImmediateMode(new[] { "--perf", "12" });
+
+            // 路径校验：空 / 下一个选项 / 目录都非法；无扩展名补 .txt，目录自动创建。
+            bool rejectEmpty = !SettingsProbe.TryResolveOutputPath("  ", out _, out _);
+            bool rejectOption = !SettingsProbe.TryResolveOutputPath("--minimized", out _, out _);
+
+            tempDir = Path.Combine(Path.GetTempPath(), "mhud-selftest-perf-" + Guid.NewGuid().ToString("N"));
+            string barePath = Path.Combine(tempDir, "probe");
+            bool resolvedOk = SettingsProbe.TryResolveOutputPath(barePath, out string resolvedPath, out string resolveError)
+                              && resolveError is null
+                              && string.Equals(Path.GetExtension(resolvedPath), ".txt", StringComparison.OrdinalIgnoreCase)
+                              && Directory.Exists(tempDir);
+
+            string dirWithExtension = Path.Combine(tempDir, "report.txt");
+            Directory.CreateDirectory(dirWithExtension);
+            bool rejectDirectory = !SettingsProbe.TryResolveOutputPath(dirWithExtension, out _, out string directoryError)
+                                   && directoryError is not null;
+
+            // 统计：3 个样本验证 >20ms 与百分位；1..20 验证 nearest-rank；空样本全 0。
+            SettingsPerf.DurationStats stats = SettingsPerf.Summarize(new double[] { 5, 25, 50 });
+            bool statsOk = stats.Count == 3 && stats.P50 == 25 && stats.P95 == 50 && stats.Max == 50
+                           && stats.Over20 == 2 && Math.Abs(stats.Total - 80) < 0.001;
+
+            var twenty = new double[20];
+            for (int i = 0; i < twenty.Length; i++) twenty[i] = i + 1;
+            SettingsPerf.DurationStats ordered = SettingsPerf.Summarize(twenty);
+            bool percentileOk = ordered.P50 == 10 && ordered.P95 == 19 && ordered.Over20 == 0;
+            bool emptyOk = SettingsPerf.Summarize(Array.Empty<double>()).Count == 0
+                           && SettingsPerf.Summarize(null).Count == 0;
+
+            string frameLine = SettingsPerf.FormatSummary("帧", stats);
+            bool formatOk = frameLine.Contains("p50=25.0ms") && frameLine.Contains("p95=50.0ms")
+                            && frameLine.Contains(">20ms=2") && frameLine.Contains("66.7%");
+            string sectionLine = SettingsPerf.FormatSection("构造", stats);
+            bool sectionOk = sectionLine.Contains("总=80.0ms") && sectionLine.Contains("平均=26.7ms");
+
+            // 非 perf 模式零开销：Begin 不返回令牌、Report 为 null、不创建统计容器。
+            bool disabledOk = !SettingsPerf.Enabled
+                              && SettingsPerf.Begin(SettingsPerf.Stages.LoadUi) == 0
+                              && SettingsPerf.Report() is null;
+
+            bool ok = separate && equals && absent && missing && nextOption && immediate
+                      && rejectEmpty && rejectOption && resolvedOk && rejectDirectory
+                      && statsOk && percentileOk && emptyOk && formatOk && sectionOk && disabledOk;
+            if (!ok)
+            {
+                // 只输出 FAIL 行说不清是哪个细分断了：把每一段的真假写进日志，修复时不用靠猜。
+                Log.Warn($"--perf-settings 自检细分失败: 解析={separate}/{equals}/{absent}/{missing}/{nextOption} "
+                         + $"立即模式={immediate} 路径={rejectEmpty}/{rejectOption}/{resolvedOk}/{rejectDirectory} "
+                         + $"统计={statsOk}/{percentileOk}/{emptyOk} 格式化={formatOk}/{sectionOk} 零开销={disabledOk}");
+            }
+            return ok;
+        }
+        catch (Exception ex)
+        {
+            Log.Error("--perf-settings 自检异常", ex);
+            return false;
+        }
+        finally
+        {
+            if (tempDir is not null)
+            {
+                try { if (Directory.Exists(tempDir)) Directory.Delete(tempDir, true); }
+                catch (Exception ex) { Log.Warn($"清理 --perf-settings 自检临时目录失败: {ex.Message}"); }
+            }
+        }
+    }
+
     /// <summary>集中输出逻辑自检结论；输出顺序与拆分前完全一致。</summary>
     static void ReportUnitChecks(StringBuilder sb, UnitCheckResults results)
     {
@@ -2428,6 +2524,8 @@ internal static class SelfTest
         Fix(sb, "Key 加密", results.SecretOk ? "OK（DPAPI 往返；明文不落盘）" : "FAIL");
         Fix(sb, "卡片注册", results.CardOk ? $"OK（{BuiltinKinds.Length} 个内置 Kind 齐全；卡片版本独立；契约在 Contracts；未知 Kind 占位）" : "FAIL");
         Fix(sb, "Shell / 拖出", results.ShellOk ? "OK（图标缓存一致；空输入安全）" : "FAIL");
+        Fix(sb, "设置窗探针", results.SettingsProbeOk
+            ? "OK（--perf-settings 参数三态 / 立即模式识别 / 路径校验 / p50·p95·>20ms 统计与格式化；非 perf 模式零令牌）" : "FAIL");
     }
 
     /// <summary>RunUnitChecks 的领域结果。每个领域失败各自计数，退出码 = 失败领域数（C-15）。</summary>
@@ -2465,6 +2563,7 @@ internal static class SelfTest
         public bool ContextHostOk;
         public bool ShellOk;
         public bool PluginSelfTestOk;
+        public bool SettingsProbeOk;
 
         /// <summary>报告文案用：领域名与结果一一对应，新增领域时只改这里一处。</summary>
         IEnumerable<KeyValuePair<string, bool>> Domains()
@@ -2501,6 +2600,7 @@ internal static class SelfTest
             yield return new KeyValuePair<string, bool>("渲染上下文", ContextHostOk);
             yield return new KeyValuePair<string, bool>("Shell / 拖出", ShellOk);
             yield return new KeyValuePair<string, bool>("插件自检", PluginSelfTestOk);
+            yield return new KeyValuePair<string, bool>("设置窗探针", SettingsProbeOk);
         }
 
         /// <summary>失败领域数；退出码直接用它。</summary>

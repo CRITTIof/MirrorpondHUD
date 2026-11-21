@@ -56,8 +56,10 @@ internal sealed class PdhQuery : IDisposable
     readonly Dictionary<string, IntPtr> _counters = new(StringComparer.OrdinalIgnoreCase);
 
     // W2-07：实例名枚举结果缓存。
-    // 枚举一次要 Collect()×2 + Sleep(120)，而设置页「数据源」页在 UI 线程同步调用
-    // MetricEngine.GetNetworkAdapters / GetGpuCount —— 每次打开都白卡 120ms（AGENTS §6.3）。
+    // 枚举一次要 Collect()×2 + Sleep(120)。旧实现由设置页「数据源」页在 UI 线程同步调用
+    // MetricEngine.GetNetworkAdapters / GetGpuCount，每次打开都白卡 120ms（AGENTS §6.3）；
+    // 2026-11-21 设置窗卡顿重构（P0-01）后调用方改成后台设备 provider（SettingsDeviceProvider），
+    // 缓存仍然保留：它摊薄的是「打开设置 / 换主题 / 刷新按钮」的重复枚举与 PDH 抖动。
     // 结果按计数器路径缓存，另有两点保新鲜：60s 兜底过期（PDH 实例要首批采样后才稳定），
     // 以及采样侧的显式 InvalidateInstanceCache()（网卡热插拔 / 配置的适配器找不到）。
     const int InstanceCacheMs = 60000;
@@ -232,8 +234,9 @@ internal sealed class PdhQuery : IDisposable
 
     /// <summary>
     /// 真正跑 PDH 的枚举：速率计数器要先 Collect 两次、中间等一个采样周期才有实例值，
-    /// 所以固定阻塞 120ms。调用方是 UI 线程（设置页数据源页），只能靠上面的缓存摊薄，
-    /// 不能在这里异步化（会改变下拉开箱即用的语义）。
+    /// 所以固定阻塞 120ms。2026-11-21 设置窗卡顿重构（P0-01）后调用方是后台设备 provider
+    /// （<c>SettingsDeviceProvider</c>），这 120ms 不再落在 UI 线程上；缓存继续摊薄重复枚举。
+    /// 不要在 UI 线程直接调用它。
     /// </summary>
     static string[] EnumerateInstancesCore(string counterPath)
     {

@@ -74,7 +74,7 @@ public static class AppearanceCatalog
             // chrome 全开 = 终末地 M2–M8 原观感（阴影 / 选中条 / 按钮 / 分段进度 / 编号页脚 / 角括号 / 切角）。
             Make(DefaultId, "终末地", "当前外观：暖黑、纸白、信号黄、切角/边缘条。", DefaultId, true, DefaultId),
 
-            // 罗德岛：直角钢板 + 4px 色条 + 1px 细框；不用环境阴影、不用角括号（docs/UI/arknights.md §2 / §3.5）。
+            // 罗德岛：直角钢板 + 4px 色条 + 1px 细框；不用环境阴影、不用角括号（docs/design/ui-arknights-明日方舟界面.md §2 / §3.5）。
             new AppearancePack
             {
                 Id = "arknights",
@@ -94,7 +94,7 @@ public static class AppearanceCatalog
                 }
             },
 
-            // 武陵：暖墨 / 宣纸 / 朱砂的硬边纸片（docs/UI/endfield-wuling.md §5.3「不要投影」）。
+            // 武陵：暖墨 / 宣纸 / 朱砂的硬边纸片（docs/design/ui-endfield-wuling-终末地武陵界面.md §5.3「不要投影」）。
             new AppearancePack
             {
                 Id = "wuling",

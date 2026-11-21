@@ -39,35 +39,96 @@ public partial class SettingsWindow
 
     // ==================== 卡片列表 ====================
 
+    /// <summary>
+    /// 卡片列表的唯一刷新入口：按 Id 复用已有编辑器，只有新卡 / 配置树被整体替换的卡才新建。
+    /// 排序、搜索过滤、增删都走这里，不再把全部编辑器连同插件设置区块整表重建（P1-01 / P1-04）。
+    /// </summary>
     void RebuildCardList()
     {
-        _editors.Clear();
+        long perfEditors = SettingsPerf.Begin(SettingsPerf.Stages.Editors);
+        int previousCount = _editors.Count;
+        var previousEditors = new HashSet<CardEditor>(_editors);
 
         // P9：卡片编辑器看到的是「设置页外观」的副本，不是卡片本体的 Style（见 BuildEditorSettings）。
-        Settings editorSettings = BuildEditorSettings();
+        // 只在确实要新建编辑器时才做这份深拷贝：拖拽排序 / 过滤不再顺带克隆一遍设置树。
+        Settings editorSettings = null;
 
-        foreach (CardSettings config in _working.Cards)
+        List<CardEditor> merged = MergeCardEditors(new List<CardEditor>(_editors), _working.Cards, config =>
         {
-            if (!_expanded.TryGetValue(config.Id, out var expanded)) expanded = true;
+            editorSettings ??= BuildEditorSettings();
+            var editor = new CardEditor(config, CardRegistry.Get(config.Kind), editorSettings, IsCardExpanded(config));
+            HookCardEditor(editor);
+            return editor;
+        }, out int reused);
 
-            var editor = new CardEditor(config, CardRegistry.Get(config.Kind), editorSettings, expanded);
-            string id = config.Id;
-            editor.PropertyChanged += (s, e) =>
-            {
-                if (e.PropertyName == "IsExpanded")
-                {
-                    _expanded[id] = editor.IsExpanded;
-                    AnimateCardBody(editor);
-                }
-                else MarkDirty();
-            };
-            _editors.Add(editor);
+        _editors.Clear();
+        _editors.AddRange(merged);
+
+        // 复用的编辑器在外部改过配置时（应用布局 / 上移下移补间距）要让绑定重新读取：
+        // 旧实现靠整表重建顺带刷新，现在只在复用的编辑器上补一次通知。
+        foreach (CardEditor editor in _editors)
+        {
+            if (previousEditors.Contains(editor)) editor.RefreshFromConfig();
         }
 
         for (int i = 0; i < _editors.Count; i++)
             _editors[i].SpacingEnabled = i > 0;
 
+        int created = _editors.Count - reused;
+        int removed = previousCount - reused;
+        Log.Info($"卡片列表已刷新：复用 {reused} 个编辑器、新建 {created} 个、移除 {removed} 个；"
+                 + $"当前已实化设置区块 {_editors.Count(e => e.SectionCreated)} 个（折叠卡片不创建，展开时才创建）");
+
         ApplyCardFilter();
+        SettingsPerf.End(SettingsPerf.Stages.Editors, perfEditors);
+    }
+
+    bool IsCardExpanded(CardSettings config) =>
+        _expanded.TryGetValue(config.Id, out bool expanded) ? expanded : true;
+
+    /// <summary>新建编辑器时挂上展开状态与判脏监听；复用旧编辑器不重复订阅。</summary>
+    void HookCardEditor(CardEditor editor)
+    {
+        string id = editor.Config.Id;
+        editor.PropertyChanged += (s, e) =>
+        {
+            if (e.PropertyName == "IsExpanded")
+            {
+                _expanded[id] = editor.IsExpanded;
+                AnimateCardBody(editor);
+            }
+            else MarkDirty();
+        };
+    }
+
+    /// <summary>
+    /// 按 Id 合并编辑器：只有同一个 <see cref="CardSettings"/> 实例 + 同一个模块种类才复用。
+    /// 保存 / Reload 后 <c>_working</c> 是全新克隆树，此时必须新建编辑器——插件区块持有原配置实例，
+    /// 复用会让它继续往旧树写（AGENTS §6.2）。
+    /// </summary>
+    static List<CardEditor> MergeCardEditors(List<CardEditor> previous, IReadOnlyList<CardSettings> cards,
+        Func<CardSettings, CardEditor> create, out int reused)
+    {
+        var byId = new Dictionary<string, CardEditor>(previous.Count, StringComparer.OrdinalIgnoreCase);
+        foreach (CardEditor editor in previous) byId[editor.Config.Id] = editor;
+
+        var merged = new List<CardEditor>(cards.Count);
+        reused = 0;
+        foreach (CardSettings config in cards)
+        {
+            if (byId.TryGetValue(config.Id, out CardEditor existing)
+                && ReferenceEquals(existing.Config, config)
+                && string.Equals(existing.Module?.Kind, config.Kind, StringComparison.OrdinalIgnoreCase))
+            {
+                merged.Add(existing);
+                reused++;
+                continue;
+            }
+
+            merged.Add(create(config));
+        }
+
+        return merged;
     }
 
     void ApplyCardFilter()
@@ -574,7 +635,7 @@ public partial class SettingsWindow
         _dragEditor = null;
     }
 
-    /// <summary>2.45.5：卡片设置体折叠与设置分组同节奏（200ms 高度动画）。</summary>
+    /// <summary>P1-02：卡片设置体折叠与设置分组同一套节奏——布局一次 + 120ms 登场淡入，不再做高度动画。</summary>
     void AnimateCardBody(CardEditor editor)
     {
         var container = CardList.ItemContainerGenerator.ContainerFromItem(editor) as FrameworkElement;
@@ -892,7 +953,7 @@ public partial class SettingsWindow
 
     /// <summary>
     /// 设置页明暗 / 外观包切换后刷新卡片编辑器配色：优先对实现 ICardFormControl 的区块重新
-    /// ApplyStyle；有区块不是样式感知控件（插件自绘）就整表重建一次，绝不留下上一套配色。
+    /// ApplyStyle；区块不是样式感知控件（插件自绘）时只换新那一个区块，不再整表重建编辑器（P1-04）。
     /// LoadUi 期间的调用直接跳过——它自己会在末尾 RebuildCardList，避免重复重建。
     /// </summary>
     void RefreshEditorThemes()
@@ -903,18 +964,20 @@ public partial class SettingsWindow
         double radius = editorSettings.Overlay.CornerRadius;
 
         // 只有编辑器配色真的变了才动控件：ThemePreviewBgChanged 等路径会频繁调
-        // ApplySettingsAppearance，但 palette 没变，没必要整表重建（P9）。
+        // ApplySettingsAppearance，但 palette 没变，没必要重建区块（P9）。
         string signature = Json.Serialize(editorSettings.Style) + "|" + radius.ToString("0.##");
         if (string.Equals(signature, _editorThemeSignature, StringComparison.Ordinal)) return;
         _editorThemeSignature = signature;
 
-        bool rebuild = false;
+        bool recreated = false;
         foreach (CardEditor editor in _editors)
         {
-            if (!editor.UpdateEditorStyle(editorSettings.Style, radius))
-                rebuild = true;
+            if (editor.UpdateEditorStyle(editorSettings.Style, radius)) continue;
+
+            editor.RecreateSettingsSection();
+            recreated = true;
         }
 
-        if (rebuild) RebuildCardList();
+        if (recreated) Log.Debug("卡片编辑器：插件自绘区块已按新配色重建（未整表重建）");
     }
 }

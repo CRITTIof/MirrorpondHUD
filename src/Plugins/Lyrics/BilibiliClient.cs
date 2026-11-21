@@ -85,7 +85,7 @@ internal sealed class BiliPlayerData
 /// <summary>
 /// B 站字幕 / BGM 的数据链路（2.49.x，只读插件内部实现）。
 ///
-/// 依据 docs/research/bilibili-subtitle-lyrics.md：
+/// 依据 docs/research/bilibili-subtitle-lyrics-B站字幕与歌词.md：
 ///  · <c>view?bvid=</c> 未登录也能拿到 cid / pages / 字幕条目数量；
 ///  · <c>player/v2?bvid=&amp;cid=</c> 未登录返回 need_login_subtitle=true、subtitles=[]、bgm_info；
 ///  · 有 SESSDATA 时 subtitles[].subtitle_url 才非空，下载需要 Referer + 同一 Cookie；

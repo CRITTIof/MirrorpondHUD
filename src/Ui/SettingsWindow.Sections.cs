@@ -14,17 +14,20 @@ public partial class SettingsWindow
 {
     void BuildCollapsibleSections()
     {
+        long perfGroups = SettingsPerf.Begin(SettingsPerf.Stages.Groups);
         Style titleStyle = TryFindResource("SectionTitle") as Style;
         Style sectionStyle = TryFindResource("SettingsSection") as Style;
         if (titleStyle is null || sectionStyle is null)
         {
             Log.Warn("设置分组样式缺失，本轮不生成可折叠分组");
+            SettingsPerf.End(SettingsPerf.Stages.Groups, perfGroups);
             return;
         }
 
         int count = 0;
         GroupSections(Tabs, titleStyle, sectionStyle, ref count);
         Log.Info($"设置页已生成 {count} 个可折叠分组");
+        SettingsPerf.End(SettingsPerf.Stages.Groups, perfGroups);
     }
 
     static void GroupSections(DependencyObject root, Style titleStyle, Style sectionStyle, ref int count)

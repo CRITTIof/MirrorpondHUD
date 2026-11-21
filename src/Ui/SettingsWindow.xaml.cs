@@ -41,6 +41,8 @@ public partial class SettingsWindow : Window
     readonly Func<string> _applyWarning;
     /// <summary>S-10：主题预览防抖定时器（第一次需要时创建）。</summary>
     DispatcherTimer _previewTimer;
+    /// <summary>--perf-settings 的「布局」段令牌：构造结束开始，OnContentRendered 结束。</summary>
+    long _perfLayoutToken;
 
     Settings _working;
     /// <summary>
@@ -66,6 +68,17 @@ public partial class SettingsWindow : Window
     /// <summary>主题缩略图的衬底色；和明暗主题分开保存，切明暗时保留用户选择。</summary>
     string _previewBg = "#0B1020";
     SettingsAppearancePack _settingsAppearancePack;
+
+    /// <summary>
+    /// P1-04：上次已应用的外观三元组（外观包 id | 明暗 | 预览底色）。
+    ///
+    /// 开窗 / Reload 每次都会走到 <see cref="ApplySettingsAppearance"/>，而它要重写
+    /// <c>Application.Resources</c>（设置页 XAML 内 96 处 DynamicResource 全部失效）、
+    /// 强制一次 <c>NavList.UpdateLayout()</c>、再刷一遍编辑器配色。三元组没变时这些工作
+    /// 没有任何视觉产出——实测开窗延迟在 0.16–2.60 秒之间波动，主要就来自这类重复重写。
+    /// </summary>
+    string _appliedAppearanceKey;
+
     /// <summary>导航项的悬停事件只挂一次（窗口隐藏再显示会重新触发 Loaded）。</summary>
     bool _navMotionHooked;
     /// <summary>
@@ -84,6 +97,7 @@ public partial class SettingsWindow : Window
                             Func<GlassRuntimeState> glassState = null,
                             Func<string> applyWarning = null)
     {
+        long perfConstruct = SettingsPerf.Begin(SettingsPerf.Stages.Construct);
         InitializeComponent();
         FontFamily = HudFont.Default;
 
@@ -124,13 +138,24 @@ public partial class SettingsWindow : Window
         LoadCardLayouts();
         NavList.SelectedIndex = Math.Max(0, Tabs.SelectedIndex);
         HookSettingsMotion();
+        SettingsPerf.End(SettingsPerf.Stages.Construct, perfConstruct);
+        // 布局段从构造结束开始，到 OnContentRendered 结束（含 Show 与首次布局）。
+        _perfLayoutToken = SettingsPerf.Begin(SettingsPerf.Stages.Layout);
+    }
+
+    /// <summary>首次内容渲染完成：收掉「布局」段（含 Show 与首次 Measure/Arrange/Render）。</summary>
+    protected override void OnContentRendered(EventArgs e)
+    {
+        base.OnContentRendered(e);
+        SettingsPerf.End(SettingsPerf.Stages.Layout, _perfLayoutToken);
+        _perfLayoutToken = 0;
     }
 
     // ==================== 动效（2.45.3，只作用于设置窗） ====================
 
     /// <summary>
     /// 设置窗动效的挂接点，全部集中在这里，事件处理器里只留一行调用：
-    /// · 窗口变为可见 → 淡入 + 轻微缩放（隐藏后重新 Show 也会播）；
+    /// · 窗口变为可见 → 只作废上一次退场淡出（批次 B：开场整窗 opacity + scale 已删除）；
     /// · 状态行文案 → 淡入（用依赖属性监听一次接管约 30 处赋值点，不必逐个改成 SetStatus）；
     /// · 左侧导航 → 悬停底块过渡，并在首次加载时把选中态直接摆好。
     /// 所有时长 / 缓动 / 减少动效判断都在 <see cref="SettingsMotion"/> 里。
@@ -139,7 +164,9 @@ public partial class SettingsWindow : Window
     {
         IsVisibleChanged += (sender, e) =>
         {
-            if (IsVisible) SettingsMotion.PlayWindowIn(WindowRoot);
+            // P2-02 / 批次 B：开窗不再播整窗 opacity + scale，只把窗口摆回完全可见的终态，
+            // 并作废「上一次关闭还在跑的淡出」——否则刚打开的窗口会被它藏掉。
+            if (IsVisible) SettingsMotion.CancelWindowFade(WindowRoot);
         };
 
         // 状态行没有绑定，用属性变更描述符接管所有赋值点（含 Save / Load 里的失败文案）。
@@ -182,17 +209,44 @@ public partial class SettingsWindow : Window
 
     /// <summary>
     /// 换完导航项模板后重放选中态：模板部件已经是新实例，SettingsMotion 的缓存必须清空，
-    /// 否则选中底块 / 指示条仍写在旧模板的 Border 上。先强制一轮布局，保证新模板部件已生成。
+    /// 否则选中底块 / 指示条仍写在旧模板的 Border 上。
+    ///
+    /// P1-03 / 批次 B：不再强制 <c>NavList.UpdateLayout()</c>。导航宽度、字体、圆角一变就要
+    /// 重放选中态，而同步强制布局会在换肤这一刻把整窗 Measure/Arrange 跑一遍；改成
+    /// 「按需换样式 + 延迟到 Loaded 优先级重放」，让这次换肤先回到 Dispatcher。
     /// </summary>
-    void RefreshNavSelection()
+    bool ApplyNavItemStyle(SettingsAppearancePack pack)
+    {
+        if (NavList is null) return false;
+
+        // 切回 Endfield 时 Theme.xaml 没有同名全局样式，必须落回窗口里的默认样式，
+        // 否则会继续沿用上一个包的 Arknights 模板。
+        Style nav = SettingsAppearanceRuntime.ResolveNavItemStyle(pack)
+                    ?? TryFindResource("SettingsNavItem") as Style;
+        if (nav is null || ReferenceEquals(nav, NavList.ItemContainerStyle)) return false;
+
+        NavList.ItemContainerStyle = nav;
+        SettingsMotion.ResetNavCache();
+        return true;
+    }
+
+    /// <summary>把选中态重放推迟到本次换肤之后的 Loaded 优先级（不阻塞当前 Dispatcher 轮次）。</summary>
+    void ScheduleNavReplay() =>
+        Dispatcher.BeginInvoke(new Action(ReplayNavSelection), DispatcherPriority.Loaded);
+
+    /// <summary>
+    /// 重放导航选中态：逐项套模板（换 ItemContainerStyle 后模板部件要等布局才生成），
+    /// 再直接落到终态。逐项 <c>ApplyTemplate()</c> 只处理 5 个导航项，代价远小于整窗强制布局。
+    /// </summary>
+    void ReplayNavSelection()
     {
         if (NavList is null) return;
-        NavList.UpdateLayout();
-        SettingsMotion.ResetNavCache();
+
         for (int i = 0; i < NavList.Items.Count; i++)
         {
             ListBoxItem item = NavListItem(i);
             if (item is null) continue;
+            item.ApplyTemplate();
             SettingsMotion.NavSelected(item, item.IsSelected, animate: false);
         }
     }
@@ -228,23 +282,23 @@ public partial class SettingsWindow : Window
         int index = Tabs.SelectedIndex;
         if (index >= 0 && NavList.SelectedIndex != index) NavList.SelectedIndex = index;
 
-        // 2.45.3：内容区淡入 + 8px 位移归位（180ms）。切走的页由 TabControl 模板立刻摘掉，
-        // 不会叠影；连点快速切换时每次都重挂动画，最后一页自然接管。
+        // 2.45.3 / P1-01 / 批次 B（P2-02）：内容区 4px 位移归位（60ms）。不再叠整页淡入——
+        // 那会让每帧重新混合整窗像素；位移本身也收敛到 4px / 4 帧，只表达「换了一页」。
         if (!IsVisible) return;
-        SettingsMotion.FadeSlide(Tabs.SelectedContent as UIElement, -8, SettingsMotion.PageMs);
+        SettingsMotion.SlideIn(Tabs.SelectedContent as UIElement, -4, SettingsMotion.PageMs);
     }
 
     // ==================== 初始化 ====================
 
     /// <summary>
-    /// 透明窗的圆角由内层 Border + 几何裁切保证；这里反而要关掉 DWM 的圆角和非客户区渲染，
-    /// 否则系统会在内层圆角外再画一圈半径不同的阴影/边框，中间露出透明缝隙（2.44.1 截图）。
-    /// DWM 调用失败只记日志，不影响窗口。
+    /// P0-01：窗口改成**不透明**（AllowsTransparency=false）后，圆角不能再靠逐像素 alpha
+    /// 自己画，改由 DWM 提供（Win11 圆角 + 系统阴影）。Win10 没有这个属性，四角为直角，
+    /// 这是「换回硬件合成」付出的已知代价。DWM 调用失败只记日志，不影响窗口可用性。
     /// </summary>
     protected override void OnSourceInitialized(EventArgs e)
     {
         base.OnSourceInitialized(e);
-        TryDisableSystemWindowFrame();
+        ApplySystemWindowFrame();
         Loaded += (s, a) => UpdateFrameClip();
     }
 
@@ -259,7 +313,20 @@ public partial class SettingsWindow : Window
 
     void FrameContentSizeChanged(object sender, SizeChangedEventArgs e) => UpdateFrameClip();
 
-    /// <summary>让标题栏 / 页签 / 底栏贴合窗口圆角，否则四角会露出直角内容。</summary>
+    /// <summary>
+    /// 整块内容的圆角裁切几何（批次 B / P2-01）。
+    ///
+    /// 旧实现每次 <c>SizeChanged</c> 都 <c>new RectangleGeometry(...)</c> 再赋给
+    /// <c>FrameContent.Clip</c>：拖动改尺寸时每帧新建一个几何对象，并且整窗失效一次。
+    /// 现在复用同一个实例，只改 <see cref="RectangleGeometry.Rect"/> 与半径——
+    /// 几何没有变化时连赋值都不做。刻意不 <c>Freeze()</c>：冻结后就不能再改尺寸了。
+    /// </summary>
+    RectangleGeometry _frameClip;
+
+    /// <summary>
+    /// 让标题栏 / 页签 / 底栏贴合窗口圆角，否则四角会露出直角内容；
+    /// 同时按最大化状态同步 DWM 圆角（P0-01：窗口外轮廓由系统裁）。
+    /// </summary>
     void UpdateFrameClip()
     {
         if (WindowFrame is null || FrameContent is null) return;
@@ -271,6 +338,10 @@ public partial class SettingsWindow : Window
         double radius = FrameCornerRadius();
         WindowFrame.CornerRadius = new CornerRadius(maximized ? 0 : radius);
 
+        // P0-01：窗口外轮廓的圆角现在由 DWM 裁（Win11 系统半径）。最大化时必须要求系统
+        // 不要圆角，否则四角会被裁掉一块、和任务栏之间露出缝隙。
+        ApplyDwmCorners(!maximized);
+
         double width = FrameContent.ActualWidth;
         double height = FrameContent.ActualHeight;
         if (maximized || width < 1 || height < 1)
@@ -279,49 +350,80 @@ public partial class SettingsWindow : Window
             return;
         }
 
-        var clip = new RectangleGeometry(new Rect(0, 0, width, height), radius, radius);
-        clip.Freeze();
-        FrameContent.Clip = clip;
+        if (_frameClip is null || _frameClip.IsFrozen)
+        {
+            _frameClip = new RectangleGeometry();
+        }
+        // B-01：最大化时上面的分支会把 Clip 置空，还原后必须无条件把复用几何装回去，
+        // 否则只更新 Rect/Radius 而 Clip 永久为 null，四角圆角裁切丢失。
+        if (!ReferenceEquals(FrameContent.Clip, _frameClip)) FrameContent.Clip = _frameClip;
+
+        var bounds = new Rect(0, 0, width, height);
+        if (_frameClip.Rect != bounds) _frameClip.Rect = bounds;
+        if (Math.Abs(_frameClip.RadiusX - radius) > 0.01)
+        {
+            _frameClip.RadiusX = radius;
+            _frameClip.RadiusY = radius;
+        }
     }
 
     /// <summary>设置窗圆角令牌；资源缺失时按 Theme.xaml 的默认 22 收口。</summary>
     double FrameCornerRadius() =>
         TryFindResource("SettingsWindowRadius") is CornerRadius radius ? radius.TopLeft : 22;
 
-    void TryDisableSystemWindowFrame()
+    /// <summary>
+    /// P0-01：把窗口边框交回 DWM。
+    ///
+    /// 旧实现是反过来的——字段透明窗自己画圆角，所以要关掉 DWM 圆角与非客户区渲染，
+    /// 免得系统在内层圆角外再画一圈（2.44.1 截图）。现在窗口不透明，自己画不了逐像素圆角，
+    /// 圆角与阴影都交给 DWM；同时不再关闭非客户区渲染，让窗口拿到系统阴影。
+    /// </summary>
+    void ApplySystemWindowFrame()
     {
         try
         {
-            IntPtr handle = new WindowInteropHelper(this).Handle;
-            if (handle == IntPtr.Zero) return;
-
-            // Windows 11：先取消系统圆角，避免它按 8px 半径再给窗口裁一次。
-            int noRound = DwmWindowCornerDoNotRound;
-            int hr = DwmSetWindowAttribute(handle, DwmWindowCornerPreference, ref noRound, sizeof(int));
-            if (hr != 0)
-            {
-                Log.Info($"设置窗 DWM 圆角关闭不可用（HRESULT=0x{hr:X8}），继续关闭非客户区渲染");
-            }
-
-            // 再关闭非客户区渲染：WS_THICKFRAME 带来的系统阴影/边框不再绘制，
-            // 窗口只剩内层 Border 的 22px 圆角和外层透明像素。
-            int disabled = DwmNcRenderingDisabled;
-            hr = DwmSetWindowAttribute(handle, DwmNcRenderingPolicy, ref disabled, sizeof(int));
-            if (hr != 0)
-            {
-                Log.Info($"设置窗 DWM 非客户区渲染关闭不可用（HRESULT=0x{hr:X8}），系统阴影可能仍存在");
-            }
+            ApplyDwmCorners(WindowState != WindowState.Maximized);
         }
         catch (Exception ex)
         {
-            Log.Warn($"设置窗 DWM 窗口框调用失败: {ex.Message}");
+            // 最坏情况只是没有圆角，窗口仍然可用：按可见提示记 Warn 即可。
+            Log.Warn($"设置窗 DWM 圆角设置失败，窗口将按直角显示: {ex.Message}");
         }
     }
 
-    const int DwmNcRenderingPolicy = 2;
-    const int DwmNcRenderingDisabled = 1;
+    /// <summary>
+    /// 写一次 DWM 圆角偏好。尺寸变化会频繁走到这里，所以按上次写入值去重，
+    /// 拖动改尺寸时不会每帧都调一次 dwmapi。
+    /// </summary>
+    void ApplyDwmCorners(bool rounded)
+    {
+        if (_dwmCornerUnsupported || _dwmRounded == rounded) return;
+
+        IntPtr handle = new WindowInteropHelper(this).Handle;
+        if (handle == IntPtr.Zero) return;
+
+        int preference = rounded ? DwmWindowCornerRound : DwmWindowCornerDoNotRound;
+        int hr = DwmSetWindowAttribute(handle, DwmWindowCornerPreference, ref preference, sizeof(int));
+        if (hr != 0)
+        {
+            // Win10 没有圆角属性（E_INVALIDARG）。只记一次，之后不再重试也不再刷日志。
+            _dwmCornerUnsupported = true;
+            Log.Info($"设置窗 DWM 圆角不可用（HRESULT=0x{hr:X8}）：系统不支持圆角，四角为直角");
+            return;
+        }
+
+        _dwmRounded = rounded;
+    }
+
+    /// <summary>上一次写给 DWM 的圆角状态；null = 还没成功写过。</summary>
+    bool? _dwmRounded;
+
+    /// <summary>系统不支持圆角（Win10）：置位后不再重试。</summary>
+    bool _dwmCornerUnsupported;
+
     const int DwmWindowCornerPreference = 33;
     const int DwmWindowCornerDoNotRound = 1;
+    const int DwmWindowCornerRound = 2;
 
     [DllImport("dwmapi.dll")]
     static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
@@ -576,7 +678,7 @@ public partial class SettingsWindow : Window
         ApplySettingsAppearance();
         UpdateThemeToggleText();
         UpdateBrandLogo();
-        // 2.45.3：整窗换色的那一帧给内容区一次 160ms 的不透明度起伏，
+        // 2.45.3 / P1-01：整窗换色的那一帧给内容区一次 120ms 的不透明度起伏，
         // 只动内容不动窗口——窗口允许透明，整窗变淡会透出桌面。
         SettingsMotion.PlayThemeDip(FrameContent);
         MarkDirty();
@@ -615,18 +717,19 @@ public partial class SettingsWindow : Window
     void ApplySettingsAppearance()
     {
         SettingsAppearancePack pack = _settingsAppearancePack ?? SettingsAppearanceCatalog.Find("endfield");
+
+        // P1-04：三元组没变就直接返回。外观包 / 明暗 / 预览底色是这套资源的全部输入，
+        // 三者相同意味着资源字典内容不会变，重写一次只是白让 96 处 DynamicResource 失效。
+        string key = (pack is null ? "" : pack.Id) + "|" + (_settingsDark ? "1" : "0") + "|" + (_previewBg ?? "");
+        if (string.Equals(key, _appliedAppearanceKey, StringComparison.Ordinal)) return;
+
+        long perfAppearance = SettingsPerf.Begin(SettingsPerf.Stages.Appearance);
         SettingsAppearanceRuntime.Apply(pack, _settingsDark, _previewBg);
         FontFamily = HudFont.Resolve(pack.FontFamily);
-        if (NavList is not null)
-        {
-            // 切回 Endfield 时 Theme.xaml 没有同名全局样式，必须落回窗口里的默认样式，
-            // 否则会继续沿用上一个包的 Arknights 模板。
-            Style nav = SettingsAppearanceRuntime.ResolveNavItemStyle(pack)
-                        ?? TryFindResource("SettingsNavItem") as Style;
-            if (nav is not null) NavList.ItemContainerStyle = nav;
-            // 样式换了，模板部件也换新：清缓存并立即重放选中态，否则选中底块 / 指示条会消失。
-            RefreshNavSelection();
-        }
+
+        // 导航项模板只在真的换样式时才动：宽度 / 字体 / 圆角变化不需要重放选中态，
+        // 更不需要（像过去那样）同步强制一次整窗布局。
+        if (ApplyNavItemStyle(pack)) ScheduleNavReplay();
 
         // W4-03：外观包换了 WindowRadius 之后，边框圆角与内容裁切要一起重算。
         UpdateFrameClip();
@@ -635,6 +738,11 @@ public partial class SettingsWindow : Window
 
         // P9：设置页明暗 / 外观包变化后，卡片编辑器区块也要换到新的设置页配色。
         RefreshEditorThemes();
+
+        // 只在真的走到这里（资源已经写过）才记键：pack 为 null 时上面会提前返回，
+        // 那种情况不能记，否则下次就再也不会重试应用。
+        if (pack is not null) _appliedAppearanceKey = key;
+        SettingsPerf.End(SettingsPerf.Stages.Appearance, perfAppearance);
     }
 
     void UpdateSettingsTheme(Settings settings)
@@ -720,8 +828,9 @@ public partial class SettingsWindow : Window
             }
 
             e.Cancel = true;
-            // S-10：窗口隐藏后不再需要为残留的输入事件渲染预览。
+            // S-10：窗口隐藏后不再需要为残留的输入事件渲染预览；预览底色的防抖也一并停掉。
             _previewTimer?.Stop();
+            _previewBgTimer?.Stop();
 
             // 2.45.3：退场只淡出 120ms，完成后再隐藏。保存 / 放弃提示已经在上面同步处理完，
             // 这条路径不会被动画拖住；退出软件走 CloseForReal，不经过这里，也不等动画。
@@ -755,7 +864,8 @@ public partial class SettingsWindow : Window
         ReleaseCardEditors();
 
         // 2× 缩放的 Pbgra32 预览位图：隐藏期间没人看，留着就是几百 KB 常驻。
-        if (ThemePreviewImage is not null) ThemePreviewImage.Source = null;
+        // 批次 B 起预览还复用离屏 OverlaySurface（含阴影 Effect），一并释放；下次 Reload 重建。
+        ReleaseThemePreviewCache();
 
         _applyingFonts = true;
         try

@@ -7,13 +7,13 @@ using MirrorpondHUD.Core;
 namespace MirrorpondHUD.Ui;
 
 /// <summary>
-/// 命令行模式（--screenshot* / --selftest / --smoke）的解析与执行。
+/// 命令行模式（--screenshot* / --selftest / --perf-settings / --smoke）的解析与执行。
 /// App.OnStartup 只留启动顺序与退出收尾，这里集中处理「跑完即退出」和「定时退出」两类参数。
 ///
 /// 行为契约（与原先内联在 App 里逐字一致）：
-/// - 截图 / 自检在插件加载之后、配置读取之前执行，仍位于 App 的启动 try 内，
+/// - 截图 / 自检 / 性能探针在插件加载之后、配置读取之前执行，仍位于 App 的启动 try 内，
 ///   未捕获异常走同一条初始化失败路径（记录 + 提示 + Shutdown(1)）。
-/// - 分支顺序固定为 cards → overlay → settings → widgets → selftest，退出码原样带回。
+/// - 分支顺序固定为 cards → overlay → settings → widgets → selftest → perf-settings，退出码原样带回。
 /// - --smoke 不立即退出：摘掉自己的参数、改写 --smoke-visible / --minimized，
 ///   再由 DispatcherTimer 到点调用宿主传入的 shutdown(0)。
 /// - 参数非法时的回退：--smoke 的秒数解析失败按 6 秒；未知参数原样留给 OverlayController。
@@ -21,7 +21,7 @@ namespace MirrorpondHUD.Ui;
 internal static class CommandLineMode
 {
     /// <summary>
-    /// 是否包含“跑完即退出”的参数（--selftest / --screenshot*）。
+    /// 是否包含“跑完即退出”的参数（--selftest / --screenshot* / --perf-settings）。
     /// App 在单实例检查里用它区分“普通第二实例”与“验证命令”，后者不能静默返回 0。
     /// </summary>
     internal static bool HasImmediateMode(IEnumerable<string> args)
@@ -30,7 +30,8 @@ internal static class CommandLineMode
         foreach (string arg in args)
         {
             if (string.Equals(arg, "--selftest", StringComparison.OrdinalIgnoreCase) ||
-                arg.StartsWith("--screenshot", StringComparison.OrdinalIgnoreCase))
+                arg.StartsWith("--screenshot", StringComparison.OrdinalIgnoreCase) ||
+                arg.StartsWith("--perf-settings", StringComparison.OrdinalIgnoreCase))
                 return true;
         }
         return false;
@@ -68,6 +69,10 @@ internal static class CommandLineMode
         if (TryRunScreenshot(args, "--screenshot-settings", Screenshots.CaptureSettings, out exitCode)) return true;
         if (TryRunScreenshot(args, "--screenshot-widgets", Screenshots.CaptureWidgets, out exitCode)) return true;
         if (TryRunScreenshot(args, "--screenshot-station", Screenshots.CaptureStationViews, out exitCode)) return true;
+
+        // --perf-settings 必须在 --selftest 之前判断：它是独立的立即模式，
+        // 参数缺失 / 路径非法都要明确失败，不能落到自检或正常启动。
+        if (TryRunSettingsProbe(args, out exitCode)) return true;
 
         if (args.Contains("--selftest"))
         {
@@ -216,6 +221,41 @@ internal static class CommandLineMode
             if (shutdown is not null) shutdown(0);
         };
         timer.Start();
+    }
+
+    /// <summary>
+    /// --perf-settings &lt;报告路径&gt;：构造真实设置窗并脚本化交互，输出 p50/p95/&gt;20ms
+    /// 帧数与分段耗时（报告 §7.2 批次 E）。
+    ///
+    /// 三态返回：
+    /// · 参数不存在 → false（调用方继续正常启动）；
+    /// · 参数存在但缺值 / 路径非法 → true + 非 0，Log.Error 说明原因；
+    /// · 参数合法 → true + 探针退出码（成功 0、内部失败 1）。
+    /// 已有实例运行时不会走到这里：App 的单实例检查按 HasImmediateMode 直接 Shutdown(2)。
+    /// </summary>
+    static bool TryRunSettingsProbe(List<string> args, out int exitCode)
+    {
+        exitCode = 0;
+        if (!SettingsProbe.TryParseArguments(args, out string raw, out string parseError))
+        {
+            // parseError 为 null 表示参数不存在（正常启动）；非空表示参数写错，必须失败。
+            if (parseError is null) return false;
+            Log.Error($"--perf-settings 参数非法：{parseError}");
+            exitCode = 1;
+            return true;
+        }
+
+        if (!SettingsProbe.TryResolveOutputPath(raw, out string path, out string pathError))
+        {
+            Log.Error($"--perf-settings 输出路径非法：{pathError}（参数：{raw}）");
+            exitCode = 1;
+            return true;
+        }
+
+        // 回显最终落点：相对路径按 cwd 展开后，用户才能确认报告写到了哪。
+        Log.Info($"--perf-settings 报告输出到 {path}");
+        exitCode = SettingsProbe.Run(path) ? 0 : 1;
+        return true;
     }
 
     /// <summary>取「--name 值」或「--name=值」；两种写法都没有时返回 null。</summary>

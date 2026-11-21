@@ -4,6 +4,7 @@ using System.Collections.ObjectModel;
 using System.Windows.Threading;
 using MirrorpondHUD.Cards;
 using MirrorpondHUD.Core;
+using MirrorpondHUD.Ui.Controls;
 
 namespace MirrorpondHUD.Ui;
 
@@ -35,6 +36,15 @@ internal sealed class RenderScheduler : IDisposable
 {
     const int RenderIntervalMs = 120;
 
+    /// <summary>
+    /// 2.53.0 批次 D：前台模式（设置窗 / 命令行 / 弹窗可见）下的文字刷新间隔。
+    ///
+    /// 为什么可以慢到 500ms：这一层只负责「卡片文字 / 占位符重画」，内容来源是 1 秒一次的
+    /// 采样快照与时钟（时钟自己按分钟走）。用户此刻在前台窗口里操作，看不到背后卡片换了哪个数字；
+    /// 但设置窗关掉的一瞬间必须已经是最新数据——所以下限仍保持 2fps，不是停表。
+    /// </summary>
+    const int ShedRenderIntervalMs = 500;
+
     // 渲染失败日志节流（审阅 §7.2 第 6 条）：渲染循环 120ms 一轮，失败不节流约 8 条/秒，
     // 叠加 1MB 日志上限会很快挤掉历史。按卡片 id 各维护一个节流器：
     // 首次失败 Warn、恢复记一条 Info、持续失败每 30s 最多一条。
@@ -44,6 +54,15 @@ internal sealed class RenderScheduler : IDisposable
     readonly Dispatcher _dispatcher;
     readonly Dictionary<string, LogThrottle> _renderThrottles =
         new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>最近一次「定时器驱动」的渲染时刻，用于前台模式降低刷新频率。</summary>
+    DateTime _lastTimerTickUtc = DateTime.MinValue;
+
+    /// <summary>
+    /// 上一轮是否处于降载（含遮挡）：降载结束后的第一帧先空着，避免渲染调度与
+    /// 音频 / 等高线 / 玻璃泵在同一个 UI 帧里一起重启（报告 §P1-05「恢复时错峰」）。
+    /// </summary>
+    bool _shedWasActive;
 
     /// <summary>
     /// G-18：模块契约回调（RefreshIntervalMs / 内容签名序列化）在渲染循环里高频执行，
@@ -82,7 +101,8 @@ internal sealed class RenderScheduler : IDisposable
             {
                 Interval = TimeSpan.FromMilliseconds(RenderIntervalMs)
             };
-            _timer.Tick += (s, e) => RenderNow();
+            // 定时器驱动的一轮与「事件触发的一轮」走不同的降频规则，所以分开入口。
+            _timer.Tick += (s, e) => RenderTimerTick();
         }
 
         _timer.Start();
@@ -97,9 +117,31 @@ internal sealed class RenderScheduler : IDisposable
 
     public void Dispose() => Stop();
 
-    public void RenderNow()
+    public void RenderNow() => RenderFrame(fromTimer: false);
+
+    /// <summary>定时器驱动的一轮：前台模式下按 <see cref="ShedRenderIntervalMs"/> 降频。</summary>
+    void RenderTimerTick() => RenderFrame(fromTimer: true);
+
+    void RenderFrame(bool fromTimer)
     {
         if (!_host.OverlayVisible) return;
+
+        bool shed = UiLoadShed.Active;
+        bool resumeAfterShed = _shedWasActive && !shed;
+        _shedWasActive = shed;
+
+        if (fromTimer)
+        {
+            DateTime stamp = DateTime.UtcNow;
+            // 事件驱动的一轮（模块请求重画、换设置）不受这个间隔限制：它本身就很稀疏，
+            // 而且往往是用户刚做了操作，必须立刻反映到卡片上。
+            if (shed && (stamp - _lastTimerTickUtc).TotalMilliseconds < ShedRenderIntervalMs) return;
+            _lastTimerTickUtc = stamp;
+        }
+
+        // 恢复错峰：降载结束后的第一帧先空着，让玻璃泵 / 等高线 / 音频各自按自己的节奏回来，
+        // 而不是所有泵在同一个 UI 帧里一起重启（报告 §P1-05 修复方向最后一条）。
+        if (resumeAfterShed) return;
 
         IDictionary<string, object> shared = null;
         DateTime now = DateTime.UtcNow;
@@ -111,6 +153,10 @@ internal sealed class RenderScheduler : IDisposable
             if (!slot.Shown || slot.Module.IsInteractive) continue;
             if (slot.Rich is not null) continue;   // 富内容（图片 / 视频）不需要逐帧刷新文字
             if (_host.IsIntroCard(slot) && _host.IntroRunning) continue;
+
+            // 2.53.0 批次 D：被设置窗完全盖住的卡片，文字刷了也看不见，直接跳过；
+            // 露在外面的照常刷新（部分露出 = 用户看得见，不能冻结）。
+            if (UiLoadShed.IsOccluded(slot.Window)) continue;
 
             // 模块可以声明「最快多久重画一次」：时钟不必按 8 帧/秒重算模板。
             int interval = 0;

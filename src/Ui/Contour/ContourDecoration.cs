@@ -54,6 +54,15 @@ internal sealed class ContourDecoration : FrameworkElement
     internal const double FastIntervalMs = 66.0;
 
     /// <summary>
+    /// 2.53.0 批次 D：前台模式（设置窗 / 命令行 / 弹窗可见）下的出帧间隔 100ms（10fps）。
+    ///
+    /// 等高线是缓慢的背景形变，10fps 看不出台阶；而设置窗每次滚动 / 切页都要整窗重新合成，
+    /// 把 30fps 让出去比"每帧都重算一遍等高线"值钱得多。完全被遮住时由宿主直接停相位
+    /// （见 <c>OverlaySurface.OnContourTick</c>），因为那时连一帧都不用出。
+    /// </summary>
+    internal const double ShedIntervalMs = 100.0;
+
+    /// <summary>
     /// 单次后台生成的耗时预算（毫秒）。超过它说明"33ms 出一帧"已经算不过来，
     /// 与其让后台线程被 30fps 追着跑，不如退回 15fps——这是"不把常态 CPU 拉回过一核"的兜底。
     /// </summary>

@@ -1,8 +1,10 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Threading;
+using System.Threading.Tasks;
 
 namespace MirrorpondHUD.Core;
 
@@ -56,15 +58,28 @@ public sealed class MetricEngine : IDisposable
     volatile bool _adapterDirty;
     DateTime _nextAdapterCheckUtc = DateTime.MinValue;
 
-    // W2-06：分区快照缓存 + 采样线程私有缓冲。
-    //  · 剩余空间是分钟级变化量，采样默认 500ms 一轮，每轮 DriveInfo.GetDrives() 再加
-    //    逐分区 AvailableFreeSpace/TotalSize 是纯设备 IO（2–10 次/秒），按 5s 缓存；
+    // W2-06 + P0-01/P0-03（2026-11-21 设置窗卡顿诊断 §3）：
+    //  · 剩余空间是分钟级变化量，采样默认 500ms 一轮，逐分区查询是纯设备 IO，按 5s 刷新；
+    //  · 旧实现把枚举放在调用方线程上：设置窗 FillDrives（UI 线程）与采样线程缓存过期时各跑一遍
+    //    卷查询；遇到断开的映射网络盘，单次 DriveInfo.IsReady 实测 7.4 秒 —— 开窗 / Reload /
+    //    换主题整窗冻结，采样也出现「5 秒采样、8 秒不采样」的锯齿；
+    //  · 新实现：调用方只读已发布的不可变快照，缓存过期只请求一次后台枚举（单飞，等待方复用
+    //    同一个 Task）；枚举失败保留上一份快照并 Log.Warn，UI 与采样线程永远不等卷查询。
     //  · 已发布的 List 绝不原地 Clear/Add：旧快照可能正被 UI 线程/卡片读（P1-9 的同一类问题）。
-    //    内容没变就沿用上一次发布的实例，变了才换新 List。
     const int DriveCacheMs = 5000;
-    static readonly object DriveCacheLock = new();
-    static List<DriveSample> _driveCache = new();
-    static DateTime _driveCacheNextUtc = DateTime.MinValue;
+
+    /// <summary>单盘卷查询（IsReady + 容量）的超时上限；SMB 不可达时 IsReady 会等 7s 以上。</summary>
+    internal const int DriveProbeTimeoutMs = 300;
+
+    /// <summary>整轮固定盘枚举的时间上限；超出的盘本轮放弃，留给下一轮刷新。</summary>
+    internal const int DriveEnumerationBudgetMs = 1000;
+
+    static readonly BackgroundSnapshot<List<DriveSample>> DriveSnapshots =
+        new(EnumerateFixedDrives, DriveCacheMs, "固定磁盘枚举", new LogThrottle("固定磁盘枚举", 60000));
+
+    /// <summary>没有快照时的只读占位（采样侧过滤前先用它，避免每轮 new）。</summary>
+    static readonly List<DriveSample> NoDriveSnapshot = new();
+
     readonly List<DriveSample> _driveScratch = new();
     List<DriveSample> _drivePublished;
 
@@ -101,6 +116,10 @@ public sealed class MetricEngine : IDisposable
 
         // UI 线程不解析适配器：只置脏标志，交给采样线程在第一轮里做（P1-9）。
         _adapterDirty = true;
+
+        // P0-01：启动时预热一次固定盘快照（后台线程，不阻塞）。设置窗通常在几秒后才打开，
+        // 届时已有可用快照，不必先摆「正在检测」的占位项。
+        RequestDriveRefresh();
 
         _running = true;
         _thread = new Thread(Loop) { IsBackground = true, Name = "MirrorpondHUD.Metrics" };
@@ -393,12 +412,15 @@ public sealed class MetricEngine : IDisposable
     }
 
     /// <summary>
-    /// 当前固定分区的快照（按白名单过滤）；缓存见 <see cref="GetDriveSnapshot"/>。
+    /// 当前固定分区的快照（按白名单过滤）；快照由后台单飞枚举维护，见 <see cref="DriveSnapshots"/>。
     /// 返回的 List 是本次调用私有的，调用方可以持有/改写。
     /// </summary>
     public static List<DriveSample> ReadDrives(List<string> whitelist)
     {
-        List<DriveSample> all = GetDriveSnapshot();
+        // P0-01：任何调用方（设置窗 UI 线程 / 采样线程）都不再同步枚举，只读快照 + 请求后台刷新。
+        RequestDriveRefresh();
+        List<DriveSample> all = CurrentDriveSnapshot;
+        if (all is null) return new List<DriveSample>();
         if (whitelist is null || whitelist.Count == 0) return new List<DriveSample>(all);
 
         var result = new List<DriveSample>(all.Count);
@@ -408,67 +430,204 @@ public sealed class MetricEngine : IDisposable
     }
 
     /// <summary>
-    /// W2-06：分区快照缓存。返回的 List 构建后不再改动，可以安全发布给 MetricsSnapshot。
-    /// 枚举在锁外做（单次卷查询可能几十毫秒，UI 线程的设置页不能陪着等），锁里只换引用。
+    /// 最近一份成功枚举的固定分区快照（只读，调用方不得原地改）。null = 还没有成功过
+    /// （冷缓存或枚举一直失败）：此时界面只能摆「保留原选择」的占位项，不能报「未检测到磁盘」。
     /// </summary>
-    static List<DriveSample> GetDriveSnapshot()
+    internal static List<DriveSample> CurrentDriveSnapshot =>
+        DriveSnapshots.TryGet(out List<DriveSample> drives) ? drives : null;
+
+    /// <summary>后台固定盘枚举是否还在跑（设置窗据此决定「稍后回填」）。</summary>
+    internal static bool IsDriveRefreshPending => DriveSnapshots.IsRefreshing;
+
+    /// <summary>最近一轮固定盘枚举失败的原因；null = 最近一轮成功（或还没跑过）。</summary>
+    internal static string LastDriveWarning => DriveSnapshots.LastWarning;
+
+    /// <summary>请求一轮后台固定盘枚举（非阻塞 + 单飞）；返回本轮 Task，null = 快照还新鲜。</summary>
+    internal static Task RequestDriveRefresh() => DriveSnapshots.EnsureFresh();
+
+    /// <summary>
+    /// 固定盘枚举（后台线程执行，P0-01）：
+    ///  · 先读 DriveType，只把 Fixed 交给 IsReady（顺序是根因修复，见 <see cref="SelectFixedDrives"/>）；
+    ///  · 单盘 300ms、整轮 1000ms 超时；失败返回 HasValue=false，调用方保留上一份快照。
+    /// </summary>
+    static SnapshotResult<List<DriveSample>> EnumerateFixedDrives()
     {
-        lock (DriveCacheLock)
-        {
-            if (DateTime.UtcNow < _driveCacheNextUtc) return _driveCache;
-        }
-
-        List<DriveSample> fresh = EnumerateFixedDrives();
-        lock (DriveCacheLock)
-        {
-            _driveCache = fresh;
-            _driveCacheNextUtc = DateTime.UtcNow.AddMilliseconds(DriveCacheMs);
-        }
-        return fresh;
-    }
-
-    static List<DriveSample> EnumerateFixedDrives()
-    {
-        var result = new List<DriveSample>();
-        const double gb = 1024.0 * 1024.0 * 1024.0;
-
+        var candidates = new List<DriveCandidate>();
         try
         {
             foreach (DriveInfo drive in DriveInfo.GetDrives())
             {
                 try
                 {
-                    if (!drive.IsReady || drive.DriveType != DriveType.Fixed) continue;
-
-                    result.Add(new DriveSample
-                    {
-                        Name = drive.Name,
-                        FreeGb = drive.AvailableFreeSpace / gb,
-                        TotalGb = drive.TotalSize / gb
-                    });
+                    // 顺序即修复：DriveType 只查设备类型，IsReady 才会去碰卷（网络盘会走 SMB 超时）。
+                    candidates.Add(new DriveCandidate(drive.Name, drive.DriveType));
                 }
                 catch (Exception ex)
                 {
-                    // X-9：单个分区枚举失败不能让整段磁盘采样静默变空。
-                    Log.Warn($"枚举分区 {drive?.Name} 失败: {ex.Message}");
+                    // X-9：单个分区的类型查询失败不能让整段磁盘采样静默变空。
+                    Log.Warn($"读取分区 {drive?.Name} 的类型失败: {ex.Message}");
                 }
             }
         }
         catch (Exception ex)
         {
-            Log.Warn($"读取分区失败: {ex.Message}");
+            return SnapshotResult<List<DriveSample>>.Fail($"读取分区列表失败: {ex.Message}");
         }
 
-        return result;
+        var watch = Stopwatch.StartNew();
+        DriveProbeBatch batch = ProbeFixedDrives(SelectFixedDrives(candidates), ProbeFixedDrive,
+                                                DriveProbeTimeoutMs, DriveEnumerationBudgetMs);
+        if (batch.Drives is null) return SnapshotResult<List<DriveSample>>.Fail(batch.Warning);
+
+        // P0-01 验收证据：慢盘（断开的网络盘已被类型过滤，剩下的是休眠 / 加密固定盘）只在后台
+        // 线程上等，且整轮 ≤1s。超过 100ms 才记 Info，正常机器保持安静。
+        if (watch.ElapsedMilliseconds > 100)
+            Log.Info($"固定磁盘枚举耗时 {watch.ElapsedMilliseconds}ms（{batch.Drives.Count} 块）：后台线程完成，UI 线程未等待");
+        return SnapshotResult<List<DriveSample>>.Ok(batch.Drives);
     }
 
     /// <summary>
-    /// 采样侧填充分区：从缓存快照过滤到私有缓冲，内容与上一轮相同就复用上一次发布的 List
+    /// 纯逻辑：按 DriveType 过滤出固定盘（保持枚举顺序）。
+    /// 抽成独立方法是为了离线单测「网络盘 / 光驱 / 可移动盘绝不进入 IsReady 探测」。
+    /// </summary>
+    internal static List<string> SelectFixedDrives(IReadOnlyList<DriveCandidate> all)
+    {
+        var names = new List<string>(all is null ? 0 : all.Count);
+        if (all is null) return names;
+        for (int i = 0; i < all.Count; i++)
+            if (all[i].Type == DriveType.Fixed) names.Add(all[i].Name);
+        return names;
+    }
+
+    /// <summary>磁盘类型快照（纯数据，便于离线单测：DriveInfo 在测试里造不出假盘）。</summary>
+    internal readonly struct DriveCandidate
+    {
+        public DriveCandidate(string name, DriveType type)
+        {
+            Name = name;
+            Type = type;
+        }
+
+        public string Name { get; }
+
+        public DriveType Type { get; }
+    }
+
+    /// <summary>
+    /// 一轮固定盘探测的结果：<see cref="Drives"/> 为 null 表示本轮失败（调用方保留上一份快照）；
+    /// 非 null 时即使为空列表也是「确实没有固定盘」的有效结果。
+    /// </summary>
+    internal readonly struct DriveProbeBatch
+    {
+        public DriveProbeBatch(List<DriveSample> drives, string warning)
+        {
+            Drives = drives;
+            Warning = warning;
+        }
+
+        public List<DriveSample> Drives { get; }
+
+        public string Warning { get; }
+    }
+
+    /// <summary>
+    /// 对候选盘并行做卷查询，按单盘 / 整轮超时收口（可离线单测：probe 注入）。
+    /// 超时的盘会被放弃等待，其后台上仍在跑的查询结果被丢弃 —— 这是有意的：
+    /// 断开的网络盘 IsReady 要等 7s 以上，等它等于把 UI / 采样线程再堵一次。
+    /// </summary>
+    internal static DriveProbeBatch ProbeFixedDrives(IReadOnlyList<string> names,
+        Func<string, SnapshotResult<DriveSample>> probe, int perDriveTimeoutMs, int budgetMs)
+    {
+        if (names is null || names.Count == 0) return new DriveProbeBatch(new List<DriveSample>(), null);
+
+        var tasks = new Task<SnapshotResult<DriveSample>>[names.Count];
+        for (int i = 0; i < names.Count; i++)
+        {
+            string name = names[i];
+            tasks[i] = Task.Run(() => SafeProbe(probe, name));
+        }
+
+        var drives = new List<DriveSample>(names.Count);
+        string warning = null;
+        var watch = Stopwatch.StartNew();
+        for (int i = 0; i < tasks.Length; i++)
+        {
+            int budgetLeft = budgetMs - (int)watch.ElapsedMilliseconds;
+            if (budgetLeft <= 0)
+            {
+                warning = $"枚举固定磁盘超过 {budgetMs}ms 上限，本轮放弃 {names[i]} 及其后 {tasks.Length - i} 个盘";
+                break;
+            }
+
+            int waitMs = Math.Min(perDriveTimeoutMs, budgetLeft);
+            if (!tasks[i].Wait(waitMs))
+            {
+                warning = $"查询磁盘 {names[i]} 超过 {waitMs}ms（断开的网络盘 / 休眠磁盘），本轮跳过";
+                continue;
+            }
+
+            SnapshotResult<DriveSample> result = tasks[i].Result;
+            if (!result.HasValue)
+            {
+                warning = result.Warning;
+                continue;
+            }
+
+            // Value == null：这块固定盘当前未就绪（加密未解锁 / 刚拔出），跳过但不算本轮失败。
+            if (result.Value is not null) drives.Add(result.Value);
+        }
+
+        return new DriveProbeBatch(warning is null ? drives : null, warning);
+    }
+
+    /// <summary>probe 里的异常不能让 Task 变 Faulted（否则 <see cref="Task.Wait(int)"/> 会抛 AggregateException）。</summary>
+    static SnapshotResult<DriveSample> SafeProbe(Func<string, SnapshotResult<DriveSample>> probe, string name)
+    {
+        try
+        {
+            return probe(name);
+        }
+        catch (Exception ex)
+        {
+            return SnapshotResult<DriveSample>.Fail($"查询磁盘 {name} 失败: {ex.Message}");
+        }
+    }
+
+    /// <summary>
+    /// 单块固定盘的卷查询。只会收到 <see cref="SelectFixedDrives"/> 过滤后的名字，
+    /// 所以这里的 IsReady 不会再碰网络盘 / 光驱 / 可移动盘。
+    /// </summary>
+    static SnapshotResult<DriveSample> ProbeFixedDrive(string name)
+    {
+        const double gb = 1024.0 * 1024.0 * 1024.0;
+        try
+        {
+            var drive = new DriveInfo(name);
+            if (!drive.IsReady) return SnapshotResult<DriveSample>.Ok(null);
+            return SnapshotResult<DriveSample>.Ok(new DriveSample
+            {
+                Name = drive.Name,
+                FreeGb = drive.AvailableFreeSpace / gb,
+                TotalGb = drive.TotalSize / gb
+            });
+        }
+        catch (Exception ex)
+        {
+            // X-9：单个分区枚举失败不能让整段磁盘采样静默变空。
+            return SnapshotResult<DriveSample>.Fail($"枚举分区 {name} 失败: {ex.Message}");
+        }
+    }
+
+    /// <summary>
+    /// 采样侧填充分区：只触发后台刷新 + 读快照，内容与上一轮相同就复用上一次发布的 List
     /// （采样线程单线程，但已发布的快照会被 UI 线程读，所以绝不能原地 Clear/Add）。
+    /// P0-03：采样线程绝不在这里等卷查询 —— 旧实现缓存过期时同步枚举，断网盘下每 5 秒
+    /// 卡 8 秒，期间 CPU/GPU/内存/网络也一起停更（5s/8s 锯齿）。
     /// </summary>
     void SampleDrives(MetricsSnapshot snap, Settings s)
     {
-        List<DriveSample> all = GetDriveSnapshot();
+        RequestDriveRefresh();
+        List<DriveSample> all = CurrentDriveSnapshot ?? NoDriveSnapshot;
         List<string> whitelist = s.Data.DiskDrives;
         bool filtered = whitelist is not null && whitelist.Count > 0;
 
@@ -553,5 +712,173 @@ public sealed class MetricEngine : IDisposable
         {
             lock (_pdhGate) { _pdh.Dispose(); }
         }
+    }
+}
+
+/// <summary>
+/// 一次后台设备枚举的结果：<see cref="HasValue"/> = false 表示本轮没拿到可信值
+/// （异常 / 超时 / 枚举器不可用），调用方必须保留上一份快照，只把 <see cref="Warning"/>
+/// 交给日志与设置窗状态行。值本身允许为 null（例如「这块固定盘当前未就绪」）。
+/// </summary>
+internal readonly struct SnapshotResult<T>
+{
+    SnapshotResult(bool hasValue, T value, string warning)
+    {
+        HasValue = hasValue;
+        Value = value;
+        Warning = warning;
+    }
+
+    internal bool HasValue { get; }
+
+    internal T Value { get; }
+
+    internal string Warning { get; }
+
+    internal static SnapshotResult<T> Ok(T value) => new(true, value, null);
+
+    internal static SnapshotResult<T> Fail(string warning) => new(false, default, warning);
+}
+
+/// <summary>
+/// 后台快照 provider 的公共骨架（P0-01/P0-03）。语义对设置窗与采样线程完全一致：
+///  · 调用方只读 <see cref="TryGet"/>，永远不阻塞；
+///  · 过期时由任意调用方触发一轮枚举；单飞：同一时刻只有一轮，等待方复用同一个 Task；
+///  · 本轮失败（工厂返回 HasValue=false 或抛异常）→ 保留上一份成功值，记录 <see cref="LastWarning"/>，
+///    日志按传入的 <see cref="LogThrottle"/> 节流（持续失败不刷屏）；
+///  · 已发布的值视为不可变（调用方不得原地改），换值只换引用。
+/// 放在 Core 而不是设置窗里：MetricEngine（采样）与 SettingsDeviceProvider（设置窗）共用同一套语义，
+/// 避免两条链路各写一份单飞 / 超时 / 失败保留逻辑。
+/// </summary>
+internal sealed class BackgroundSnapshot<T>
+{
+    readonly Func<SnapshotResult<T>> _factory;
+    readonly string _label;
+    readonly int _refreshMs;
+    readonly LogThrottle _failureLog;
+    readonly object _gate = new();
+
+    T _value;
+    bool _hasValue;
+    DateTime _nextRefreshUtc = DateTime.MinValue;
+    Task _inFlight;
+    string _lastWarning;
+    long _rounds;
+
+    internal BackgroundSnapshot(Func<SnapshotResult<T>> factory, int refreshMs, string label,
+        LogThrottle failureLog = null)
+    {
+        _factory = factory ?? throw new ArgumentNullException(nameof(factory));
+        _refreshMs = Math.Max(0, refreshMs);
+        _label = string.IsNullOrEmpty(label) ? "设备枚举" : label;
+        _failureLog = failureLog;
+    }
+
+    /// <summary>最近一份成功值；返回 false 表示还没有成功过（冷缓存或一直失败）。</summary>
+    internal bool TryGet(out T value)
+    {
+        lock (_gate)
+        {
+            value = _value;
+            return _hasValue;
+        }
+    }
+
+    /// <summary>最近一轮失败原因；null = 最近一轮成功，或还没跑过。</summary>
+    internal string LastWarning
+    {
+        get { lock (_gate) { return _lastWarning; } }
+    }
+
+    /// <summary>已完成的枚举轮数（诊断 / 单测用）。</summary>
+    internal long CompletedRounds
+    {
+        get { lock (_gate) { return _rounds; } }
+    }
+
+    /// <summary>是否有一轮枚举在飞。</summary>
+    internal bool IsRefreshing
+    {
+        get { lock (_gate) { return _inFlight is not null; } }
+    }
+
+    /// <summary>在飞的那一轮（没有则 null），设置窗用它挂「快照到位后回填」。</summary>
+    internal Task InFlight
+    {
+        get { lock (_gate) { return _inFlight; } }
+    }
+
+    /// <summary>
+    /// 触发一轮刷新（非阻塞）：TTL 内不重复枚举；已有一轮在飞时返回同一个 Task（单飞）。
+    /// 返回 null 表示快照还新鲜、无需等待。
+    /// </summary>
+    internal Task EnsureFresh() => Start(false);
+
+    /// <summary>忽略 TTL 强制刷新（「刷新网卡」按钮）。</summary>
+    internal Task RefreshNow() => Start(true);
+
+    Task Start(bool force)
+    {
+        TaskCompletionSource pending;
+        Task result;
+        lock (_gate)
+        {
+            if (_inFlight is not null) return _inFlight;
+            if (!force && DateTime.UtcNow < _nextRefreshUtc) return null;
+
+            // 先把 Task 句柄发布出去，再在锁外启动：RunOnce 结束时会清 _inFlight，
+            // 若在锁内 Task.Run 就可能被它抢先清空（赋值与完成乱序）。
+            pending = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            result = pending.Task;
+            _inFlight = result;
+        }
+
+        _ = Task.Run(() => RunOnce(pending));
+        return result;
+    }
+
+    void RunOnce(TaskCompletionSource pending)
+    {
+        SnapshotResult<T> result;
+        try
+        {
+            result = _factory();
+        }
+        catch (Exception ex)
+        {
+            // 枚举器抛异常不能带走上一份快照，也不能让异常逃到线程池（App 会当成未处理异常）。
+            result = SnapshotResult<T>.Fail(ex.Message);
+        }
+
+        string warning;
+        lock (_gate)
+        {
+            _rounds++;
+            _nextRefreshUtc = DateTime.UtcNow.AddMilliseconds(_refreshMs);
+            if (result.HasValue)
+            {
+                _value = result.Value;
+                _hasValue = true;
+                _lastWarning = null;
+                warning = null;
+            }
+            else
+            {
+                _lastWarning = string.IsNullOrEmpty(result.Warning) ? $"{_label}失败" : result.Warning;
+                warning = _lastWarning;
+            }
+
+            _inFlight = null;
+        }
+
+        // 失败必须可见（AGENTS §5）；持续失败由 LogThrottle 收口，恢复时补一条 Info。
+        if (warning is null)
+            _failureLog?.Success();
+        else if (_failureLog is null)
+            Log.Warn($"{_label}失败，保留上一份快照: {warning}");
+        else
+            _failureLog.Failure(warning);
+
+        pending.TrySetResult();
     }
 }

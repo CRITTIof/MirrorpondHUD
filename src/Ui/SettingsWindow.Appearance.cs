@@ -591,45 +591,93 @@ public partial class SettingsWindow
 
     // ==================== 色板 ====================
 
+    /// <summary>
+    /// 批次 B（P1-02）：色板画刷缓存。同一个颜色只创建一次并 <c>Freeze</c>，
+    /// 之后所有色板共用同一个画刷实例。
+    /// </summary>
+    static readonly Dictionary<string, SolidColorBrush> SwatchBrushes = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// 缓存上限：色板只会用到十来种颜色，但用户可以不停输入新颜色。
+    /// 到顶就整表清空（重新创建几个画刷的成本远低于让缓存无限长）。
+    /// </summary>
+    const int SwatchBrushCacheLimit = 64;
+
+    /// <summary>上一次刷色板的颜色签名；没变就直接返回（拖动滑块时每个 tick 都会走到这里）。</summary>
+    string _swatchSignature;
+
     void UpdateSwatches()
     {
         if (FgSwatch is null) return;
-        FgSwatch.Background = new SolidColorBrush(OverlaySurface.ParseColor(FgBox.Text));
-        BgSwatch.Background = new SolidColorBrush(OverlaySurface.ParseColor(BgBox.Text));
-        OutlineSwatch.Background = new SolidColorBrush(OverlaySurface.ParseColor(OutlineColorBox.Text));
 
         // 状态色允许留空表示“沿用派生值”，所以预览必须走 ThemeResolver，
         // 不能直接 ParseColor(空串)（那会显示成白色，和卡片上的实际颜色不符）。
         // 用控件里的即时值做一份轻量副本：用户还没保存时预览也要跟手。
+        string foreground = (FgBox.Text ?? "").Trim();
+        string background = (BgBox.Text ?? "").Trim();
+        string outline = (OutlineColorBox.Text ?? "").Trim();
+        string success = (SuccessColorBox.Text ?? "").Trim();
+        string warning = (WarningColorBox.Text ?? "").Trim();
+        string progress = (ProgressColorBox.Text ?? "").Trim();
+        string accent = _working is null ? new StyleSettings().Accent : _working.Style.Accent;
+
+        // P1-02：颜色字段一个都没变就什么都不做。UiChanged 每 tick 都调这里（拖字号 /
+        // 圆角 / 模糊都算），但色板与这些字段无关——过去每个 tick 都新建 4–6 个画刷、
+        // 再替换一次 Background。签名里带上 Accent：空状态色是按它派生的。
+        string signature = string.Join('|', foreground, background, outline, success, warning, progress, accent);
+        if (string.Equals(signature, _swatchSignature, StringComparison.Ordinal)) return;
+        _swatchSignature = signature;
+
+        ApplySwatch(FgSwatch, OverlaySurface.ParseColor(foreground), null);
+        ApplySwatch(BgSwatch, OverlaySurface.ParseColor(background), null);
+        ApplySwatch(OutlineSwatch, OverlaySurface.ParseColor(outline), null);
+
         var preview = new StyleSettings
         {
-            Foreground = (FgBox.Text ?? "").Trim(),
-            Accent = _working is null ? new StyleSettings().Accent : _working.Style.Accent,
-            Success = (SuccessColorBox.Text ?? "").Trim(),
-            Warning = (WarningColorBox.Text ?? "").Trim(),
-            Progress = (ProgressColorBox.Text ?? "").Trim()
+            Foreground = foreground,
+            Accent = accent,
+            Success = success,
+            Warning = warning,
+            Progress = progress
         };
         ThemeTokens tokens = ThemeResolver.Resolve(preview);
-        if (ProgressSwatch is not null)
+        ApplySwatch(ProgressSwatch, tokens.Progress, tokens.ProgressExplicit
+            ? $"进度条颜色预览（{tokens.Progress}）"
+            : $"空 = 跟随强调色（{tokens.Progress}）");
+        ApplySwatch(SuccessSwatch, tokens.Success, string.IsNullOrWhiteSpace(preview.Success)
+            ? $"空 = 沿用强调色（{tokens.Success}）"
+            : $"成功色预览（{tokens.Success}）");
+        ApplySwatch(WarningSwatch, tokens.Warning, string.IsNullOrWhiteSpace(preview.Warning)
+            ? $"空 = 前景色 90%（{tokens.Warning}）"
+            : $"警告色预览（{tokens.Warning}）");
+    }
+
+    /// <summary>
+    /// 给色板换底色：画刷来自进程级缓存并已冻结，引用相等就说明颜色没变，
+    /// 不再替换 <c>Background</c>（替换会让 WPF 重新解析画刷引用并重绘）。
+    /// </summary>
+    void ApplySwatch(Border swatch, Color color, string tooltip)
+    {
+        if (swatch is null) return;
+
+        string key = color.ToString();
+        if (!SwatchBrushes.TryGetValue(key, out SolidColorBrush brush))
         {
-            ProgressSwatch.Background = new SolidColorBrush(tokens.Progress);
-            ProgressSwatch.ToolTip = tokens.ProgressExplicit
-                ? $"进度条颜色预览（{tokens.Progress}）"
-                : $"空 = 跟随强调色（{tokens.Progress}）";
+            if (SwatchBrushes.Count >= SwatchBrushCacheLimit) SwatchBrushes.Clear();
+            brush = new SolidColorBrush(color);
+            brush.Freeze();
+            SwatchBrushes[key] = brush;
+            // 计数证据（P1-02 验收）：连续拖动滑块时这段日志不该再出现——
+            // 颜色没变时 UpdateSwatches 连签名比较都不会通过。
+            Log.Debug($"色板画刷缓存新建：{key}（缓存共 {SwatchBrushes.Count} 个）");
         }
-        if (SuccessSwatch is not null)
+
+        if (!ReferenceEquals(swatch.Background, brush)) swatch.Background = brush;
+
+        if (tooltip is not null &&
+            !string.Equals(swatch.ToolTip as string, tooltip, StringComparison.Ordinal))
         {
-            SuccessSwatch.Background = new SolidColorBrush(tokens.Success);
-            SuccessSwatch.ToolTip = string.IsNullOrWhiteSpace(preview.Success)
-                ? $"空 = 沿用强调色（{tokens.Success}）"
-                : $"成功色预览（{tokens.Success}）";
-        }
-        if (WarningSwatch is not null)
-        {
-            WarningSwatch.Background = new SolidColorBrush(tokens.Warning);
-            WarningSwatch.ToolTip = string.IsNullOrWhiteSpace(preview.Warning)
-                ? $"空 = 前景色 90%（{tokens.Warning}）"
-                : $"警告色预览（{tokens.Warning}）";
+            swatch.ToolTip = tooltip;
         }
     }
 }

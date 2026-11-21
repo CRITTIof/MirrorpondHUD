@@ -19,6 +19,7 @@ public partial class SettingsWindow
 {
     bool LoadUi(Settings s)
     {
+        long perfLoadUi = SettingsPerf.Begin(SettingsPerf.Stages.LoadUi);
         _suppress = true;
         try
         {
@@ -30,6 +31,7 @@ public partial class SettingsWindow
                 // 绝不能用 new Settings() 顶上：那会让用户看到全默认值，一点保存就把默认值写盘。
                 _loadFailed = true;
                 StatusText.Text = $"读取当前设置失败：{cloneError}；已禁止保存，避免覆盖 settings.json";
+                SettingsPerf.End(SettingsPerf.Stages.LoadUi, perfLoadUi);
                 return false;
             }
 
@@ -150,6 +152,7 @@ public partial class SettingsWindow
 
             int deviceGpuIndex = s.Data.GpuIndex;
             string deviceAdapter = s.Data.NetworkAdapter;
+            long perfDevices = SettingsPerf.Begin(SettingsPerf.Stages.Devices);
             SettingsDeviceCatalog.BeginDeviceEnumeration();
             FillGpuCombo(deviceGpuIndex);
             FillRefreshCombo(s.Behavior.RefreshMs);
@@ -162,6 +165,7 @@ public partial class SettingsWindow
             if (_devicesUnreliable)
                 StatusText.Text = "设备列表暂不可用：本次保存会保留原来的 GPU / 网卡选择。";
             FillMonitors(s.Overlay.Monitor);
+            SettingsPerf.End(SettingsPerf.Stages.Devices, perfDevices);
 
             DisplayModeCombo.SelectedIndex = s.Overlay.Topmost ? 1 : 0;
             AutoStartCheck.IsChecked = s.Behavior.AutoStart;
@@ -246,6 +250,7 @@ public partial class SettingsWindow
         RenderThemePreview();
         ClearDirty();
         CaptureCleanSnapshot();
+        SettingsPerf.End(SettingsPerf.Stages.LoadUi, perfLoadUi);
         return true;
     }
 

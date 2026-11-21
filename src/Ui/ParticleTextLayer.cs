@@ -7,6 +7,7 @@ using System.Windows.Media.Animation;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using MirrorpondHUD.Core;
+using MirrorpondHUD.Ui.Controls;
 
 namespace MirrorpondHUD.Ui;
 
@@ -119,6 +120,12 @@ internal sealed class ParticleTextLayer : FrameworkElement
     int _requestedCount = 900;
     bool _hasParticles;
     bool _playing;
+
+    /// <summary>
+    /// 2.53.0 批次 D：前台模式下"隔一帧算一次"，把粒子层从 30fps 降到 15fps。
+    /// 只在降载期间使用；回到全速时立刻复位，保证下一轮从完整帧率开始。
+    /// </summary>
+    bool _shedSkipTick;
     bool _fading;
     bool _pending;
     bool _resampling;
@@ -1074,6 +1081,33 @@ internal sealed class ParticleTextLayer : FrameworkElement
     void OnTick(object sender, EventArgs e)
     {
         if (!_playing) return;
+
+        // 2.53.0 批次 D：按前台模式档位降载。
+        //  · 完全被遮住：积分、配对、每帧 InvalidateVisual 全是白算，直接不推进；只把计时器
+        //    重置掉，保证遮挡解除后 dt 不会一次跳一大步（界面不闪）。
+        //  · 只是被前台界面抢线程：降到 15fps（隔一帧算一次）。露在外面的卡片不能冻结——
+        //    粒子是"文字变化"的瞬时动画，冻在半路会留下一片停在空中的点；但少画一半帧
+        //    对 220ms 的聚字仍然连贯。跳过的那一帧重置时钟，动画总时长不变，只是帧更少。
+        UiLoadShedLevel level = UiLoadShed.LevelFor(this);
+        if (level == UiLoadShedLevel.Occluded)
+        {
+            _clock.Restart();
+            return;
+        }
+
+        if (level == UiLoadShedLevel.Foreground)
+        {
+            _shedSkipTick = !_shedSkipTick;
+            if (_shedSkipTick)
+            {
+                _clock.Restart();
+                return;
+            }
+        }
+        else
+        {
+            _shedSkipTick = false;
+        }
 
         // 2.45.4：先保证遮罩与当前文本同步，再推进粒子。
         RestoreHiddenCharsIfTextChanged();

@@ -1,0 +1,62 @@
+{
+  "schema": 1,
+  "name": "赛博 · 铬",
+  "author": "MirrorpondHUD",
+  "description": "赛博朋克风格：近黑蓝底 #111221、信号黄 #FCEE0A、界面红、弹药绿；直角、扫描线、硬切动效。只取风格规律，不含任何 CDPR 素材。",
+  "appearance": {
+    "colors": {
+      "foreground": "#F2F4F7",
+      "background": "#111221",
+      "backgroundOpacity": 0.92,
+      "accent": "#FCEE0A",
+      "danger": "#FF3B25",
+      "success": "#1CED83",
+      "warning": "#FF6000",
+      "muted": 0.62,
+      "border": "#33FF3B25",
+      "panel": "#14FF6158",
+      "scrollbar": 0.22,
+      "scrollbarHot": 0.45
+    },
+    "typography": {
+      "fontFamily": "Rajdhani, Microsoft YaHei UI",
+      "monoFont": "Cascadia Mono, Consolas, Microsoft YaHei UI",
+      "fontSize": 15,
+      "bold": false,
+      "iconScale": 1.1,
+      "lineHeight": 0,
+      "textAlign": "Left"
+    },
+    "shape": {
+      "cornerRadius": 0,
+      "padding": 12,
+      "shadow": false,
+      "progressShape": "Segmented",
+      "ringShape": "Auto"
+    },
+    "outline": {
+      "enabled": false,
+      "color": "#000000",
+      "thickness": 1.2
+    },
+    "cliPanel": {
+      "maxWidth": 460,
+      "maxHeight": 420,
+      "entryMaxHeight": 140,
+      "maxEntries": 12
+    },
+    "industrial": {
+      "monoReadouts": true,
+      "decoration": "Scanline",
+      "decorationDensity": 0.3
+    },
+    "motion": {
+      "profile": "Cut",
+      "textEffect": "None",
+      "effect": "Scanline",
+      "durationMs": 9000,
+      "amplitude": 0.08,
+      "scanlineThickness": 1
+    }
+  }
+}

@@ -6,7 +6,7 @@ namespace MirrorpondHUD.Ui.Controls.Audio;
 /// <summary>
 /// WASAPI 回环所需的最小 COM / Win32 声明（零第三方依赖）。
 ///
-/// 关键约束（来自 Microsoft Learn，见 docs/research/audio-visualizer-wpf.md）：
+/// 关键约束（来自 Microsoft Learn，见 docs/research/audio-visualizer-wpf-WPF音频可视化.md）：
 ///  · 回环只能对 **render 端点** 用 **共享模式** + <c>AUDCLNT_STREAMFLAGS_LOOPBACK</c> 打开，
 ///    独占模式流无法回环；用到捕获端点上会返回 <c>AUDCLNT_E_WRONG_ENDPOINT_TYPE</c>。
 ///  · 共享模式 + 事件驱动时 <c>hnsBufferDuration</c> 与 <c>hnsPeriodicity</c> 必须都为 0。

@@ -29,7 +29,7 @@ docs/glass-probe-*.png
 publish-run.log
 
 # 审阅报告：正文与清单入库，临时工作稿仍忽略（X-13）
-docs/review/.work/
+docs/archive/reviews/.work/
 
 # 临时工作区
 .superpowers/

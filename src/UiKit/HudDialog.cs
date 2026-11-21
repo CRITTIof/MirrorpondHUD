@@ -48,7 +48,7 @@ public enum HudDialogResult
 /// 为什么不用 <see cref="MessageBox"/>：系统弹窗不受主题控制（白底、直角、系统图标），
 /// 在深色卡片与 Endfield 主题下像一块外来面板；插件里也无从取得与本项目一致的层级与色彩。
 ///
-/// 视觉规格（见 docs/UI/endfield.md §3.2/§3.3/§3.5 + 设置窗 SettingsTheme）：
+/// 视觉规格（见 docs/design/ui-endfield-终末地工业界面.md §3.2/§3.3/§3.5 + 设置窗 SettingsTheme）：
 /// - 形状与设置主界面同一档圆角：外层 22px 圆角 + 1px 线，内容按圆角裁切；
 /// - 暗色 #141414 底 / #F5F5F0 字 / #FFFA00 信号黄；明亮 #F2F2EC 底 / #FFFFFF 面板 /
 ///   #151515 字 / #B7A400 暗金强调（亮黄在纸白上不可见，不能当文字/竖条色）；

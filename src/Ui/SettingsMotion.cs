@@ -10,9 +10,17 @@ namespace MirrorpondHUD.Ui;
 /// <summary>
 /// 设置窗专用动效（2.45.3，只服务 <see cref="SettingsWindow"/>）。
 ///
-/// 节奏取自 docs/UI/endfield-motion.md：短（0.12–0.20s）、硬（只动透明度 / 位移 / 高度，不用弹跳）、
+/// 节奏取自 docs/design/ui-endfield-motion-终末地动效.md：短（0.12–0.20s）、硬（只动透明度 / 位移，不用弹跳）、
 /// 不过冲（QuadraticEase EaseOut，或线性），且退场比入场短。窗口级动作的时长都写在下面的常量里，
 /// 改节奏只改这里，不散落到事件处理器。
+///
+/// P1-01 / P1-02（2.52.0）后不再有「整页淡入」与「高度动画」：这两类动画的每一帧都要让
+/// 整窗重新合成（高度动画还要整页重排），在本窗口的逐像素 alpha 表面上代价最贵。
+/// 展开类动作统一改为「布局一次 + 120ms 淡入上浮」，只走渲染。
+///
+/// 批次 B（P2-02）：开场整窗 opacity + scale 也一并删除——那是最贵的一类动画：
+/// 每帧都要重新合成 / 重采样整扇窗口，成本只与窗口面积有关，和内容复杂度无关。
+/// 现在开窗直接落终态，只保留 120ms 的退场淡出（关闭时一次，用户还能看见窗口在走）。
 ///
 /// 三个必须尊重的开关，任一命中就**直接到终态**，绝不把窗口留在 Opacity 0 或错误高度：
 /// · 用户「减少动效」（<see cref="SyncReduceMotion"/>，来自 Behavior.ReduceMotion）；
@@ -21,28 +29,34 @@ namespace MirrorpondHUD.Ui;
 ///   不引入第二套全局状态）。
 ///
 /// 实现约定：动画一律用 BeginAnimation 直接挂在元素上，不建 Storyboard 时钟树；
-/// 位移用的 TranslateTransform / 缩放用的 ScaleTransform 按元素缓存（ConditionalWeakTable），
-/// 同一元素反复触发时复用同一个 Transform，不每次分配。
+/// 位移用的 TranslateTransform 按元素缓存（ConditionalWeakTable），同一元素反复触发时复用，
+/// 不每次分配。
 /// </summary>
 internal static class SettingsMotion
 {
-    /// <summary>窗口开场：淡入 200ms + 0.985 → 1 轻微缩放（8px 位移的窗口级版本，不位移）。</summary>
-    public const int WindowInMs = 200;
-
     /// <summary>窗口退场只淡出 120ms：走的时候不挡路，且绝不阻塞保存提示 / 退出流程。</summary>
     public const int WindowOutMs = 120;
 
-    /// <summary>页面切换：淡入 180ms + 8px 位移归位。</summary>
-    public const int PageMs = 180;
-
-    /// <summary>折叠分组展开 / 收起：高度 200ms（规范 180–240ms 区间）。</summary>
-    public const int SectionMs = 200;
+    /// <summary>
+    /// 页面切换：4px 位移归位 60ms（批次 B / P2-02 收敛）。
+    ///
+    /// 旧值 8px / 130ms 在 60Hz 上是 8 帧整页重新合成；设置窗内容区是整块大表面，
+    /// 每帧成本与面积成正比。4px 只表达「换了一页」，60ms 让整个动作落在 4 帧内。
+    /// 位移走 RenderTransform，不参与布局，所以不会引起重排。
+    /// </summary>
+    public const int PageMs = 60;
 
     /// <summary>左侧导航项悬停 / 选中：背景块与 3px 指示条 140ms。</summary>
     public const int NavMs = 140;
 
-    /// <summary>明暗切换：内容区不透明度起伏 160ms（整窗透明会透出桌面，所以只动内容）。</summary>
-    public const int ThemeMs = 160;
+    /// <summary>
+    /// 明暗切换：内容区不透明度起伏 120ms（整窗透明会透出桌面，所以只动内容）。
+    /// P1-01 一并收短：这是整页 opacity，帧数越少越省。
+    /// </summary>
+    public const int ThemeMs = 120;
+
+    /// <summary>分组 / 卡片体展开时的内容登场：120ms 淡入 + 6px 位移（只走渲染，不参与布局）。</summary>
+    public const int RevealMs = 120;
 
     /// <summary>状态行文案更新淡入 150ms；只淡入不淡出，失败 / 警告因此常显。</summary>
     public const int StatusMs = 150;
@@ -52,9 +66,6 @@ internal static class SettingsMotion
 
     /// <summary>位移 Transform 缓存：同一元素反复做切页 / 分组动画时复用。</summary>
     static readonly ConditionalWeakTable<UIElement, TranslateTransform> Offsets = new();
-
-    /// <summary>窗口缩放 Transform 缓存。</summary>
-    static readonly ConditionalWeakTable<FrameworkElement, ScaleTransform> Scales = new();
 
     /// <summary>导航项模板部件缓存（Fill / Bar / HoverFill 与指示条位移）。</summary>
     static readonly ConditionalWeakTable<DependencyObject, NavSlot> Navs = new();
@@ -86,45 +97,18 @@ internal static class SettingsMotion
     // ==================== 窗口 ====================
 
     /// <summary>
-    /// 窗口开场：整窗淡入 + 从 0.985 放大到 1（RenderTransformOrigin 居中，不移动窗口位置）。
-    /// 每次 Show 都会调用，隐藏后再打开同样有入场；截图模式自动只落终态。
+    /// 窗口重新可见：作废可能还在跑的退场淡出，并确保窗口处于完全可见的终态。
+    ///
+    /// 批次 B（P2-02）之前这里播「整窗 0 → 1 淡入 + 0.985 → 1 缩放」。整窗 opacity 会强制
+    /// 中间表面、整窗缩放会重采样整块内容，在 1400×1025@125% 下每帧成本只与面积有关，
+    /// 属于最贵的一类动画；用户感知到的只是「窗口出现得慢一点」。现在直接落终态。
     /// </summary>
-    public static void PlayWindowIn(FrameworkElement root)
+    public static void CancelWindowFade(FrameworkElement root)
     {
-        if (root is null) return;
-
-        // 先作废可能还在跑的退场回调，避免它把这次刚打开的窗口藏掉。
         _fadeToken++;
+        if (root is null) return;
         root.BeginAnimation(UIElement.OpacityProperty, null);
         root.Opacity = 1;
-
-        ScaleTransform scale = ScaleOf(root);
-        if (scale is not null)
-        {
-            scale.BeginAnimation(ScaleTransform.ScaleXProperty, null);
-            scale.BeginAnimation(ScaleTransform.ScaleYProperty, null);
-            scale.ScaleX = 1;
-            scale.ScaleY = 1;
-        }
-
-        if (!Enabled) return;
-
-        // 透明度与缩放各走各的曲线，但同长：面板「先看得清、再落稳」只需一段，不必拖到 300ms。
-        var fade = new DoubleAnimation(0, 1, Ms(WindowInMs))
-        {
-            EasingFunction = EaseOut,
-            FillBehavior = FillBehavior.Stop
-        };
-        root.BeginAnimation(UIElement.OpacityProperty, fade);
-
-        if (scale is null) return;
-        var zoom = new DoubleAnimation(0.985, 1, Ms(WindowInMs))
-        {
-            EasingFunction = EaseOut,
-            FillBehavior = FillBehavior.Stop
-        };
-        scale.BeginAnimation(ScaleTransform.ScaleXProperty, zoom);
-        scale.BeginAnimation(ScaleTransform.ScaleYProperty, zoom);
     }
 
     /// <summary>
@@ -157,42 +141,24 @@ internal static class SettingsMotion
         return true;
     }
 
-    /// <summary>窗口缩放 Transform：首次用时创建并居中，之后复用。</summary>
-    static ScaleTransform ScaleOf(FrameworkElement root)
-    {
-        if (Scales.TryGetValue(root, out ScaleTransform cached)) return cached;
-
-        var scale = new ScaleTransform(1, 1);
-        Scales.Add(root, scale);
-        // 缩放锚点必须在窗口中心，否则开场会从左上角「推」出来。
-        root.RenderTransformOrigin = new Point(0.5, 0.5);
-        root.RenderTransform = scale;
-        return scale;
-    }
-
     // ==================== 页面 / 分组内容 ====================
 
     /// <summary>
-    /// 淡入 + 水平位移归位（页面切换、以及以后任何「内容换了一页」的场景共用）。
+    /// 水平位移归位（页面切换、以及以后任何「内容换了一页」的场景共用）。
     ///
-    /// 起点是透明 + <paramref name="fromX"/>，终点是 1 / 0；FillBehavior.Stop 让动画结束后
-    /// 回到基础值，所以连续快速切换时后来的一次直接替换前一次时钟，不会留下半透明或偏位的中间态。
+    /// 起点是 <paramref name="fromX"/>、终点 0；FillBehavior.Stop 让动画结束后回到基础值，
+    /// 所以连续快速切换时后来的一次直接替换前一次时钟，不会留下偏位的中间态。
+    ///
+    /// P1-01：**不做整页淡入**。整页 opacity 的每一帧都要重新混合整窗像素，
+    /// 在这扇逐像素 alpha 的分层窗上等于每帧重合成整块表面；位移已经足够表达「换页了」。
     /// </summary>
-    public static void FadeSlide(UIElement element, double fromX, int durationMs)
+    public static void SlideIn(UIElement element, double fromX, int durationMs)
     {
         if (element is null) return;
 
         ResetElement(element);
-        if (!Enabled) return;
+        if (!Enabled || Math.Abs(fromX) < 0.01) return;
 
-        var fade = new DoubleAnimation(0, 1, Ms(durationMs))
-        {
-            EasingFunction = EaseOut,
-            FillBehavior = FillBehavior.Stop
-        };
-        element.BeginAnimation(UIElement.OpacityProperty, fade);
-
-        if (Math.Abs(fromX) < 0.01) return;
         var slide = new DoubleAnimation(fromX, 0, Ms(durationMs))
         {
             EasingFunction = EaseOut,
@@ -229,141 +195,91 @@ internal static class SettingsMotion
     // ==================== 折叠分组 ====================
 
     /// <summary>
-    /// 2.45.5：卡片设置体的展开 / 收起，复用分组折叠的同一套高度动画。
+    /// 卡片设置体的展开 / 收起（P1-02：不再做高度动画）。
+    ///
     /// 卡片的 Body 是带 Visibility 绑定的 StackPanel（不是 Expander 模板部件），
-    /// 所以这里自己接管本地 Visibility：收起动画结束后再清掉本地值，让绑定恢复 Collapsed。
+    /// 所以展开时先接管本地 Visibility，等淡入结束再清掉，让绑定恢复管辖（与旧实现同一时机）。
+    /// 收起直接交回绑定：为「收」逐帧重排整页不值当。
     /// </summary>
     public static void AnimateBody(FrameworkElement body, bool expand)
     {
         if (body is null) return;
 
-        double current = Math.Max(0, body.ActualHeight);
+        // 先摘掉历史实现（2.45.5 高度动画）可能留下的本地高度与裁切。
         body.BeginAnimation(FrameworkElement.HeightProperty, null);
+        body.ClearValue(FrameworkElement.HeightProperty);
+        body.ClipToBounds = false;
 
-        if (!Enabled)
+        if (!expand || !Enabled)
         {
-            body.ClearValue(FrameworkElement.HeightProperty);
-            body.ClipToBounds = false;
+            ResetElement(body);
+            // 本地 Visibility 必须交回绑定，否则绑定永远看不到 Collapsed。
             body.ClearValue(UIElement.VisibilityProperty);
             return;
         }
 
-        double width = body.ActualWidth > 1
-            ? body.ActualWidth
-            : Math.Max(1, (body.Parent as FrameworkElement)?.ActualWidth ?? body.DesiredSize.Width);
-
-        if (expand)
-        {
-            body.Visibility = Visibility.Visible;
-            body.ClearValue(FrameworkElement.HeightProperty);
-            body.Measure(new Size(width, double.PositiveInfinity));
-            double target = Math.Max(0, body.DesiredSize.Height);
-
-            body.ClipToBounds = true;
-            body.Height = current;
-            var grow = new DoubleAnimation(current, target, Ms(SectionMs))
-            {
-                EasingFunction = EaseOut,
-                FillBehavior = FillBehavior.Stop
-            };
-            grow.Completed += (sender, args) =>
-            {
-                body.BeginAnimation(FrameworkElement.HeightProperty, null);
-                body.ClearValue(FrameworkElement.HeightProperty);
-                body.ClipToBounds = false;
-                // 本地 Visibility 必须清掉，否则绑定永远看不到 Collapsed。
-                body.ClearValue(UIElement.VisibilityProperty);
-            };
-            body.BeginAnimation(FrameworkElement.HeightProperty, grow);
-            return;
-        }
-
+        // 绑定可能还没刷新到展开态；本地先可见，让它参与这一轮布局（布局只发生一次）。
         body.Visibility = Visibility.Visible;
-        body.Height = current;
-        body.ClipToBounds = true;
-        var shrink = new DoubleAnimation(current, 0, Ms(SectionMs))
-        {
-            EasingFunction = EaseOut,
-            FillBehavior = FillBehavior.Stop
-        };
-        shrink.Completed += (sender, args) =>
-        {
-            body.BeginAnimation(FrameworkElement.HeightProperty, null);
-            body.ClearValue(FrameworkElement.HeightProperty);
-            body.ClipToBounds = false;
-            body.ClearValue(UIElement.VisibilityProperty);
-        };
-        body.BeginAnimation(FrameworkElement.HeightProperty, shrink);
+        Reveal(body, () => body.ClearValue(UIElement.VisibilityProperty));
     }
 
     /// <summary>
-    /// 折叠分组展开 / 收起：对模板里的内容呈现器做高度动画 + 裁切，避免瞬间跳变。
+    /// 折叠分组的展开 / 收起（P1-02）。
     ///
-    /// 关键取舍：
-    /// · 展开与收起都从**当前实际高度**起算，靠连点时从半路折返，不会跳回 0 再重来；
-    /// · 收起期间用本地 Visibility 压过模板触发器，**收起动画结束才真正折叠**；
-    /// · 结束时清掉本地高度，让下次展开重新按内容量高度（否则会带着 0 高度看不见）。
-    /// 高度动画会每帧重排当前页，但分组子项都是轻量控件，200ms 内可接受；比透明度+位移更符合「收放」语义。
+    /// 旧实现把 body.Height 从当前值动画到目标值，200ms 内**每一帧都要重排整页** ——
+    /// 实测这是设置窗唯一能稳定打出掉帧的动效（分层窗下 11/86 帧 > 20ms，最大 34ms）。
+    /// 现在：展开 = 一次性布局到最终高度，再给内容 120ms 淡入 + 6px 上浮（只走渲染）；
+    /// 收起 = 立刻折叠。为什么不用缩放 / 裁切替代高度动画：缩放会把文字纵向压扁，
+    /// 只裁切又不能让下面的分组跟着回流，两者都换不回原观感。
     /// </summary>
     public static void AnimateSection(Expander expander, ContentPresenter body, bool expand)
     {
         if (expander is null || body is null) return;
 
-        double current = Math.Max(0, body.ActualHeight);
         body.BeginAnimation(FrameworkElement.HeightProperty, null);
+        body.ClearValue(FrameworkElement.HeightProperty);
+        body.ClipToBounds = false;
+        // 交回模板触发器：可见性由 IsExpanded 决定，不再靠本地值压住。
+        body.ClearValue(UIElement.VisibilityProperty);
+
+        if (!expand) { ResetElement(body); return; }
+        Reveal(body, null);
+    }
+
+    /// <summary>
+    /// 内容登场：120ms 淡入 + 6px 上浮。只动不透明度与 RenderTransform，**不参与布局**，
+    /// 因此不会像高度动画那样逐帧重排页面。完成回调用于交还 Visibility 绑定。
+    ///
+    /// 基础值保持终态（1 / 0）再叠加动画：FillBehavior.Stop 结束后自动回到基础值，
+    /// 连续展开 / 收起时后来的一次直接替换前一次时钟，不会留下半透明的中间态。
+    /// </summary>
+    static void Reveal(FrameworkElement element, Action completed)
+    {
+        if (element is null) return;
+
+        ResetElement(element);
 
         if (!Enabled)
         {
-            body.ClearValue(FrameworkElement.HeightProperty);
-            body.ClipToBounds = false;
-            // 交回模板触发器：展开 = 可见、收起 = 折叠。
-            body.ClearValue(UIElement.VisibilityProperty);
+            completed?.Invoke();
             return;
         }
 
-        double width = body.ActualWidth > 1 ? body.ActualWidth : Math.Max(1, expander.ActualWidth);
-
-        if (expand)
-        {
-            body.Visibility = Visibility.Visible;
-            body.ClearValue(FrameworkElement.HeightProperty);
-            body.Measure(new Size(width, double.PositiveInfinity));
-            double target = Math.Max(0, body.DesiredSize.Height);
-
-            body.ClipToBounds = true;
-            body.Height = current;
-            var grow = new DoubleAnimation(current, target, Ms(SectionMs))
-            {
-                EasingFunction = EaseOut,
-                FillBehavior = FillBehavior.Stop
-            };
-            grow.Completed += (sender, args) =>
-            {
-                body.BeginAnimation(FrameworkElement.HeightProperty, null);
-                body.ClearValue(FrameworkElement.HeightProperty);
-                body.ClipToBounds = false;
-            };
-            body.BeginAnimation(FrameworkElement.HeightProperty, grow);
-            return;
-        }
-
-        body.Visibility = Visibility.Visible;
-        body.Height = current;
-        body.ClipToBounds = true;
-        var shrink = new DoubleAnimation(current, 0, Ms(SectionMs))
+        var fade = new DoubleAnimation(0, 1, Ms(RevealMs))
         {
             EasingFunction = EaseOut,
             FillBehavior = FillBehavior.Stop
         };
-        shrink.Completed += (sender, args) =>
-        {
-            body.BeginAnimation(FrameworkElement.HeightProperty, null);
-            body.ClearValue(FrameworkElement.HeightProperty);
-            body.ClipToBounds = false;
-            // 动画走完才折叠：模板触发器负责把内容收起来（「收起完成后才折叠」）。
-            body.ClearValue(UIElement.VisibilityProperty);
-        };
-        body.BeginAnimation(FrameworkElement.HeightProperty, shrink);
+        if (completed is not null) fade.Completed += (sender, args) => completed();
+        element.BeginAnimation(UIElement.OpacityProperty, fade);
+
+        // 上浮 6px：起点由动画给，基础值仍是 0，播完自然归位。
+        OffsetOf(element).BeginAnimation(TranslateTransform.YProperty,
+            new DoubleAnimation(6, 0, Ms(RevealMs))
+            {
+                EasingFunction = EaseOut,
+                FillBehavior = FillBehavior.Stop
+            });
     }
 
     // ==================== 左侧导航 ====================

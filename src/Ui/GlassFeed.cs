@@ -7,6 +7,7 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using MirrorpondHUD.Core;
+using MirrorpondHUD.Ui.Controls;
 
 namespace MirrorpondHUD.Ui;
 
@@ -326,7 +327,8 @@ internal static class GlassFeed
         if (_pump is null)
         {
             _pump = new DispatcherTimer(DispatcherPriority.Background) { Interval = Interval() };
-            _pump.Tick += (s, e) => CaptureAll();
+            // 走 CaptureOnPumpTick 而不是直接 CaptureAll：设置窗可见时要降频（见 UiLoadShed）。
+            _pump.Tick += (s, e) => CaptureOnPumpTick();
         }
 
         if (!_pump.IsEnabled) _pump.Start();
@@ -440,6 +442,35 @@ internal static class GlassFeed
     }
 
     // ==================== 一轮取样 ====================
+
+    /// <summary>
+    /// 降载档的取样间隔（毫秒）。2fps 是 <see cref="Interval"/> 自己允许的最低档：
+    /// 玻璃模糊是低频内容，降到这里只是「背后的画面变化时模糊跟得慢一点」，
+    /// 不会像停在旧帧那样露馅。为什么不全停：卡片可能有一部分露在设置窗边上，
+    /// 全停会让人看到一块冻结的模糊。
+    /// </summary>
+    const int ShedIntervalMs = 500;
+
+    static DateTime _lastShedCaptureUtc = DateTime.MinValue;
+
+    /// <summary>
+    /// 取样泵的一轮：设置窗这类前台大界面可见时降到 2fps，其余场合保持设定帧率。
+    ///
+    /// 只降「定时器驱动」这一条路径——拖动补帧（<see cref="RequestFrame"/>）仍即时响应，
+    /// 否则拖着卡片走、玻璃会一格一格地追不上。降载期间只要有一次补帧，下一轮定时器
+    /// 也会因为时间戳太近而跳过，天然合流。
+    /// </summary>
+    static void CaptureOnPumpTick()
+    {
+        if (UiLoadShed.Active)
+        {
+            DateTime now = DateTime.UtcNow;
+            if ((now - _lastShedCaptureUtc).TotalMilliseconds < ShedIntervalMs) return;
+            _lastShedCaptureUtc = now;
+        }
+
+        CaptureAll();
+    }
 
     static void CaptureAll()
     {

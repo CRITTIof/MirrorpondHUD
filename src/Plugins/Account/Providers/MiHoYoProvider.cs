@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Net.Http;
@@ -42,7 +42,7 @@ internal sealed class MiHoYoSnapshot
 }
 
 /// <summary>
-/// 米哈游只读客户端。按 docs/research/mihoyo-account-data-research.md：
+/// 米哈游只读客户端。按 docs/research/mihoyo-account-米哈游账号数据.md：
 ///  · 便笺（原神 dailyNote / 星铁 note / 绝区零 note）走 Cookie，**不带 DS**；
 ///  · 账号概览 index 需要 DS2（salt = 文档 §6.2 的 4x 值，salt 与 x-rpc-app_version 必须成对）；
 ///  · 星铁 / 绝区零的便笺字段名文档没有给出 —— 只按 current_X / max_X 结构配对，并在卡片上标注「未核实」，

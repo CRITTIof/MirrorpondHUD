@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Threading;
 using System.Windows;
+using System.Windows.Interop;
 using System.Windows.Threading;
 using MirrorpondHUD.Cards;
 using MirrorpondHUD.Core;
@@ -119,6 +120,12 @@ public sealed class OverlayController : IDisposable
         public void SetKeyboardSuppressed(bool suppressed)
         {
             if (_owner._hook is not null) _owner._hook.Suppress = suppressed;
+
+            // 2.53.0：命令行是前台输入界面，用户正在敲字时后台泵同样要让路。
+            // 挂在这里而不是 ToggleCommandLine：命令行可以被 Esc / 提交从内部控制权退出，
+            // 那条路径只回调 SetKeyboardSuppressed(false)，宿主没有别的通知点。
+            if (suppressed) UiLoadShed.Enter(CommandShedReason);
+            else UiLoadShed.Exit(CommandShedReason);
         }
     }
 
@@ -699,6 +706,10 @@ public sealed class OverlayController : IDisposable
             // 冷却结束要靠这里重新尝试；正常状态该方法直接返回，不反复 Apply 材质。
             window.RetryBackdropIfDegraded();
         }
+
+        // 2.53.0：顺带按真实 Z 序复核一次遮挡结论（2.5 秒一次，设置窗不可见时直接返回）。
+        // 别的程序 / 系统改过窗口 Z 序后，遮挡判定不能一直用旧结论。
+        UpdateSettingsOccluder();
     }
 
     /// <summary>
@@ -848,24 +859,28 @@ public sealed class OverlayController : IDisposable
             _settingsWindow = new SettingsWindow(_settings, ApplySettings, ApplyAnchor, ClearKeys,
                                                  () => CurrentGlassState,
                                                  () => _settingsApplier.LastApplyWarning);
+            // 2.52.0：设置窗可见期间给后台取样泵降载。挂在这里而不是 ShowSettings 末尾：
+            // 窗口隐藏（关闭走的是隐藏而不是销毁）时也要能收到通知，否则泵会一直停在低频。
+            _settingsWindow.IsVisibleChanged += (s, e) => SyncSettingsLoadShed();
+            // 2.53.0：移动 / 改尺寸都要重算遮挡；设置窗可以拖到卡片上，也可以只遮住一部分卡片。
+            _settingsWindow.LocationChanged += (s, e) => UpdateSettingsOccluder();
+            _settingsWindow.SizeChanged += (s, e) => UpdateSettingsOccluder();
             if (_settingsWindow.LoadFailed)
             {
                 _settingsWindow.CloseForReal();
                 _settingsWindow = null;
                 // 设置窗刚被关掉，不能再当 Owner；传 null 让提示置顶居中，避免又一次打不开。
-                HudDialog.ShowWarning(null, "MirrorpondHUD",
+                ShowOwnedWarning(null,
                     "无法读取当前设置，设置窗口没有打开（详情见日志）。\n" +
-                    "为避免把默认值写回 settings.json，本次不允许保存。",
-                    _settings.Style);
+                    "为避免把默认值写回 settings.json，本次不允许保存。");
                 return;
             }
         }
         else if (!_settingsWindow.Reload(_settings))
         {
-            HudDialog.ShowWarning(_settingsWindow, "MirrorpondHUD",
+            ShowOwnedWarning(_settingsWindow,
                 "无法读取当前设置，设置窗口没有刷新（详情见日志）。\n" +
-                "为避免把默认值写回 settings.json，本次不允许保存。",
-                _settings.Style);
+                "为避免把默认值写回 settings.json，本次不允许保存。");
             return;
         }
 
@@ -877,13 +892,148 @@ public sealed class OverlayController : IDisposable
         Log.Info("设置窗口已打开");
     }
 
+    /// <summary>
+    /// 2.52.0：设置窗可见时给后台 UI 线程泵降载；2.53.0 批次 D 起同时登记遮挡矩形，
+    /// 让「被完全盖住的卡片」可以连一帧都不画（露在外面的仍降频运行）。
+    ///
+    /// 为什么不是简单计数：<c>IsVisibleChanged</c> 在一次开窗里可能触发多次，
+    /// 用计数会在多 Enter 一次之后永远回不到 0，泵就永久停在低频档。
+    /// <see cref="UiLoadShed"/> 按原因去重，这里重复调用无副作用。
+    /// </summary>
+    void SyncSettingsLoadShed()
+    {
+        if (_settingsWindow is null || !_settingsWindow.IsVisible)
+        {
+            // Exit 会连这个原因登记的遮挡矩形一起丢掉：设置窗关掉后不能留下「幽灵遮挡」，
+            // 否则卡片动画会永久停在冻结状态，而日志里降载已经结束。
+            UiLoadShed.Exit(SettingsShedReason);
+            return;
+        }
+
+        UiLoadShed.Enter(SettingsShedReason);
+        UpdateSettingsOccluder();
+    }
+
+    /// <summary>
+    /// 把设置窗当前的屏幕矩形登记为遮挡源。移动 / 改尺寸都要重算：
+    /// 设置窗可以被拖到卡片上，也可以被缩小到只遮住一部分卡片。
+    /// 坐标用 <c>GetWindowRect</c> 的物理像素，与 <see cref="UiLoadShed.TryGetScreenBounds"/>
+    /// （<c>PointToScreen</c> + DPI 缩放）同一口径，跨屏不会错位。
+    /// </summary>
+    void UpdateSettingsOccluder()
+    {
+        if (_settingsWindow is null || !_settingsWindow.IsVisible) return;
+
+        IntPtr hwnd = new WindowInteropHelper(_settingsWindow).Handle;
+        if (hwnd == IntPtr.Zero || !TryGetWindowScreenRect(hwnd, out ScreenRect rect))
+        {
+            // 量不到矩形就只能退化成"只降频、不冻结"：所有卡片都按露在外面处理。
+            // 这是降级不是静默：原因进日志（窗口移动会高频触发，按 30 秒节流）。
+            _occluderFailure.Failure($"设置窗矩形读取失败（hwnd={hwnd}），本轮不做遮挡冻结");
+            UiLoadShed.ClearOccluder(SettingsShedReason);
+            return;
+        }
+
+        // 遮挡必须先看 Z 序，不能只看矩形相交。默认配置（Overlay.Topmost=true）下卡片窗口是
+        // topmost，而设置窗只是普通窗口 —— 设置窗其实在卡片下面，卡片浮在设置窗之上，用户看得见。
+        // 这时按矩形判"被完全遮住"会把一张明明在动的卡片冻住，比多画一帧严重得多
+        // （报告 §7.3 也明确要求"不要冻结露在设置窗外的卡片"）。
+        // 只有设置窗确实压在所有可见卡片之上（仅桌面 / 关掉置顶）才启用遮挡冻结。
+        if (AnyCardAboveSettings(hwnd))
+        {
+            _occluderFailure.Success();
+            UiLoadShed.ClearOccluder(SettingsShedReason);
+            return;
+        }
+
+        _occluderFailure.Success();
+        // 带上 owner：设置窗自己的预览控件（主题预览的 OverlaySurface 等）落在同一个矩形里，
+        // 但它们没被遮住，不能被判成遮挡。
+        UiLoadShed.SetOccluder(SettingsShedReason, rect, _settingsWindow);
+    }
+
+    /// <summary>
+    /// Z 序里是否有卡片压在设置窗上方。GW_HWNDPREV 是"更靠上"的窗口：
+    /// 从设置窗往上走，遇到任何一张可见卡片就说明设置窗盖不住它。
+    /// 只走设置窗上方那一小段，代价与卡片数无关。
+    /// </summary>
+    bool AnyCardAboveSettings(IntPtr settingsHwnd)
+    {
+        var handles = new List<IntPtr>(_cards.Count);
+        foreach (CardSlot slot in _cards)
+        {
+            OverlayWindow window = slot.Window;
+            if (window is null || !window.IsVisible) continue;
+            IntPtr cardHwnd = new WindowInteropHelper(window).Handle;
+            if (cardHwnd != IntPtr.Zero) handles.Add(cardHwnd);
+        }
+        if (handles.Count == 0) return false;
+
+        IntPtr current = Native.GetWindow(settingsHwnd, Native.GwHwndPrev);
+        // 防御性上限：Z 序链理论上有限，异常时也不能在这个 UI 线程路径上死转。
+        for (int guard = 0; current != IntPtr.Zero && guard < 4096; guard++)
+        {
+            if (handles.Contains(current)) return true;
+            current = Native.GetWindow(current, Native.GwHwndPrev);
+        }
+        return false;
+    }
+
+    /// <summary>窗口的屏幕矩形（物理像素）；句柄无效时返回 false。</summary>
+    static bool TryGetWindowScreenRect(IntPtr hwnd, out ScreenRect rect)
+    {
+        rect = default;
+        if (hwnd == IntPtr.Zero) return false;
+        if (!Native.GetWindowRect(hwnd, out Native.Rect native)) return false;
+
+        rect = new ScreenRect(native.Left, native.Top, native.Right, native.Bottom);
+        return !rect.IsEmpty;
+    }
+
+    /// <summary>设置窗遮挡矩形读取失败的节流打点。</summary>
+    readonly LogThrottle _occluderFailure = new("设置窗遮挡矩形", 30000);
+
+    /// <summary>降载原因标识；Enter / Exit 必须用同一个字符串，否则去重集合对不上。</summary>
+    const string SettingsShedReason = "设置窗口";
+
+    /// <summary>命令行（前台输入界面）的降载原因。</summary>
+    const string CommandShedReason = "命令行";
+
+    /// <summary>宿主自己弹出的提示窗（<see cref="HudDialog"/>）的降载原因。</summary>
+    const string DialogShedReason = "提示弹窗";
+
+    /// <summary>
+    /// 提示弹窗也是前台界面：<see cref="HudDialog"/> 内部跑的是 <c>ShowDialog</c> 的嵌套消息循环，
+    /// 后台泵照样在转，所以弹窗期间同样登记降载原因。弹窗实现文件不在批次 D 的改动范围内，
+    /// 这里在宿主自己的调用点登记，覆盖「设置读取失败」这类必经路径。
+    /// </summary>
+    void ShowOwnedWarning(Window owner, string message)
+    {
+        UiLoadShed.Enter(DialogShedReason);
+        try
+        {
+            HudDialog.ShowWarning(owner, "MirrorpondHUD", message, _settings.Style);
+        }
+        finally
+        {
+            UiLoadShed.Exit(DialogShedReason);
+        }
+    }
+
     void ClearKeys()
     {
         _keys.Clear();
         RenderNow();
     }
 
-    public bool ApplySettings(Settings settings) => _settingsApplier.Apply(settings);
+    public bool ApplySettings(Settings settings)
+    {
+        bool applied = _settingsApplier.Apply(settings);
+        // 置顶 / 显示模式可能刚被改过（设置窗自己就有"置顶"开关），卡片与设置窗的上下关系
+        // 变了，遮挡结论必须立刻重算，否则会按旧 Z 序冻结 / 不冻结。
+        UpdateSettingsOccluder();
+        return applied;
+    }
 
     void ApplyAnchor(double x, double y, int monitor) => _settingsApplier.ApplyAnchor(x, y, monitor);
 
@@ -952,6 +1102,13 @@ public sealed class OverlayController : IDisposable
         {
             if (_settingsWindow is not null) _settingsWindow.CloseForReal();
         }, "设置窗口");
+
+        // 2.52.0：窗口销毁后不一定还会收到 IsVisibleChanged，这里兜底收回降载请求，
+        // 否则进程里会一直挂着一个「设置窗口」原因（调试期看 UiLoadShed.Current 会误判）。
+        // 2.53.0：命令行 / 提示弹窗的原因同样兜底清掉，遮挡矩形随原因一起丢弃。
+        UiLoadShed.Exit(SettingsShedReason);
+        UiLoadShed.Exit(CommandShedReason);
+        UiLoadShed.Exit(DialogShedReason);
 
         foreach (CardSlot slot in _cards)
         {

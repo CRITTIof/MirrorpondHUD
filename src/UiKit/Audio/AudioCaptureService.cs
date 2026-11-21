@@ -70,7 +70,7 @@ public sealed class AudioCaptureStatus
 ///  · 代次计数 + <c>_stop</c>：旧代晚归一律作废；<see cref="Stop"/> 只在 UI 线程有界等待 600 ms，
 ///    超时把收尾留给采集线程自己（绝不双重释放 COM）。
 ///
-/// 边界处理（对应 docs/research/audio-visualizer-wpf.md §3.2）：
+/// 边界处理（对应 docs/research/audio-visualizer-wpf-WPF音频可视化.md §3.2）：
 ///  · 无音频播放：事件驱动回环不会触发事件 → 100 ms 超时轮询 + 静音注入，状态转 WaitingForAudio。
 ///  · 系统静音：轮询 IAudioEndpointVolume.GetMute，状态里带 Muted（界面显示“系统已静音”）。
 ///  · 独占模式：Initialize 返回 AUDCLNT_E_DEVICE_IN_USE → DeviceBusy，不静默退回演示。

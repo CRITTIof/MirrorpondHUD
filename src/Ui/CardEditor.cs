@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
+using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -51,31 +52,44 @@ public sealed class CardEditor : INotifyPropertyChanged
 
     /// <summary>
     /// 模块自己的设置区块（命令行卡的工具 / 目录 / 超时）。由模块自己创建，
-    /// 宿主只负责摆放；null = 这种卡片没有额外设置。
+    /// 宿主只负责摆放；null = 卡片折叠中，或这种卡片没有额外设置。
+    ///
+    /// 只在展开时创建：首次布局会对列表里每张卡求值本属性，若在这里直接创建，
+    /// 9 张卡会在同一次布局里实化全部插件设置区块（评审 P1-01 / P1-04）。
+    /// 展开时由 <see cref="IsExpanded"/> 主动通知本属性，绑定重读后才真正创建。
     /// </summary>
     public FrameworkElement SettingsSection
     {
         get
         {
-            if (_module is null) return null;
-            if (_sectionCreated) return _section;
-            _sectionCreated = true;
-
-            var source = _module as ICardEditorSection;
-            if (source is null) return null;
-
-            try
-            {
-                _section = source.CreateEditor(_config, _settings, RefreshSummary);
-            }
-            catch (Exception ex)
-            {
-                Log.Warn($"卡片设置区块创建失败({_config.Name}): {ex.Message}");
-                _section = BuildSettingsError(ex);
-            }
-
-            return _section;
+            if (!_expanded) return null;
+            return EnsureSettingsSection();
         }
+    }
+
+    FrameworkElement EnsureSettingsSection()
+    {
+        if (_module is null) return null;
+        if (_sectionCreated) return _section;
+        _sectionCreated = true;
+
+        var source = _module as ICardEditorSection;
+        if (source is null) return null;
+
+        long started = Stopwatch.GetTimestamp();
+        try
+        {
+            _section = source.CreateEditor(_config, _settings, RefreshSummary);
+        }
+        catch (Exception ex)
+        {
+            Log.Warn($"卡片设置区块创建失败({_config.Name}): {ex.Message}");
+            _section = BuildSettingsError(ex);
+        }
+
+        // Info 而非 Debug：验收要看「首次进入内容页只实化展开卡片」的计数证据（P1-01 / P1-04）。
+        Log.Info($"卡片「{DisplayName}」设置区块已创建（{Stopwatch.GetElapsedTime(started).TotalMilliseconds:0.0} ms）");
+        return _section;
     }
 
     /// <summary>模块设置区块抛异常时也要可见：用户至少知道“加载失败”，而不是像没设置项。</summary>
@@ -102,7 +116,11 @@ public sealed class CardEditor : INotifyPropertyChanged
         };
     }
 
+    /// <summary>折叠时上面返回 null 且不创建区块，所以这里只反映「展开且模块有设置」。</summary>
     public Visibility SettingsSectionVisibility => SettingsSection is null ? Visibility.Collapsed : Visibility.Visible;
+
+    /// <summary>诊断用：本编辑器是否已经实化出插件设置区块（懒创建是否生效可计数核对）。</summary>
+    internal bool SectionCreated => _section is not null;
 
     /// <summary>
     /// 把模块区块里还没提交的草稿落盘（目前只有 API Key 输入框：用户打完字直接点「确定」时，
@@ -117,6 +135,34 @@ public sealed class CardEditor : INotifyPropertyChanged
     }
 
     /// <summary>
+    /// 外部直接改了 <see cref="Config"/>（应用布局会写常驻 / 热键 / 间距，上移 / 下移会补间距）时，
+    /// 让绑定重新读取这些字段。编辑器现在按 Id 复用，不再靠整表重建顺带刷新（P1-04）。
+    /// </summary>
+    internal void RefreshFromConfig()
+    {
+        Raise("Resident");
+        Raise("HotkeyEnabled");
+        Raise("Hotkey");
+        Raise("Spacing");
+        Raise("SpacingText");
+        Raise("Summary");
+    }
+
+    /// <summary>
+    /// 外观包切换后，插件自绘区块（不实现 <see cref="ICardFormControl"/>）只能换新。
+    /// 这里只丢掉这一个区块并按需重建，不再让调用方整表重建全部卡片编辑器（P9 / P1-04）。
+    /// </summary>
+    internal void RecreateSettingsSection()
+    {
+        if (!_sectionCreated) return;
+
+        _section = null;
+        _sectionCreated = false;
+        Raise("SettingsSection");
+        Raise("SettingsSectionVisibility");
+    }
+
+    /// <summary>
     /// 设置页明暗 / 外观包切换后刷新编辑器配色（P9）：把新的设置页样式推给样式感知控件。
     ///
     /// 返回 false = 这个区块不是 <see cref="ICardFormControl"/>（插件自绘、不走 UiKit 控件），
@@ -126,6 +172,12 @@ public sealed class CardEditor : INotifyPropertyChanged
     public bool UpdateEditorStyle(StyleSettings style, double cornerRadius)
     {
         if (style is not null) _settings.Style = style;
+
+        // 懒创建时插件自己会从设置快照读圆角（Account / Audio / Data / Lyrics），
+        // 所以折叠期间换外观也必须把新半径写进快照，否则展开后是旧圆角。
+        if (_settings.Overlay is null) _settings.Overlay = new OverlaySettings();
+        _settings.Overlay.CornerRadius = cornerRadius;
+
         if (!_sectionCreated || _section is null) return true;   // 还没建：下次创建自然用新样式
 
         int applied = 0;
@@ -291,6 +343,15 @@ public sealed class CardEditor : INotifyPropertyChanged
             Raise("BodyVisibility");
             Raise("ChevronAngle");
             Raise("HeaderCorner");
+
+            // 展开这一刻才通知设置区块绑定重读：绑定求值后才会创建插件区块（P1-01）。
+            // 折叠时不做通知，已建区块继续挂在 ContentControl 上、由 BodyVisibility 隐藏，
+            // 避免收起 / 展开反复把控件从视觉树里摘下来再挂回去。
+            if (value)
+            {
+                Raise("SettingsSection");
+                Raise("SettingsSectionVisibility");
+            }
         }
     }
 

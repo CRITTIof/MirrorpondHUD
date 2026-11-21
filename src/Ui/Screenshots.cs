@@ -891,19 +891,24 @@ public static class Screenshots
         }
     }
 
+    /// <summary>
+    /// 把设置页所有可折叠分组折起来（截图验收用）。
+    ///
+    /// 走**逻辑树**而不是视觉树：TabControl 只实化当前选中的页，视觉树里看不到其它页的
+    /// Expander，按视觉树遍历会一个都折不到（旧实现就是这个毛病，5 页全部返回 0）。
+    /// </summary>
     static void CollapseSettingsSections(DependencyObject root)
     {
         if (root is null) return;
-        int count = VisualTreeHelper.GetChildrenCount(root);
-        for (int i = 0; i < count; i++)
+        foreach (object child in LogicalTreeHelper.GetChildren(root))
         {
-            DependencyObject child = VisualTreeHelper.GetChild(root, i);
             if (child is Expander expander)
             {
                 expander.IsExpanded = false;
                 continue;
             }
-            CollapseSettingsSections(child);
+
+            if (child is DependencyObject dependency) CollapseSettingsSections(dependency);
         }
     }
 

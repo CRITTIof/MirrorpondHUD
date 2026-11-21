@@ -27,6 +27,12 @@ public sealed class AudioVisualizerView : FrameworkElement, IDisposable
     const double TextFontSize = 11.0;
     const double WaveThickness = 2.0;
 
+    /// <summary>
+    /// 2.53.0 批次 D：前台模式下的最小出帧间隔（15fps）。设置窗交互时 UI 线程被整窗合成占满，
+    /// 30fps 的柱状图用户看不出差别，却实际吃掉了前台窗口的帧预算。
+    /// </summary>
+    const double ShedFrameSeconds = 1.0 / 15.0;
+
     readonly Stopwatch _clock = Stopwatch.StartNew();
 
     AudioCaptureService _service;
@@ -41,6 +47,9 @@ public sealed class AudioVisualizerView : FrameworkElement, IDisposable
     bool _visible = true;
     bool _hooked;
     bool _disposed;
+
+    /// <summary>上一帧是否处于降载：降载结束后的第一帧先空着，与其他泵错峰重启。</summary>
+    bool _shedWasActive;
 
     string _statusText = "";
     FormattedText _statusLayout;
@@ -222,7 +231,30 @@ public sealed class AudioVisualizerView : FrameworkElement, IDisposable
     {
         if (_disposed || !_visible) return;
 
+        // 2.53.0 批次 D：设置窗 / 命令行 / 弹窗在前台时，把 UI 线程让出去。
+        //  · 完全被遮住：柱状图 / 波形整块在设置窗后面，推进与重绘都没有意义，这一帧直接不做事；
+        //  · 只是被前台界面抢线程：降到 15fps（30fps 的柱状图在背后，用户看不出差别）。
+        UiLoadShedLevel level = UiLoadShed.LevelFor(this);
+        if (level == UiLoadShedLevel.Occluded) return;
+
+        bool shed = level != UiLoadShedLevel.None;
+        bool resumeAfterShed = _shedWasActive && !shed;
+        _shedWasActive = shed;
+
         double now = _clock.Elapsed.TotalSeconds;
+        if (resumeAfterShed)
+        {
+            // 恢复错峰：降载结束后的第一帧先空着，避免和等高线 / 玻璃泵在同一帧一起重启。
+            _lastTickSeconds = now;
+            return;
+        }
+
+        if (shed && now - _lastTickSeconds < ShedFrameSeconds)
+        {
+            // 不够一帧就走：_lastTickSeconds 不动，下一帧的 dt 自然累加，转速不会被打折。
+            return;
+        }
+
         double dt = now - _lastTickSeconds;
         _lastTickSeconds = now;
         if (dt < 0 || dt > 0.5) dt = 1.0 / 30.0;

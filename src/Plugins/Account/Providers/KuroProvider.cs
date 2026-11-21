@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Net.Http;
@@ -45,7 +45,7 @@ internal sealed class KuroRole
 }
 
 /// <summary>
-/// 鸣潮只读客户端（库街区）。按 docs/research/kuro-account-data-research.md：
+/// 鸣潮只读客户端（库街区）。按 docs/research/kuro-account-鸣潮账号数据.md：
 ///  · POST /aki/roleBox/akiBox/baseData（token + source + devCode，body gameId=3 / roleId / serverId）；
 ///  · data 可能是「字符串包裹的 JSON」，需二次解析；业务码成功是 200 而不是 0；
 ///  · serverId 传错不报错、返回全 null —— 所以「空数据」必须判失败，不能当 0 展示。
