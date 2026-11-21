@@ -27,9 +27,33 @@ public sealed class SettingsAppearancePack
     public double DividerThickness = 2;
     public double ButtonRadius = 4;
 
-    /// <summary>导航项 / 分组标题 / 主按钮的 recipe 资源键；内置包对应 Theme.xaml 中的 Style。</summary>
+    /// <summary>导航项 / 分组标题的 recipe 资源键；内置包对应 Theme.xaml 中的 Style。</summary>
     public string NavItemStyle = "SettingsNavItem";
     public string SectionTitleStyle = "SectionTitle";
+
+    // 2.51.0 Task 7：设置页部件级 recipe。默认值就是 Theme.xaml 的 Settings* 默认样式键，
+    // 运行时逐 key 解析并写回同名资源；外观包改成别的已存在 Style 就能整体替换该部件。
+    // 这里刻意用字符串字面量：Core 不能引用 UiKit（SettingsControlStyles 在 UiKit），
+    // 名字对齐由 tests/MirrorpondHUD.Tests/SettingsAppearanceRecipeTests.cs 反向锁住。
+    //
+    // 几何边界：recipe 只换字体族 / 前景 / 背景 / 叶子模板。标签字号、行距、提示间距由
+    // SettingsFormProfile 拥有，这些 Style 里不得写 FontSize / Margin / Padding 之类几何，
+    // 否则 Style setter 会变成比 Profile 更高优先级的压制值。
+    public string FormRowStyle = "SettingsFormRow";
+    public string FormLabelStyle = "SettingsFormLabel";
+    public string FormHintStyle = "SettingsFormHint";
+    public string CheckBoxStyle = "SettingsCheckBox";
+    public string TextInputStyle = "SettingsTextInput";
+    public string SelectStyle = "SettingsSelect";
+    public string NumberStyle = "SettingsNumber";
+    public string SliderStyle = "SettingsSlider";
+    public string SegmentedStyle = "SettingsSegmented";
+    public string ColorLabelStyle = "SettingsColorLabel";
+    public string ColorSwatchStyle = "SettingsColorSwatch";
+    public string ColorInputStyle = "SettingsColorInput";
+    public string ColorPickerButtonStyle = "SettingsColorPickerButton";
+    public string DividerStyle = "SettingsDivider";
+    public string PageShellStyle = "SettingsPageShell";
 
     /// <summary>分组标题前缀（DynamicResource SettingsSectionMarker）；默认 //，硬边风格可用 ◢。</summary>
     public string SectionMarker = "//";

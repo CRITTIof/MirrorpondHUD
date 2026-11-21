@@ -659,6 +659,39 @@
         </Setter>
     </Style>
 
+    <!-- ================= 设置页部件 recipe 基座（Task 7） =================
+         外观包通过 SettingsAppearanceRuntime 把这些键重新指向别的 Style；宿主模块只引用
+         Settings* 键。这里全部 BasedOn 既有隐式样式，只提供“可被整体替换”的默认钩子，
+         不写 FontSize / Margin / Padding：标签字号、行距与提示间距由 SettingsFormProfile
+         拥有，Style setter 会变成压过 Profile 本地值的高优先级值（设计 §4.5 几何边界）。
+         SettingsColorLabel 保留迁移前颜色行的次要文字色；其余部件默认外观与隐式样式一致，
+         所以默认包截图不应出现视觉漂移。 -->
+    <Style x:Key="SettingsCheckBox" TargetType="CheckBox" BasedOn="{StaticResource {x:Type CheckBox}}" />
+
+    <Style x:Key="SettingsTextInput" TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}" />
+
+    <Style x:Key="SettingsSelect" TargetType="ComboBox" BasedOn="{StaticResource {x:Type ComboBox}}" />
+
+    <!-- 数字输入沿用文本输入模板：步进按钮由宿主控件负责，默认样式只固定叶子外观。 -->
+    <Style x:Key="SettingsNumber" TargetType="TextBox" BasedOn="{StaticResource SettingsTextInput}" />
+
+    <Style x:Key="SettingsSlider" TargetType="Slider" BasedOn="{StaticResource {x:Type Slider}}" />
+
+    <!-- 分段选择的子按钮是 Button（CardSegmentedControl 内部创建 CardButton）。 -->
+    <Style x:Key="SettingsSegmented" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}" />
+
+    <Style x:Key="SettingsColorLabel" TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+        <Setter Property="Foreground" Value="{DynamicResource TextSecondary}" />
+    </Style>
+
+    <Style x:Key="SettingsColorSwatch" TargetType="Border" />
+
+    <Style x:Key="SettingsColorInput" TargetType="TextBox" BasedOn="{StaticResource SettingsTextInput}" />
+
+    <Style x:Key="SettingsColorPickerButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}" />
+
+    <Style x:Key="SettingsPageShell" TargetType="Border" />
+
     <!-- ================= 滚动条（设置页与通用滚动区域） ================= -->
     <Style TargetType="ScrollBar">
         <Setter Property="Width" Value="10" />

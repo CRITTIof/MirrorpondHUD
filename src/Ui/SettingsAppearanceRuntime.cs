@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Media;
 using MirrorpondHUD.Core;
 using MirrorpondHUD.Ui.Controls;
@@ -30,6 +31,21 @@ internal static class SettingsAppearanceRuntime
     /// 查到的还是硬边样式，导致 arknights → endfield 后分组标题不恢复。
     /// </summary>
     static Style _defaultSectionTitle;
+
+    /// <summary>
+    /// Task 7：每个 Settings* 目标键在 Theme.xaml 里的默认 Style。
+    ///
+    /// 为什么缓存：切到 arknights 后 Application.Resources["SettingsCheckBox"] 已经被换成包 recipe，
+    /// 切回 endfield 时再按同名键查只会拿到上一套皮肤（与 _defaultSectionTitle 同一个陷阱）。
+    /// 缓存必须发生在第一次写资源之前；缺键不缓存，等资源齐了下次 Apply 再取。
+    /// </summary>
+    static readonly Dictionary<string, Style> _defaultRecipeStyles = new(StringComparer.Ordinal);
+
+    /// <summary>默认样式缺失只 Warn 一次，避免每次 Apply（例如只改预览底色）重复刷同一条日志。</summary>
+    static readonly HashSet<string> _warnedMissingRecipeDefaults = new(StringComparer.Ordinal);
+
+    /// <summary>recipe 解析失败的告警去重键（样式键 | 目标键），换包后同样的错误不重复刷屏。</summary>
+    static readonly HashSet<string> _warnedRecipeKeys = new(StringComparer.Ordinal);
 
     /// <summary>上一次写进调色板的输入（明暗 | 外观包 id）。相同就不再重写 35 个颜色键。</summary>
     static string _paletteKey;
@@ -96,6 +112,103 @@ internal static class SettingsAppearanceRuntime
             : Application.Current.TryFindResource(pack.SectionTitleStyle) as Style;
         if (section is not null && !ReferenceEquals(resources["SectionTitle"], section))
             resources["SectionTitle"] = section;
+
+        // Task 7：逐个部件解析包 recipe。目标键固定为宿主模块消费的 Settings* 键，
+        // 包只能引用 Theme.xaml（或其它已加载资源字典）里已存在的 Style，不能注入 XAML。
+        ApplyRecipe(pack, resources);
+    }
+
+    /// <summary>
+    /// Task 7：把 15 个部件级 recipe 逐个落成 Settings* 资源。
+    ///
+    /// 顺序与 SettingsControlStyles.All 去掉 SettingsSection 后一致；目标类型用于校验包指向的
+    /// Style 是否真的能套在该部件上，避免“把 TextBlock 样式塞给 CheckBox”这种运行时静默丢样式。
+    /// </summary>
+    static void ApplyRecipe(SettingsAppearancePack pack, ResourceDictionary resources)
+    {
+        ApplyRecipeStyle(resources, SettingsControlStyles.FormRow, pack.FormRowStyle, typeof(Grid));
+        ApplyRecipeStyle(resources, SettingsControlStyles.FormLabel, pack.FormLabelStyle, typeof(TextBlock));
+        ApplyRecipeStyle(resources, SettingsControlStyles.FormHint, pack.FormHintStyle, typeof(TextBlock));
+        ApplyRecipeStyle(resources, SettingsControlStyles.CheckBox, pack.CheckBoxStyle, typeof(CheckBox));
+        ApplyRecipeStyle(resources, SettingsControlStyles.TextInput, pack.TextInputStyle, typeof(TextBox));
+        ApplyRecipeStyle(resources, SettingsControlStyles.Select, pack.SelectStyle, typeof(ComboBox));
+        ApplyRecipeStyle(resources, SettingsControlStyles.Number, pack.NumberStyle, typeof(TextBox));
+        ApplyRecipeStyle(resources, SettingsControlStyles.Slider, pack.SliderStyle, typeof(Slider));
+        ApplyRecipeStyle(resources, SettingsControlStyles.Segmented, pack.SegmentedStyle, typeof(Button));
+        ApplyRecipeStyle(resources, SettingsControlStyles.ColorLabel, pack.ColorLabelStyle, typeof(TextBlock));
+        ApplyRecipeStyle(resources, SettingsControlStyles.ColorSwatch, pack.ColorSwatchStyle, typeof(Border));
+        ApplyRecipeStyle(resources, SettingsControlStyles.ColorInput, pack.ColorInputStyle, typeof(TextBox));
+        ApplyRecipeStyle(resources, SettingsControlStyles.ColorPickerButton, pack.ColorPickerButtonStyle, typeof(Button));
+        ApplyRecipeStyle(resources, SettingsControlStyles.Divider, pack.DividerStyle, typeof(Border));
+        ApplyRecipeStyle(resources, SettingsControlStyles.PageShell, pack.PageShellStyle, typeof(Border));
+    }
+
+    /// <summary>
+    /// 解析单个部件的 recipe：
+    /// 1. 空字符串或默认键 → 用首次覆盖前缓存的默认 Style（切包时恢复基线）；
+    /// 2. 其它键 → TryFindResource 取 Style，并校验 TargetType 与目标控件兼容；
+    /// 3. 缺失 / 类型不符 → Log.Warn 一次并回退默认，绝不把未解析的 DynamicResource 留给控件
+    ///    （WPF 里未解析的动态 Style 会压制隐式样式，控件会退回系统模板）。
+    /// </summary>
+    static void ApplyRecipeStyle(ResourceDictionary resources, string targetKey, string recipeKey, Type targetType)
+    {
+        Style fallback = DefaultRecipeStyle(resources, targetKey);
+        string key = string.IsNullOrWhiteSpace(recipeKey) ? targetKey : recipeKey.Trim();
+
+        Style style;
+        if (string.Equals(key, targetKey, StringComparison.Ordinal))
+        {
+            style = fallback;
+        }
+        else
+        {
+            style = Application.Current?.TryFindResource(key) as Style;
+            if (style is null)
+            {
+                WarnRecipeOnce(key, targetKey, "指向缺失样式");
+                style = fallback;
+            }
+            else if (style.TargetType is not null && !targetType.IsAssignableFrom(style.TargetType))
+            {
+                WarnRecipeOnce(key, targetKey,
+                    $"的 TargetType {style.TargetType.Name} 与目标控件 {targetType.Name} 不符");
+                style = fallback;
+            }
+        }
+
+        // 默认样式本身也缺失：删掉目标键让隐式样式托底，不要把上一个包的自定义样式留在资源里。
+        if (style is null)
+        {
+            if (resources.Contains(targetKey)) resources.Remove(targetKey);
+            return;
+        }
+
+        if (resources.Contains(targetKey) && ReferenceEquals(resources[targetKey], style)) return;
+        resources[targetKey] = style;
+    }
+
+    /// <summary>取（并缓存）目标键在 Theme.xaml 里的默认 Style；缺失时只 Warn 一次且不缓存，允许后续重试。</summary>
+    static Style DefaultRecipeStyle(ResourceDictionary resources, string key)
+    {
+        if (_defaultRecipeStyles.TryGetValue(key, out Style cached)) return cached;
+
+        Style style = resources.Contains(key) ? resources[key] as Style : null;
+        if (style is null)
+        {
+            if (_warnedMissingRecipeDefaults.Add(key))
+                Log.Warn($"设置页默认样式 {key} 不存在，外观包 recipe 无法覆盖该部件");
+            return null;
+        }
+
+        _defaultRecipeStyles[key] = style;
+        return style;
+    }
+
+    /// <summary>同一条 recipe 错误只记一次；换包或改配置后错误消失不需清理，重新命中也不会重复刷日志。</summary>
+    static void WarnRecipeOnce(string recipeKey, string targetKey, string reason)
+    {
+        if (!_warnedRecipeKeys.Add(recipeKey + "|" + targetKey)) return;
+        Log.Warn($"设置页外观包 recipe {recipeKey} {reason}，保留 {targetKey} 的默认样式");
     }
 
     /// <summary>
