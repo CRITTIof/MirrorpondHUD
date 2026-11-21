@@ -196,7 +196,7 @@ git commit -m "feat(settings): add picker and normalization to CardColorPicker"
 - Test: `tests/MirrorpondHUD.Tests/SettingsFormProfileTests.cs`
 
 **Interfaces:**
-- Produces: `public sealed class SettingsFormProfile`，`LabelWidth`（默认 118）、`RowSpacing`（8）、`LabelFontSize`（12）、`ShowInlineHint`（false）；静态 `CardDefault`、`SettingsPage`（110/10/13/true）；`CardSettingsForm.Profile { get; set; }`；`CardSettingsForm.AddRow(string label, FrameworkElement content, string hint = null)`。
+- Produces: `public sealed class SettingsFormProfile`，`LabelWidth`（默认 118）、`RowSpacing`（8）、`LabelFontSize`（12）、`ShowInlineHint`（false）、`HintSpacing`（默认 3；SettingsPage 10）；静态 `CardDefault`、`SettingsPage`（110/10/13/true/10）；`CardSettingsForm.Profile { get; set; }`；`CardSettingsForm.AddRow(string label, FrameworkElement content, string hint = null)`。
 - Consumes: Task 1 的 `SettingsControlStyles`、Task 3 的 `CardColorPicker`。
 
 - [ ] **Step 1: 写失败测试**

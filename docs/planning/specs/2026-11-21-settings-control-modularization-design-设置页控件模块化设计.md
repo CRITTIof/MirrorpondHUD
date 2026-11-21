@@ -118,7 +118,7 @@
 
 `CardSettingsForm` / `CardFormRow` 当前是卡片设置口径：标签列 118px、行距 8、标签字号 12、没有行内提示位。设置页现状是标签列 110px、行距 10、标签字号 13、23 处行内说明。为了迁移后外观页像素级一致，增加一个**宿主专用档位**：
 
-- `SettingsPageFormProfile`：标签列宽 110、行距 10、标签字号 13、支持行内 Hint 行；
+- `SettingsPageFormProfile`：标签列宽 110、行距 10、标签字号 13、`HintSpacing` 10、支持行内 Hint 行；卡片默认 `HintSpacing` 3；
 - 仅 `SettingsPageHost` 创建的模块设置该档位；`CardSettingsForm` 默认仍是卡片口径，9 张内置卡设置页不变；
 - 颜色行用 §4.2 的 `Fixed248` 布局，保持现有配色矩阵三/四列与色块位置。
 
@@ -141,7 +141,7 @@
 | 分区容器 | `SettingsSection`（已有） | Expander 模板、Header、Body |
 | 表单行 | `SettingsFormRow` | 背景/边框；行距由 §4.4 Profile 决定 |
 | 表单标签 | `SettingsFormLabel` | 字体族、前景；字号由 §4.4 Profile 决定 |
-| 行内提示 | `SettingsFormHint` | 字体族、颜色；字号与间距由 Profile 决定 |
+| 行内提示 | `SettingsFormHint` | 字体族、颜色；字号走该 Style（12px 基线），间距由 Profile 的 `HintSpacing` 决定 |
 | 复选框 | `SettingsCheckBox` | 方框模板、勾选态、禁用态 |
 | 文本输入 | `SettingsTextInput` | TextBox 模板、内边距 |
 | 下拉 | `SettingsSelect` | ComboBox 模板、弹层 |
