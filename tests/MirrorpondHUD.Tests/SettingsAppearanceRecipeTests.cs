@@ -1,6 +1,12 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.ExceptionServices;
+using System.Threading;
+using System.Windows;
+using System.Windows.Controls;
 using MirrorpondHUD.Core;
+using MirrorpondHUD.Ui;
 using MirrorpondHUD.Ui.Controls;
 using Xunit;
 
@@ -107,4 +113,130 @@ public sealed class SettingsAppearanceRecipeTests
         Assert.Equal(SettingsControlStyles.Divider, pack.DividerStyle);
         Assert.Equal(SettingsControlStyles.PageShell, pack.PageShellStyle);
     }
+
+    // ── Task 7 fix：recipe 运行时的三条回退分支 ───────────────────────────────
+    // 内置三包目前都用默认 key，所以“包指向另一个已存在 Style / 类型不符 / 切回默认”
+    // 以前只有代码审查、没有可执行证据（P1 评审 I-1）。这里用 internal ApplyRecipe 测试缝，
+    // 每个用例独立 ResourceDictionary + 独立 RecipeState，避免静态默认缓存跨用例串味。
+
+    /// <summary>WPF 样式/资源字典有线程亲和性，与 <see cref="TextCanvasLayoutTests"/> 一样在 STA 线程里跑。</summary>
+    static void RunSta(Action action)
+    {
+        ExceptionDispatchInfo error = null;
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                action();
+            }
+            catch (Exception ex)
+            {
+                error = ExceptionDispatchInfo.Capture(ex);
+            }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        thread.Join();
+        error?.Throw();
+    }
+
+    /// <summary>只跑 CheckBox 一个部件，其余 14 个 key 不参与用例，断言范围最小。</summary>
+    static Dictionary<string, Type> CheckBoxTarget() => new(StringComparer.Ordinal)
+    {
+        [SettingsControlStyles.CheckBox] = typeof(CheckBox)
+    };
+
+    /// <summary>模拟 Application 资源查找：只认测试给的字典，缺 key 返回 null（与 TryFindResource 一致）。</summary>
+    static RecipeState ResolverFor(Dictionary<string, Style> available) =>
+        new(key => available.TryGetValue(key, out Style style) ? style : null);
+
+    [Fact]
+    public void CustomRecipeKeyReplacesDefaultStyle() =>
+        RunSta(() =>
+        {
+            var resources = new ResourceDictionary();
+            Style defaultStyle = new(typeof(CheckBox));
+            resources[SettingsControlStyles.CheckBox] = defaultStyle;
+
+            Style alt = new(typeof(CheckBox));
+            var available = new Dictionary<string, Style>(StringComparer.Ordinal)
+            {
+                ["SettingsCheckBoxAlt"] = alt
+            };
+            var pack = new SettingsAppearancePack { CheckBoxStyle = "SettingsCheckBoxAlt" };
+
+            SettingsAppearanceRuntime.ApplyRecipe(resources, pack, CheckBoxTarget(), ResolverFor(available));
+
+            // 非默认 recipe key 必须真的换掉目标资源，而不是静默留在默认样式。
+            Assert.Same(alt, resources[SettingsControlStyles.CheckBox]);
+            Assert.NotSame(defaultStyle, resources[SettingsControlStyles.CheckBox]);
+        });
+
+    [Fact]
+    public void MissingRecipeKeyKeepsDefaultStyle() =>
+        RunSta(() =>
+        {
+            var resources = new ResourceDictionary();
+            Style defaultStyle = new(typeof(CheckBox));
+            resources[SettingsControlStyles.CheckBox] = defaultStyle;
+
+            var pack = new SettingsAppearancePack { CheckBoxStyle = "NoSuchStyle" };
+            var state = ResolverFor(new Dictionary<string, Style>(StringComparer.Ordinal));
+
+            // 缺 key 不是异常路径：Warn 一次并回退默认，资源里不能出现 null / 未解析引用。
+            SettingsAppearanceRuntime.ApplyRecipe(resources, pack, CheckBoxTarget(), state);
+
+            Assert.Same(defaultStyle, resources[SettingsControlStyles.CheckBox]);
+            Assert.Contains("NoSuchStyle|" + SettingsControlStyles.CheckBox, state.WarnedKeys);
+        });
+
+    [Fact]
+    public void WrongTargetTypeRecipeKeepsDefaultStyle() =>
+        RunSta(() =>
+        {
+            var resources = new ResourceDictionary();
+            Style defaultStyle = new(typeof(CheckBox));
+            resources[SettingsControlStyles.CheckBox] = defaultStyle;
+
+            Style wrong = new(typeof(Button));
+            var available = new Dictionary<string, Style>(StringComparer.Ordinal)
+            {
+                ["SettingsCheckBoxWrong"] = wrong
+            };
+            var pack = new SettingsAppearancePack { CheckBoxStyle = "SettingsCheckBoxWrong" };
+            var state = ResolverFor(available);
+
+            // Button 样式不能套在 CheckBox 上：必须校验 TargetType 并回退，不能把错样式写进资源。
+            SettingsAppearanceRuntime.ApplyRecipe(resources, pack, CheckBoxTarget(), state);
+
+            Assert.Same(defaultStyle, resources[SettingsControlStyles.CheckBox]);
+            Assert.Contains("SettingsCheckBoxWrong|" + SettingsControlStyles.CheckBox, state.WarnedKeys);
+        });
+
+    [Fact]
+    public void SwitchBackToDefaultKeyRestoresOriginalBaseline() =>
+        RunSta(() =>
+        {
+            var resources = new ResourceDictionary();
+            Style defaultStyle = new(typeof(CheckBox));
+            resources[SettingsControlStyles.CheckBox] = defaultStyle;
+
+            Style alt = new(typeof(CheckBox));
+            var available = new Dictionary<string, Style>(StringComparer.Ordinal)
+            {
+                ["SettingsCheckBoxAlt"] = alt
+            };
+            var pack = new SettingsAppearancePack { CheckBoxStyle = "SettingsCheckBoxAlt" };
+            var state = ResolverFor(available);
+
+            SettingsAppearanceRuntime.ApplyRecipe(resources, pack, CheckBoxTarget(), state);
+            Assert.Same(alt, resources[SettingsControlStyles.CheckBox]);
+
+            // A 包自定义 → B 包默认：此时资源里已经是 alt，基线必须来自 state 首次缓存的 defaultStyle，
+            // 不能再按同名 key 回查 resources（那拿到的还是 alt，正是 _defaultSectionTitle 的老陷阱）。
+            pack.CheckBoxStyle = SettingsControlStyles.CheckBox;
+            SettingsAppearanceRuntime.ApplyRecipe(resources, pack, CheckBoxTarget(), state);
+
+            Assert.Same(defaultStyle, resources[SettingsControlStyles.CheckBox]);
+        });
 }
