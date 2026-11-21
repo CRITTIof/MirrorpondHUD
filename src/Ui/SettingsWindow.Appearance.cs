@@ -204,7 +204,7 @@ public partial class SettingsWindow
         return true;
     }
 
-    /// <summary>就地标记非法输入：红框 + ToolTip（沿用 ValidateColorBox 的视觉语言）。</summary>
+    /// <summary>就地标记非法输入：红框 + ToolTip（与 CardColorPicker 的非法态同一套视觉语言）。</summary>
     void MarkFieldInvalid(TextBox box, string message)
     {
         box.BorderBrush = FindResource("Danger") as Brush;
@@ -650,6 +650,40 @@ public partial class SettingsWindow
         ApplySwatch(WarningSwatch, tokens.Warning, string.IsNullOrWhiteSpace(preview.Warning)
             ? $"空 = 前景色 90%（{tokens.Warning}）"
             : $"警告色预览（{tokens.Warning}）");
+
+        // Task 6 评审 I-2：上面三块独立 Swatch 已 Collapsed（8 组原位行改由 CardColorPicker 自带预览），
+        // 「空 = 派生」的三行状态色必须把派生色交给颜色行自己画，否则用户留空后看到的是「没有颜色」。
+        // 原位行与「配色方案」镜像行是同一份设置的两种视图，两边都给派生色，不恢复旧 Swatch 可见性。
+        SetEmptyPreview(SuccessColorBox, tokens.Success);
+        SetEmptyPreview(WarningColorBox, tokens.Warning);
+        SetEmptyPreview(ProgressColorBox, tokens.Progress);
+        SetEmptyPreview("成功色", tokens.Success);
+        SetEmptyPreview("警告色", tokens.Warning);
+        SetEmptyPreview("进度条颜色", tokens.Progress);
+    }
+
+    /// <summary>
+    /// 「空 = 派生」的色块预览：直接把派生色挂在颜色行上，由 CardColorPicker 在留空时显示
+    /// （<see cref="CardColorPicker.EmptyPreviewBrush"/>）。
+    /// </summary>
+    void SetEmptyPreview(CardColorPicker picker, Color color)
+    {
+        if (picker is null) return;
+        picker.EmptyPreviewBrush = CardPalette.Brush(color);
+    }
+
+    /// <summary>
+    /// 「配色方案」镜像行按标题找：标题与设置树令牌一一对应（见 BuildColorMirrors），
+    /// 行引用只在那一处创建，这里不再维护第二份映射。
+    /// </summary>
+    void SetEmptyPreview(string label, Color color)
+    {
+        foreach (ColorField field in _colorFields)
+        {
+            if (!string.Equals(field.Row.Label, label, StringComparison.Ordinal)) continue;
+            field.Row.EmptyPreviewBrush = CardPalette.Brush(color);
+            return;
+        }
     }
 
     /// <summary>

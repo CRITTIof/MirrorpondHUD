@@ -571,6 +571,14 @@ public sealed class CardColorPicker : Grid, ICardFormControl
     double _cornerRadius = 8;
     Color _foreground = CardPalette.FallbackForeground;
     Color _danger = Color.FromRgb(0xD1, 0x43, 0x43);
+    Brush _emptyPreviewBrush;
+
+    /// <summary>
+    /// XAML 无参构造（Task 6 评审 I-1）：设置页的 8 组颜色行直接在 XAML 里写
+    /// <c>&lt;ui:CardColorPicker/&gt;</c>，而 XAML 编译器只把真正的无参构造当作可用类型
+    /// （带默认值的构造函数会让 x:Name 报 MC3054）。标签与初始值留给 XAML 属性与 code-behind。
+    /// </summary>
+    public CardColorPicker() : this(null, "") { }
 
     public CardColorPicker(string label = null, string value = "#FF2F6FEB")
     {
@@ -717,8 +725,24 @@ public sealed class CardColorPicker : Grid, ICardFormControl
     public Button PickerButton => _picker;
 
     /// <summary>
+    /// 留空时色块显示的颜色：设置页「空 = 派生」的状态色（成功 / 警告 / 进度条）由宿主演算
+    /// 派生值后交给这里，用户才不会把「空」看成「没有颜色」。null = 维持透明（旧行为）。
+    /// </summary>
+    public Brush EmptyPreviewBrush
+    {
+        get => _emptyPreviewBrush;
+        set
+        {
+            // CardPalette.Brush 按颜色缓存并冻结画刷，引用相等就是颜色没变，不必重绘。
+            if (ReferenceEquals(_emptyPreviewBrush, value)) return;
+            _emptyPreviewBrush = value;
+            RefreshValidation(false);
+        }
+    }
+
+    /// <summary>
     /// 当前输入是否合法（已计入 <see cref="AllowEmpty"/> 的空值与 <see cref="Mode"/>）。
-    /// 宿主设置页的 ValidateColorBox 迁移后直接读它，不再复制长度 / 十六进制判断。
+    /// 宿主设置页直接读它，不再复制长度 / 十六进制判断。
     /// </summary>
     public bool IsValid => _isValid;
 
@@ -993,9 +1017,12 @@ public sealed class CardColorPicker : Grid, ICardFormControl
                 _preview.BorderBrush = border;
             }
 
-            _preview.Background = normalized.Length > 0 && CardPalette.TryParseColorText(normalized, out Color color)
-                ? CardPalette.Brush(color)
-                : Brushes.Transparent;
+            // 空值（AllowEmpty 才走到这里）优先用宿主给的派生色；没有就维持透明，
+            // 语义差异由 ToolTip 说明。合法描边在上面已经刷好，不再覆盖。
+            if (normalized.Length > 0 && CardPalette.TryParseColorText(normalized, out Color color))
+                _preview.Background = CardPalette.Brush(color);
+            else
+                _preview.Background = _emptyPreviewBrush ?? Brushes.Transparent;
 
             string emptyTip = _hint.Length > 0 ? _hint : "空 = 派生 / 跟随";
             _label.ToolTip = _hint.Length > 0 ? _hint : null;

@@ -746,23 +746,25 @@ public partial class SettingsWindow
         // 第三参数是 allowEmpty，最后参数是颜色文本语义 —— 必须与迁移前 ValidateColorBox 的
         // 调用点一一对应：前景 / 背景 / 预览底色只收 7 位（透明度走背景不透明度），
         // 其它令牌允许留空表示「派生 / 跟随」。
-        AddColorMirror("文字颜色", FgBox.Picker, false, "7 位 #RRGGBB", null, null, ColorTextMode.StrictRgb);
-        AddColorMirror("背景色", BgBox.Picker, false, "7 位 #RRGGBB，透明度用背景不透明度", null, null, ColorTextMode.StrictRgb);
+        // 有原控件的行直接引用原控件本身（Task 6 评审 I-1：XAML 已直写 CardColorPicker，
+        // 不再有宿主外壳，也就没有 .Picker 转发属性）。
+        AddColorMirror("文字颜色", FgBox, false, "7 位 #RRGGBB", null, null, ColorTextMode.StrictRgb);
+        AddColorMirror("背景色", BgBox, false, "7 位 #RRGGBB，透明度用背景不透明度", null, null, ColorTextMode.StrictRgb);
         AddColorMirror("强调色", null, false, "#RRGGBB / #AARRGGBB；选中态、主按钮与强调元素",
                        s => s.Accent, (s, v) => s.Accent = v);
         AddColorMirror("危险色", null, false, "#RRGGBB / #AARRGGBB；错误文字与危险按钮",
                        s => s.Danger, (s, v) => s.Danger = v);
-        AddColorMirror("成功色", SuccessColorBox.Picker, true, "空 = 沿用强调色", null, null);
-        AddColorMirror("警告色", WarningColorBox.Picker, true, "空 = 前景色 90%", null, null);
-        AddColorMirror("进度条颜色", ProgressColorBox.Picker, true, "空 = 跟随强调色", null, null);
+        AddColorMirror("成功色", SuccessColorBox, true, "空 = 沿用强调色", null, null);
+        AddColorMirror("警告色", WarningColorBox, true, "空 = 前景色 90%", null, null);
+        AddColorMirror("进度条颜色", ProgressColorBox, true, "空 = 跟随强调色", null, null);
         AddColorMirror("弱化色", null, true, "空 = 前景色 45%", s => s.Muted, (s, v) => s.Muted = v);
         AddColorMirror("边框色", null, true, "空 = 前景色 10%", s => s.Border, (s, v) => s.Border = v);
         AddColorMirror("面板色", null, true, "空 = 前景色 4.5%", s => s.Panel, (s, v) => s.Panel = v);
         AddColorMirror("滚动条", null, true, "空 = 前景色 18%", s => s.Scrollbar, (s, v) => s.Scrollbar = v);
         AddColorMirror("滚动条悬停", null, true, "空 = 前景色 40%", s => s.ScrollbarHot, (s, v) => s.ScrollbarHot = v);
-        AddColorMirror("描边颜色", OutlineColorBox.Picker, true, "空 = 不描边", null, null);
-        AddColorMirror("边缘条颜色", EdgeBarColorBox.Picker, true, "空 = 跟随强调色", null, null);
-        AddColorMirror("预览底色", ThemePreviewBgBox.Picker, false, "设置窗主题缩略图的衬底色", null, null, ColorTextMode.StrictRgb);
+        AddColorMirror("描边颜色", OutlineColorBox, true, "空 = 不描边", null, null);
+        AddColorMirror("边缘条颜色", EdgeBarColorBox, true, "空 = 跟随强调色", null, null);
+        AddColorMirror("预览底色", ThemePreviewBgBox, false, "设置窗主题缩略图的衬底色", null, null, ColorTextMode.StrictRgb);
     }
 
     /// <summary>
@@ -816,7 +818,7 @@ public partial class SettingsWindow
             try { source.Value = value; }
             finally { _colorSyncing = false; }
 
-            if (ReferenceEquals(source, ThemePreviewBgBox.Picker))
+            if (ReferenceEquals(source, ThemePreviewBgBox))
                 ThemePreviewBgChanged(value);
             else
                 UiChanged();
@@ -841,10 +843,13 @@ public partial class SettingsWindow
     /// 迁移前有原控件的行靠 TextBox.TextChanged 在 LoadUi 赋值时自动同步；CardColorPicker 的
     /// 程序化 <see cref="CardColorPicker.Value"/> 不会触发 ValueChanged，所以 LoadUi / 套主题 /
     /// 还原默认结束时必须显式走一遍这里，否则镜像会停在旧值。
+    /// 回填前顺带同步取色器皮肤（明暗 / 字体），两者都只在这几个入口刷新，合成一次遍历。
     /// </summary>
     void LoadColorFields()
     {
         if (_working is null || _working.Style is null) return;
+
+        SyncColorPickerSkin();
 
         bool old = _colorSyncing;
         _colorSyncing = true;
@@ -881,20 +886,32 @@ public partial class SettingsWindow
     }
 
     /// <summary>
-    /// 设置页明暗切换后让颜色行的取色器跟着换皮肤。取色器在点击那一刻读 <c>Dark</c>，
-    /// 所以只在切换点统一同步一次，不挂到每个控件自己的 Loaded 上。
+    /// 颜色行取色器的皮肤：明暗 + 取色器窗口用的 <c>StyleSettings</c>（字体 / 危险色）。
+    /// 取色器只在点击那一刻读这两项（<see cref="CardColorPicker.PickerButton"/> → HudColorPicker.Pick），
+    /// 所以只在明暗 / 外观 / 回填的切换点统一同步一次，不挂到每行自己的 Loaded 上。
     /// 8 个原位置的颜色行与 15 行镜像都在这里收口，避免两处各写一份。
+    /// Fixed248 布局下 ApplyStyle 只保存 StyleSettings、不改宿主控件视觉（见 CardColorPicker.ApplyStyle），
+    /// 因此同步取色器字体不会扰动设置页的宿主样式。
     /// </summary>
-    void SyncColorPickerDark()
+    void SyncColorPickerSkin()
     {
-        ThemePreviewBgBox.Dark = _settingsDark;
-        FgBox.Dark = _settingsDark;
-        BgBox.Dark = _settingsDark;
-        OutlineColorBox.Dark = _settingsDark;
-        EdgeBarColorBox.Dark = _settingsDark;
-        SuccessColorBox.Dark = _settingsDark;
-        WarningColorBox.Dark = _settingsDark;
-        ProgressColorBox.Dark = _settingsDark;
-        foreach (ColorField field in _colorFields) field.Row.Dark = _settingsDark;
+        StyleSettings style = _working?.Style;
+        ApplyColorPickerSkin(ThemePreviewBgBox, style);
+        ApplyColorPickerSkin(FgBox, style);
+        ApplyColorPickerSkin(BgBox, style);
+        ApplyColorPickerSkin(OutlineColorBox, style);
+        ApplyColorPickerSkin(EdgeBarColorBox, style);
+        ApplyColorPickerSkin(SuccessColorBox, style);
+        ApplyColorPickerSkin(WarningColorBox, style);
+        ApplyColorPickerSkin(ProgressColorBox, style);
+        foreach (ColorField field in _colorFields) ApplyColorPickerSkin(field.Row, style);
+    }
+
+    /// <summary>单行取色器皮肤；style 为空时只切明暗（窗口构造早期还没有设置副本）。</summary>
+    void ApplyColorPickerSkin(CardColorPicker picker, StyleSettings style)
+    {
+        if (picker is null) return;
+        picker.Dark = _settingsDark;
+        if (style is not null) picker.ApplyStyle(style, 8);
     }
 }

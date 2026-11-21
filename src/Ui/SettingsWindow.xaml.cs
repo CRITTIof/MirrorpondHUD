@@ -691,9 +691,9 @@ public partial class SettingsWindow : Window
     /// <summary>2.46.1：设置页外观包 → 调色板 + 几何令牌 + recipe；只改资源，不重建窗口。</summary>
     void ApplySettingsAppearance()
     {
-        // 取色器的明暗只在点击那一刻读取：必须放在三元组早退之前，
+        // 取色器的明暗与字体只在点击那一刻读取：必须放在三元组早退之前，
         // 否则「只切明暗、不换外观包」时颜色行的取色器会停在旧皮肤。
-        SyncColorPickerDark();
+        SyncColorPickerSkin();
 
         SettingsAppearancePack pack = _settingsAppearancePack ?? SettingsAppearanceCatalog.Find("endfield");
 
@@ -918,76 +918,4 @@ public partial class SettingsWindow : Window
     static int ParseInt(string text, int fallback) => int.TryParse((text ?? "").Trim(), NumberStyles.Integer, CultureInfo.CurrentCulture, out var v) ? v : fallback;
 
     static double ParseDouble(string text, double fallback) => double.TryParse((text ?? "").Trim(), NumberStyles.Float, CultureInfo.CurrentCulture, out var v) ? v : fallback;
-}
-
-/// <summary>
-/// XAML 里 8 组颜色行的宿主外壳（Task 6）。
-///
-/// UiKit 的 <see cref="CardColorPicker"/> 只提供带可选参数的构造函数，编译期 XAML 要求真正的
-/// 无参构造；Task 6 的文件范围不含 UiKit，所以在这里放一个只做转发的宿主外壳：视觉、校验、
-/// 取色与事件全部由内部的 <see cref="CardColorPicker"/> 提供，x:Name 仍落在宿主控件上，
-/// ReadUi 与 UpdateSwatches 继续走原来的 <c>.Text</c> 调用点，不需要改动其它 partial 文件。
-/// </summary>
-public sealed class ColorPickerField : Grid
-{
-    readonly CardColorPicker _picker = new(null, "");
-
-    public ColorPickerField()
-    {
-        Children.Add(_picker);
-    }
-
-    /// <summary>实际控件：镜像行同步与明暗切换仍按 CardColorPicker 处理。</summary>
-    public CardColorPicker Picker => _picker;
-
-    /// <summary>与 CardColorPicker.Text 同一语义（Task 3 的兼容别名）。</summary>
-    public string Text
-    {
-        get => _picker.Text;
-        set => _picker.Text = value;
-    }
-
-    public string Value
-    {
-        get => _picker.Value;
-        set => _picker.Value = value;
-    }
-
-    public event Action<string> ValueChanged
-    {
-        add => _picker.ValueChanged += value;
-        remove => _picker.ValueChanged -= value;
-    }
-
-    public bool Dark
-    {
-        get => _picker.Dark;
-        set => _picker.Dark = value;
-    }
-
-    public bool AllowEmpty
-    {
-        get => _picker.AllowEmpty;
-        set => _picker.AllowEmpty = value;
-    }
-
-    public string Hint
-    {
-        get => _picker.Hint;
-        set => _picker.Hint = value;
-    }
-
-    public ColorTextMode Mode
-    {
-        get => _picker.Mode;
-        set => _picker.Mode = value;
-    }
-
-    public ColorFieldLayout Layout
-    {
-        get => _picker.Layout;
-        set => _picker.Layout = value;
-    }
-
-    public bool IsValid => _picker.IsValid;
 }
