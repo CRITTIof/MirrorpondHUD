@@ -11,6 +11,22 @@ using MirrorpondHUD.Core;
 namespace MirrorpondHUD.Ui.Controls;
 
 /// <summary>
+/// W5-06 / 设置页控件套件：颜色文本输入的两种语义。
+/// <see cref="Flexible"/> 沿用旧手输框行为（6 位 RRGGBB 或 8 位 AARRGGBB，均可省略 <c>#</c>）；
+/// <see cref="StrictRgb"/> 只收 6 位 —— 单独改 RGB 的紧凑输入框旁边已另有 alpha 控件，
+/// 若这里也接受 8 位，用户输 <c>#80F5F5F0</c> 会被静默理解成另一种颜色而不是显式报错。
+/// 两种语义共用 <see cref="CardPalette.TryNormalizeColorText"/> 这一个出口，避免各界面各写一套。
+/// </summary>
+public enum ColorTextMode
+{
+    /// <summary>6 位 RRGGBB 或 8 位 AARRGGBB，均可省略 <c>#</c>。</summary>
+    Flexible,
+
+    /// <summary>只收 6 位 RRGGBB（可省略 <c>#</c>），8 位带 alpha 一律判非法。</summary>
+    StrictRgb,
+}
+
+/// <summary>
 /// 把「卡片前景色」当主题色的取色工具。
 /// 面板里的所有灰阶（分隔线、小面板底、滑块拇指）都由它按同一个前景色算出来，
 /// 所以换一套配色时面板内部不会留下写死的白 / 黑。
@@ -38,10 +54,11 @@ public static class CardPalette
     }
 
     /// <summary>
-    /// W5-06：UiKit 内颜色文本的唯一校验入口。规则与 <see cref="ColorCode"/> 同一语义，
+    /// W5-06：UiKit 内颜色文本的默认校验入口（灵活语义）。规则与 <see cref="ColorCode"/> 同一语义，
     /// 但允许省略 <c>#</c>（表单取色器与系统取色器的手输框都按这一条走）：
     /// 6 位 = RRGGBB、8 位 = AARRGGBB。此前两套规则对同一串 <c>FF2F6FEB</c> 给出两种结论 ——
     /// 系统取色器把它截成 <c>#FF2F6E</c>，表单取色器判红框。
+    /// 需要「只收 6 位」时走 <see cref="TryParseColorText(string, ColorTextMode, out Color)"/>。
     /// </summary>
     public static bool TryParseColorText(string text, out Color color)
     {
@@ -53,6 +70,41 @@ public static class CardPalette
         if (!ColorCode.TryParse(value, out byte a, out byte r, out byte g, out byte b)) return false;
         color = Color.FromArgb(a, r, g, b);
         return true;
+    }
+
+    /// <summary>
+    /// W5-06 / 设置页控件套件：颜色文本 → 可直接回填输入框的规范写法（<c>#RRGGBB</c> / <c>#AARRGGBB</c>，统一大写）。
+    /// 把「能省 <c>#</c>」和「8 位 alpha 是否允许」两条规则从各输入框里收回来：
+    /// 半透明颜色只有 <see cref="ColorTextMode.Flexible"/> 收，<see cref="ColorTextMode.StrictRgb"/> 见到 8 位直接拒绝，
+    /// 由调用方报错而不是悄悄换成另一个颜色。长度先于字符校验，<c>xyz</c> / 5 位 / 7 位一律 false。
+    /// </summary>
+    public static bool TryNormalizeColorText(string text, ColorTextMode mode, out string normalized)
+    {
+        normalized = "";
+
+        string value = (text ?? "").Trim();
+        if (value.Length > 0 && value[0] == '#') value = value.Substring(1);
+        if (value.Length == 0) return false;
+
+        // 去掉 # 后只剩两种合法长度：8 位 AARRGGBB（仅灵活模式）、6 位 RRGGBB。
+        // 这里先判长度，再交给 ColorCode 校字符，避免为 8 位严格模式补一套重复的十六进制校验。
+        bool withAlpha = value.Length == 8;
+        if (value.Length != 6 && !(withAlpha && mode == ColorTextMode.Flexible)) return false;
+        if (!ColorCode.TryParse("#" + value, out _, out _, out _, out _)) return false;
+
+        normalized = "#" + value.ToUpperInvariant();
+        return true;
+    }
+
+    /// <summary>
+    /// W5-06 / 设置页控件套件：按 <paramref name="mode"/> 归一化后再解析成颜色。
+    /// 先归一化再解析，保证「输入框显示的值」和「实际生效的值」是同一条规则算出来的。
+    /// </summary>
+    public static bool TryParseColorText(string text, ColorTextMode mode, out Color color)
+    {
+        color = Colors.Transparent;
+        return TryNormalizeColorText(text, mode, out string normalized)
+            && TryParseColorText(normalized, out color);
     }
 
     /// <summary>
