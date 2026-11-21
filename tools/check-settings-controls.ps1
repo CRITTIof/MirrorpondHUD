@@ -5,7 +5,7 @@
 # 所以先做“只降不升”的棘轮，与 tools/check-empty-catches.ps1 同模式：
 #   - 统计 SettingsWindow.xaml 的裸 <CheckBox / SettingsColorRow / 颜色行「选择…」；
 #   - 超过 tools/settings-control-baseline.txt 或命中禁用模式 → 输出 文件:行 并 exit 1；
-#   - -ReportOnly 只输出（exit 0），用于迁移过程中看进度，不作为 CI 门禁；
+#   - -ReportOnly 只输出（违规时 exit 0；环境/基线文件错误仍 exit 2），用于迁移过程中看进度，不作为 CI 门禁；
 #   - -SelfTest 在临时目录造越界夹具，验证“越界真的会 exit 1”（门禁不是摆设）。
 # 修掉一批裸控件后把基线调小并提交（棘轮只会向下走）。
 #
@@ -15,7 +15,7 @@
 #   powershell -NoProfile -File tools/check-settings-controls.ps1 -SelfTest
 #
 # 退出码：0 = 通过；1 = 超基线或命中禁用模式；2 = 环境/基线文件错误。
-# -ReportOnly 恒为 0（只报告）；-SelfTest 自身通过 0、夹具行为异常 1。
+# -ReportOnly 恒为 0（只报告；环境/基线文件错误仍返回 2）；-SelfTest 自身通过 0、夹具行为异常 1。
 
 [CmdletBinding()]
 param(

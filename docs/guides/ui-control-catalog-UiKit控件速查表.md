@@ -95,10 +95,10 @@
 `SettingsAppearanceRuntime` 按 `SettingsAppearanceCatalog` 的 recipe 字段整条替换同名 Style；
 外观包只改字体、前景、背景与叶子模板，**不覆盖几何**——几何只由 `SettingsFormProfile` 决定。
 
-| 部件 | Style key | 默认位置 | 外观包可定制 | 几何归属 |
+| 部件 | Style key | 默认位置 | 外观包可定制¹ | 几何归属 |
 | --- | --- | --- | --- | --- |
 | 页容器 | `SettingsPageShell` | `Theme.xaml:693` | 背景、内边距 | 页面留白由页面代码给 |
-| 分区容器 | `SettingsSection` | `Theme.xaml:135` | Expander 模板、Header、Body | 分区间距固定 |
+| 分区容器 | `SettingsSection` | `Theme.xaml:135` | —（recipe 不覆盖；标题走 `SectionTitleStyle`，容器模板留给后续分区模块） | 分区间距固定 |
 | 表单行 | `SettingsFormRow` | `Theme.xaml:211` | 背景、边框 | `Profile.RowSpacing` |
 | 表单标签 | `SettingsFormLabel` | `Theme.xaml:216` | 字体族、前景 | `Profile.LabelWidth` / `LabelFontSize` |
 | 行内提示 | `SettingsFormHint` | `Theme.xaml:225` | 字体族、颜色 | `Profile.HintSpacing` |
@@ -114,20 +114,26 @@
 | 取色按钮 | `SettingsColorPickerButton` | `Theme.xaml:691` | 「选择…」按钮 | 只在 `Fixed248` 出现 |
 | 分隔线 | `SettingsDivider` | `Theme.xaml:227` | 线宽、颜色、间距 | 行间间距由表单给 |
 
+> ¹ 「内边距 / 字号 / 尺寸 / 线宽 / 间距」是该部件的视觉语义，不是可调几何：recipe 可以改模板与画刷，
+> 但**不得写几何 setter**，几何一律以「几何归属」列与 `SettingsFormProfile` 为准（见下）。
+
 **几何归属**（设计 §4.4）：标签列宽、行距、标签字号、提示间距与行内提示开关只由 `SettingsFormProfile` 决定，
 外观包 recipe 不得覆盖，否则切包会让 110/10/13 基线与 23 处行内说明漂移：
 
 - `SettingsFormProfile.CardDefault`：118px 标签 / 8 行距 / 12 字号 / `HintSpacing` 3 / 不显示行内提示 / `UseHostStyles=false`
   —— 9 张内置卡的设置页只看这一档，改它会漂移所有卡片；
 - `SettingsFormProfile.SettingsPage`：110 / 10 / 13 / `HintSpacing` 10 / 显示行内提示 / `UseHostStyles=true`
-  —— `SettingsPageHost` 创建的设置分区显式传入，23 处行内说明与迁移前一致；
+  —— `SettingsPageHost`（阶段 2）落地后，由它创建的设置分区显式传入，23 处行内说明与迁移前一致；
 - 颜色行用 `ColorFieldLayout.Fixed248`（宽 248、标题列 76、色块在输入框右侧、最右取色按钮），
   卡片默认 `Adaptive` 不加按钮，保持插件卡片行宽与列顺序不变。
 
 **运行时分发**：`SettingsControlStyles.All`（`src/UiKit/SettingsControlStyles.cs:33`）是这 16 个 key 的唯一清单；
 `SettingsAppearanceCatalog` 的 recipe 字段（`FormRowStyle`…`PageShellStyle`，`src/Core/SettingsAppearanceCatalog.cs:42-56`）
-与上表一一对应，缺失或 `TargetType` 不符只 `Log.Warn` 并保留默认，不崩也不留半套样式。
-新增或改名 key 要同步四处：`Theme.xaml`、`SettingsControlStyles`、`SettingsAppearanceCatalog` 与本表。
+与上表**除 `SettingsSection` 外的 15 项**一一对应（`SettingsAppearanceRecipeTests` 反向锁住），
+缺失或 `TargetType` 不符只 `Log.Warn` 并保留默认，不崩也不留半套样式。
+新增或改名 key 要同步五处 + 测试：`Theme.xaml`、`SettingsControlStyles`、`SettingsAppearanceCatalog`、
+`SettingsAppearanceRuntime._recipeTargets` / `RecipeKeyOf`（`src/Ui/SettingsAppearanceRuntime.cs:48`、`:163`）、
+本表，以及 `SettingsAppearanceRecipeTests`；runtime 映射不写 = 换包静默不生效。
 
 > 计数口径：§1 的 85 个类型与 §13 的清单是 2.49.x 口径；设置页控件套件新增的
 > `SettingsFormProfile` / `ColorFieldLayout` 先在本节登记，M1 控件目录硬门禁落地时统一重算。

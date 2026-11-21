@@ -8,7 +8,7 @@
 #   settingswindow.settings-color-row    src/Ui/SettingsWindow.xaml 里 SettingsColorRow 的引用数
 #   settingswindow.color-row-pick-button src/Ui/SettingsWindow.xaml 里“颜色行”的 Button Content="选择…" 数量
 #
-# 另外两类禁用模式不记基线（必须恒为 0，发现即失败）：
+# 另外四类禁用模式不记基线（必须恒为 0，发现即失败）：
 #   - new SettingsColorRow（类型已删除）
 #   - src/Ui/Settings/**/*.cs 里的 new CheckBox( / new ComboBox( / new Slider(
 #   - HudColorPicker.Pick 出现在 CardColorPicker 之外（截图 CreatePanel 例外）
