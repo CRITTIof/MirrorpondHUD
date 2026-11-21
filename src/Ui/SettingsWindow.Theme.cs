@@ -10,7 +10,6 @@ using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using MirrorpondHUD.Cards;
 using MirrorpondHUD.Core;
-using MirrorpondHUD.Ui.Controls;
 
 namespace MirrorpondHUD.Ui;
 
@@ -572,13 +571,7 @@ public partial class SettingsWindow
         StretchCombo.SelectedIndex = StretchIndex(style.ImageStretch);
         FixedWidthSlider.Value = style.FixedWidth;
 
-        ValidateColorBox(FgBox, false);
-        ValidateColorBox(BgBox, false);
-        ValidateColorBox(ThemePreviewBgBox, false);
-        ValidateColorBox(OutlineColorBox, true);
-        ValidateColorBox(SuccessColorBox, true);
-        ValidateColorBox(WarningColorBox, true);
-        ValidateColorBox(ProgressColorBox, true);
+        // 颜色合法性由 CardColorPicker 自己标红；这里只把镜像行同步到刚灌进去的值。
         LoadColorFields();
     }
 
@@ -774,12 +767,15 @@ public partial class SettingsWindow
 
     // ==================== 色板 / 取色 ====================
 
-    void ThemePreviewBgChanged(object sender, TextChangedEventArgs e)
+    /// <summary>
+    /// 预览底色变化：CardColorPicker 只在归一化成功时回调，所以这里拿到的已经是
+    /// 7 位 #RRGGBB；仍然保留一次 IsHexColor 守卫（例如脚本 / 测试直接调事件）。
+    /// </summary>
+    void ThemePreviewBgChanged(string value)
     {
         if (_suppress || _readingUi || _working is null) return;
 
-        string text = (ThemePreviewBgBox.Text ?? "").Trim();
-        ValidateColorBox(ThemePreviewBgBox, false);
+        string text = (value ?? "").Trim();
         if (!Settings.IsHexColor(text)) return;
         if (string.Equals(_previewBg, text, StringComparison.OrdinalIgnoreCase)) return;
 
@@ -817,72 +813,25 @@ public partial class SettingsWindow
 
     void CornerStyleChanged(object sender, SelectionChangedEventArgs e) => UiChanged();
 
+    /// <summary>
+    /// 「重置」把预览底色恢复成默认深蓝。程序化写值不会触发 CardColorPicker.ValueChanged
+    /// （那是用户操作专用事件），所以显式调用同一处理：写树、判脏、防抖刷新设置页资源；
+    /// 最后同步镜像行，否则「配色方案」里的预览底色会停在旧值。
+    /// </summary>
+    void ResetThemePreviewBgClick(object sender, RoutedEventArgs e)
+    {
+        ThemePreviewBgBox.Value = "#0B1020";
+        ThemePreviewBgChanged("#0B1020");
+        LoadColorFields();
+    }
+
     /// <summary>全局进度条 / 圆环形状下拉：只改 Style 字符串，由卡片控件在下次绘制时读取。</summary>
     void ProgressShapeChanged(object sender, SelectionChangedEventArgs e) => UiChanged();
 
     void RingShapeChanged(object sender, SelectionChangedEventArgs e) => UiChanged();
 
-    void PickEdgeBarColorClick(object sender, RoutedEventArgs e)
-    {
-        string picked = PickColor(EdgeBarColorBox.Text);
-        if (picked is not null) EdgeBarColorBox.Text = picked;
-    }
-
-    void PickProgressColorClick(object sender, RoutedEventArgs e)
-    {
-        string picked = PickColor(ProgressColorBox.Text);
-        if (picked is not null) ProgressColorBox.Text = picked;
-    }
-
-    void PickThemePreviewBgClick(object sender, RoutedEventArgs e)
-    {
-        string picked = PickColor(ThemePreviewBgBox.Text);
-        if (picked is not null) ThemePreviewBgBox.Text = picked;
-    }
-
-    void ResetThemePreviewBgClick(object sender, RoutedEventArgs e) =>
-        ThemePreviewBgBox.Text = "#0B1020";
-
-    void PickForegroundClick(object sender, RoutedEventArgs e)
-    {
-        string picked = PickColor(FgBox.Text);
-        if (picked is not null) FgBox.Text = picked;
-    }
-
-    void PickBackgroundClick(object sender, RoutedEventArgs e)
-    {
-        string picked = PickColor(BgBox.Text);
-        if (picked is not null) BgBox.Text = picked;
-    }
-
-    void PickOutlineColorClick(object sender, RoutedEventArgs e)
-    {
-        string picked = PickColor(OutlineColorBox.Text);
-        if (picked is not null) OutlineColorBox.Text = picked;
-    }
-
-    void PickSuccessColorClick(object sender, RoutedEventArgs e)
-    {
-        string picked = PickColor(SuccessColorBox.Text);
-        if (picked is not null) SuccessColorBox.Text = picked;
-    }
-
-    void PickWarningColorClick(object sender, RoutedEventArgs e)
-    {
-        string picked = PickColor(WarningColorBox.Text);
-        if (picked is not null) WarningColorBox.Text = picked;
-    }
-
     // ==================== 卡片内部：AI 对话 ====================
     // （历史分区注释保留：那一节的输入框加密逻辑已迁到 CardEditor.cs。）
-
-    /// <summary>
-    /// 取色：走 UiKit 自绘取色器（与对话框同一套 22px 圆角 / 明暗令牌），
-    /// 不再用 <c>System.Windows.Forms.ColorDialog</c> —— 系统面板白底直角，在暗色设置窗里像外来窗口。
-    /// 返回 null = 用户取消；非法输入由取色器自己红框提示，不静默写回设置。
-    /// </summary>
-    string PickColor(string current) =>
-        HudColorPicker.Pick(this, current, _settingsDark, _working is null ? null : _working.Style);
 
     /// <summary>P2-7：后台线程读取/解析主题文件的结果，回到 UI 线程再决定是否套用。</summary>
     sealed class ThemeImportOutcome

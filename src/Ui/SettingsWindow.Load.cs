@@ -2,9 +2,11 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Windows;
 using System.Windows.Controls;
 using MirrorpondHUD.Cards;
 using MirrorpondHUD.Core;
+using MirrorpondHUD.Ui.Controls;
 
 namespace MirrorpondHUD.Ui;
 
@@ -189,13 +191,7 @@ public partial class SettingsWindow
             HotkeySettingsBox.Text = s.Hotkeys.OpenSettings;
             HotkeyLockBox.Text = s.Hotkeys.ToggleLock;
             BuildCardHotkeyPanel();
-            ValidateColorBox(FgBox, false);
-            ValidateColorBox(BgBox, false);
-            ValidateColorBox(ThemePreviewBgBox, false);
-            ValidateColorBox(OutlineColorBox, true);
-            ValidateColorBox(SuccessColorBox, true);
-            ValidateColorBox(WarningColorBox, true);
-            ValidateColorBox(ProgressColorBox, true);
+            // 颜色合法性已由 CardColorPicker 自己标红；这里只做镜像行回填（含程序化赋值后的同步）。
             LoadColorFields();
             ValidateHotkeyBox(HotkeyToggleBox);
             ValidateHotkeyBox(HotkeySettingsBox);
@@ -724,9 +720,9 @@ public partial class SettingsWindow
     /// <summary>「配色方案」组的一行映射。</summary>
     sealed class ColorField
     {
-        public SettingsColorRow Row;
+        public CardColorPicker Row;
         /// <summary>原控件；null = 这个颜色原先没有 UI，镜像行是唯一入口。</summary>
-        public TextBox Source;
+        public CardColorPicker Source;
         /// <summary>从设置树取值（仅 Source == null 的行需要）。</summary>
         public Func<StyleSettings, string> Read;
         /// <summary>写回设置树（仅 Source == null 的行需要）。</summary>
@@ -734,12 +730,12 @@ public partial class SettingsWindow
     }
 
     readonly List<ColorField> _colorFields = new();
-    /// <summary>镜像 ↔ 原控件同步时置位，防止 TextChanged 互相回灌成环。</summary>
+    /// <summary>镜像 ↔ 原控件同步时置位，防止 ValueChanged 互相回灌成环。</summary>
     bool _colorSyncing;
 
     /// <summary>
     /// 构建「配色方案」组。必须早于第一次 LoadUi（构造函数里调用），LoadUi 才能回填没有原控件的行。
-    /// 幂等：重复调用不会给原控件挂第二份 TextChanged。
+    /// 幂等：重复调用不会给原控件挂第二份 ValueChanged。
     /// </summary>
     void BuildColorMirrors()
     {
@@ -747,52 +743,64 @@ public partial class SettingsWindow
 
         ColorsPanel.Children.Clear();
 
-        AddColorMirror("文字颜色", FgBox, false, "7 位 #RRGGBB", null, null);
-        AddColorMirror("背景色", BgBox, false, "7 位 #RRGGBB，透明度用背景不透明度", null, null);
+        // 第三参数是 allowEmpty，最后参数是颜色文本语义 —— 必须与迁移前 ValidateColorBox 的
+        // 调用点一一对应：前景 / 背景 / 预览底色只收 7 位（透明度走背景不透明度），
+        // 其它令牌允许留空表示「派生 / 跟随」。
+        AddColorMirror("文字颜色", FgBox.Picker, false, "7 位 #RRGGBB", null, null, ColorTextMode.StrictRgb);
+        AddColorMirror("背景色", BgBox.Picker, false, "7 位 #RRGGBB，透明度用背景不透明度", null, null, ColorTextMode.StrictRgb);
         AddColorMirror("强调色", null, false, "#RRGGBB / #AARRGGBB；选中态、主按钮与强调元素",
                        s => s.Accent, (s, v) => s.Accent = v);
         AddColorMirror("危险色", null, false, "#RRGGBB / #AARRGGBB；错误文字与危险按钮",
                        s => s.Danger, (s, v) => s.Danger = v);
-        AddColorMirror("成功色", SuccessColorBox, true, "空 = 沿用强调色", null, null);
-        AddColorMirror("警告色", WarningColorBox, true, "空 = 前景色 90%", null, null);
-        AddColorMirror("进度条颜色", ProgressColorBox, true, "空 = 跟随强调色", null, null);
+        AddColorMirror("成功色", SuccessColorBox.Picker, true, "空 = 沿用强调色", null, null);
+        AddColorMirror("警告色", WarningColorBox.Picker, true, "空 = 前景色 90%", null, null);
+        AddColorMirror("进度条颜色", ProgressColorBox.Picker, true, "空 = 跟随强调色", null, null);
         AddColorMirror("弱化色", null, true, "空 = 前景色 45%", s => s.Muted, (s, v) => s.Muted = v);
         AddColorMirror("边框色", null, true, "空 = 前景色 10%", s => s.Border, (s, v) => s.Border = v);
         AddColorMirror("面板色", null, true, "空 = 前景色 4.5%", s => s.Panel, (s, v) => s.Panel = v);
         AddColorMirror("滚动条", null, true, "空 = 前景色 18%", s => s.Scrollbar, (s, v) => s.Scrollbar = v);
         AddColorMirror("滚动条悬停", null, true, "空 = 前景色 40%", s => s.ScrollbarHot, (s, v) => s.ScrollbarHot = v);
-        AddColorMirror("描边颜色", OutlineColorBox, true, "空 = 不描边", null, null);
-        AddColorMirror("边缘条颜色", EdgeBarColorBox, true, "空 = 跟随强调色", null, null);
-        AddColorMirror("预览底色", ThemePreviewBgBox, false, "设置窗主题缩略图的衬底色", null, null);
+        AddColorMirror("描边颜色", OutlineColorBox.Picker, true, "空 = 不描边", null, null);
+        AddColorMirror("边缘条颜色", EdgeBarColorBox.Picker, true, "空 = 跟随强调色", null, null);
+        AddColorMirror("预览底色", ThemePreviewBgBox.Picker, false, "设置窗主题缩略图的衬底色", null, null, ColorTextMode.StrictRgb);
     }
 
     /// <summary>
     /// 一行映射：建行、接线、初始回填。
     /// 有原控件时，双向同步都在这里统一处理，别的文件不需要为每种颜色各写一份事件。
+    ///
+    /// 行宽 / 外边距沿用迁移前的镜像行（248 + 右 12 / 下 8），WrapPanel 的三列几何不变；
+    /// 差别只是取色按钮从 22px 的「…」换成 CardColorPicker 自带的「选择…」，
+    /// 输入框因此收窄（这是 Task 6 接受的可视代价）。
     /// </summary>
-    void AddColorMirror(string label, TextBox source, bool allowEmpty, string hint,
-                        Func<StyleSettings, string> read, Action<StyleSettings, string> write)
+    void AddColorMirror(string label, CardColorPicker source, bool allowEmpty, string hint,
+                        Func<StyleSettings, string> read, Action<StyleSettings, string> write,
+                        ColorTextMode mode = ColorTextMode.Flexible)
     {
         if (ColorsPanel is null) return;
 
-        var row = new SettingsColorRow(label, hint);
+        var row = new CardColorPicker(label, "")
+        {
+            Margin = new Thickness(0, 0, 12, 8),
+            AllowEmpty = allowEmpty,
+            Hint = hint,
+            Mode = mode,
+            Layout = ColorFieldLayout.Fixed248,
+            Dark = _settingsDark,
+        };
         _colorFields.Add(new ColorField { Row = row, Source = source, Read = read, Write = write });
         ColorsPanel.Children.Add(row);
 
-        row.Box.TextChanged += (s, e) =>
+        row.ValueChanged += value =>
         {
-            // 校验表现与原控件一致：非法值标红 + ToolTip；合法后恢复本行的提示文案。
-            ValidateColorBox(row.Box, allowEmpty);
-            if (row.Box.ToolTip is null) row.Box.ToolTip = hint;
-
             if (_colorSyncing) return;
 
             if (source is null)
             {
                 // 原来没有 UI 的令牌：即时写进工作副本，主题缩略图才跟手（ReadUi 会再统一收一次，幂等）。
-                // 非法 / 空值由之后 s.Normalize() 的 NormalizeColorToken 兜底，不会把坏值落盘。
+                // ValueChanged 只给归一化后的合法值；空串在这里也合法（AllowEmpty），由 s.Normalize() 兜底。
                 if (write is not null && _working is not null && _working.Style is not null)
-                    write(_working.Style, (row.Box.Text ?? "").Trim());
+                    write(_working.Style, value);
 
                 // 再补上原控件那条事件链：标脏、刷新预览、主题名失效。
                 // LoadUi 回填时 _suppress 为真，UiChanged 会自己早退，不会误标脏。
@@ -800,34 +808,39 @@ public partial class SettingsWindow
                 return;
             }
 
+            // 镜像 → 原控件：写的是归一化后的合法值。CardColorPicker 的程序化赋值不会触发
+            // 自己的 ValueChanged，所以这里显式补上原控件原先由 TextChanged 承担的那一步
+            // （普通颜色标脏 / 刷新预览；预览底色写设置树 + 防抖重刷设置页资源）。
+            // _colorSyncing 只是防御性保险，和迁移前 TextChanged 的做法一致。
             _colorSyncing = true;
-            try { source.Text = row.Box.Text; }
+            try { source.Value = value; }
             finally { _colorSyncing = false; }
-        };
 
-        row.Picker.Click += (s, e) =>
-        {
-            string picked = PickColor(row.Box.Text);
-            if (picked is null) return;
-            row.Box.Text = picked;                    // 走上面的同步，写回原控件或等着 ReadUi 读取
-            row.Box.CaretIndex = row.Box.Text.Length;
+            if (ReferenceEquals(source, ThemePreviewBgBox.Picker))
+                ThemePreviewBgChanged(value);
+            else
+                UiChanged();
         };
 
         if (source is null) return;
 
-        source.TextChanged += (s, e) =>
+        // 原控件 → 镜像：只跟用户操作，程序化回填统一走 LoadColorFields（见下）。
+        source.ValueChanged += value =>
         {
             if (_colorSyncing) return;
             _colorSyncing = true;
-            try { row.SetTextQuietly(source.Text); }
+            try { row.Value = value; }
             finally { _colorSyncing = false; }
         };
-        row.SetTextQuietly(source.Text);
+        row.Value = source.Value;
     }
 
     /// <summary>
-    /// LoadUi 末尾的配色回填：没有原控件的行从设置树取当前值；
-    /// 有原控件的行在 LoadUi 给原控件赋值时已由 TextChanged 同步，不需要再动。
+    /// 配色回填：有原控件的行读原控件，没有的从设置树取值。
+    ///
+    /// 迁移前有原控件的行靠 TextBox.TextChanged 在 LoadUi 赋值时自动同步；CardColorPicker 的
+    /// 程序化 <see cref="CardColorPicker.Value"/> 不会触发 ValueChanged，所以 LoadUi / 套主题 /
+    /// 还原默认结束时必须显式走一遍这里，否则镜像会停在旧值。
     /// </summary>
     void LoadColorFields()
     {
@@ -839,9 +852,10 @@ public partial class SettingsWindow
         {
             foreach (ColorField field in _colorFields)
             {
-                if (field.Source is not null || field.Read is null) continue;
-                field.Row.SetTextQuietly(field.Read(_working.Style));
-                field.Row.RefreshSwatch();
+                string value = field.Source is not null
+                    ? field.Source.Value
+                    : field.Read is null ? "" : field.Read(_working.Style);
+                field.Row.Value = value ?? "";
             }
         }
         finally
@@ -862,7 +876,25 @@ public partial class SettingsWindow
         foreach (ColorField field in _colorFields)
         {
             if (field.Source is not null || field.Write is null) continue;
-            field.Write(s.Style, (field.Row.Box.Text ?? "").Trim());
+            field.Write(s.Style, (field.Row.Text ?? "").Trim());
         }
+    }
+
+    /// <summary>
+    /// 设置页明暗切换后让颜色行的取色器跟着换皮肤。取色器在点击那一刻读 <c>Dark</c>，
+    /// 所以只在切换点统一同步一次，不挂到每个控件自己的 Loaded 上。
+    /// 8 个原位置的颜色行与 15 行镜像都在这里收口，避免两处各写一份。
+    /// </summary>
+    void SyncColorPickerDark()
+    {
+        ThemePreviewBgBox.Dark = _settingsDark;
+        FgBox.Dark = _settingsDark;
+        BgBox.Dark = _settingsDark;
+        OutlineColorBox.Dark = _settingsDark;
+        EdgeBarColorBox.Dark = _settingsDark;
+        SuccessColorBox.Dark = _settingsDark;
+        WarningColorBox.Dark = _settingsDark;
+        ProgressColorBox.Dark = _settingsDark;
+        foreach (ColorField field in _colorFields) field.Row.Dark = _settingsDark;
     }
 }

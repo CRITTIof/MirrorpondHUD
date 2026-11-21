@@ -443,10 +443,12 @@ public partial class SettingsWindow : Window
         FontSizeSlider.ValueChanged += (s, e) => UiChanged();
         BoldCheck.Checked += (s, e) => UiChanged();
         BoldCheck.Unchecked += (s, e) => UiChanged();
-        FgBox.TextChanged += (s, e) => UiChanged();
-        FgBox.TextChanged += (s, e) => ValidateColorBox(FgBox, false);
-        BgBox.TextChanged += (s, e) => UiChanged();
-        BgBox.TextChanged += (s, e) => ValidateColorBox(BgBox, false);
+        // 颜色输入已由 CardColorPicker 自己校验 / 标红 / 归一化：这里只订阅「值真的变了」用于标脏，
+        // 原来每个控件各挂一条 ValidateColorBox 的写法随旧颜色行一起删除。
+        FgBox.ValueChanged += _ => UiChanged();
+        BgBox.ValueChanged += _ => UiChanged();
+        // 预览底色除了标脏还要改写设置页资源（防抖见 Theme.cs），事件在那边单独处理。
+        ThemePreviewBgBox.ValueChanged += ThemePreviewBgChanged;
         BgOpacitySlider.ValueChanged += (s, e) => UiChanged();
         AcrylicCheck.Checked += (s, e) => { UiChanged(); UpdateGlassUiState(); UpdateContextUiState(); };
         AcrylicCheck.Unchecked += (s, e) => { UiChanged(); UpdateGlassUiState(); UpdateContextUiState(); };
@@ -465,9 +467,8 @@ public partial class SettingsWindow : Window
         EdgeBarWipeCheck.Checked += (s, e) => UiChanged();
         EdgeBarWipeCheck.Unchecked += (s, e) => UiChanged();
         EdgeBarWidthSlider.ValueChanged += (s, e) => UiChanged();
-        EdgeBarColorBox.TextChanged += (s, e) => UiChanged();
-        ProgressColorBox.TextChanged += (s, e) => UiChanged();
-        ProgressColorBox.TextChanged += (s, e) => ValidateColorBox(ProgressColorBox, true);
+        EdgeBarColorBox.ValueChanged += _ => UiChanged();
+        ProgressColorBox.ValueChanged += _ => UiChanged();
         ShadowCheck.Checked += (s, e) => UiChanged();
         ShadowCheck.Unchecked += (s, e) => UiChanged();
         IntroCheck.Checked += (s, e) => { UiChanged(); UpdateContextUiState(); };
@@ -513,15 +514,12 @@ public partial class SettingsWindow : Window
         LoopAmplitudeSlider.ValueChanged += (s, e) => UiChanged();
         PulseThicknessSlider.ValueChanged += (s, e) => UiChanged();
         ScanlineThicknessSlider.ValueChanged += (s, e) => UiChanged();
-        SuccessColorBox.TextChanged += (s, e) => UiChanged();
-        SuccessColorBox.TextChanged += (s, e) => ValidateColorBox(SuccessColorBox, true);
-        WarningColorBox.TextChanged += (s, e) => UiChanged();
-        WarningColorBox.TextChanged += (s, e) => ValidateColorBox(WarningColorBox, true);
+        SuccessColorBox.ValueChanged += _ => UiChanged();
+        WarningColorBox.ValueChanged += _ => UiChanged();
 
         OutlineCheck.Checked += (s, e) => { UiChanged(); UpdateContextUiState(); };
         OutlineCheck.Unchecked += (s, e) => { UiChanged(); UpdateContextUiState(); };
-        OutlineColorBox.TextChanged += (s, e) => UiChanged();
-        OutlineColorBox.TextChanged += (s, e) => ValidateColorBox(OutlineColorBox, true);
+        OutlineColorBox.ValueChanged += _ => UiChanged();
         OutlineSlider.ValueChanged += (s, e) => UiChanged();
         ImagePathBox.TextChanged += (s, e) => { UiChanged(); UpdateContextUiState(); };
         ImageOpacitySlider.ValueChanged += (s, e) => UiChanged();
@@ -612,29 +610,6 @@ public partial class SettingsWindow : Window
         }
     }
 
-    /// <summary>颜色框就地校验：非法值标红并给 ToolTip，不必等到保存才在底部报错。</summary>
-    void ValidateColorBox(TextBox box, bool allowEmpty)
-    {
-        if (box is null) return;
-
-        string text = (box.Text ?? "").Trim();
-        bool ok = allowEmpty
-            ? text.Length == 0 || Settings.IsColorToken(text)
-            : Settings.IsHexColor(text);
-
-        if (ok)
-        {
-            box.ClearValue(Control.BorderBrushProperty);
-            box.ToolTip = null;
-            return;
-        }
-
-        box.BorderBrush = FindResource("Danger") as Brush;
-        box.ToolTip = allowEmpty
-            ? "留空，或填 #RRGGBB / #AARRGGBB"
-            : "需要 7 位 #RRGGBB（透明度请用背景不透明度）";
-    }
-
     /// <summary>热键框就地校验；空串表示不启用，属于合法值。</summary>
     void ValidateHotkeyBox(TextBox box)
     {
@@ -716,6 +691,10 @@ public partial class SettingsWindow : Window
     /// <summary>2.46.1：设置页外观包 → 调色板 + 几何令牌 + recipe；只改资源，不重建窗口。</summary>
     void ApplySettingsAppearance()
     {
+        // 取色器的明暗只在点击那一刻读取：必须放在三元组早退之前，
+        // 否则「只切明暗、不换外观包」时颜色行的取色器会停在旧皮肤。
+        SyncColorPickerDark();
+
         SettingsAppearancePack pack = _settingsAppearancePack ?? SettingsAppearanceCatalog.Find("endfield");
 
         // P1-04：三元组没变就直接返回。外观包 / 明暗 / 预览底色是这套资源的全部输入，
@@ -939,4 +918,76 @@ public partial class SettingsWindow : Window
     static int ParseInt(string text, int fallback) => int.TryParse((text ?? "").Trim(), NumberStyles.Integer, CultureInfo.CurrentCulture, out var v) ? v : fallback;
 
     static double ParseDouble(string text, double fallback) => double.TryParse((text ?? "").Trim(), NumberStyles.Float, CultureInfo.CurrentCulture, out var v) ? v : fallback;
+}
+
+/// <summary>
+/// XAML 里 8 组颜色行的宿主外壳（Task 6）。
+///
+/// UiKit 的 <see cref="CardColorPicker"/> 只提供带可选参数的构造函数，编译期 XAML 要求真正的
+/// 无参构造；Task 6 的文件范围不含 UiKit，所以在这里放一个只做转发的宿主外壳：视觉、校验、
+/// 取色与事件全部由内部的 <see cref="CardColorPicker"/> 提供，x:Name 仍落在宿主控件上，
+/// ReadUi 与 UpdateSwatches 继续走原来的 <c>.Text</c> 调用点，不需要改动其它 partial 文件。
+/// </summary>
+public sealed class ColorPickerField : Grid
+{
+    readonly CardColorPicker _picker = new(null, "");
+
+    public ColorPickerField()
+    {
+        Children.Add(_picker);
+    }
+
+    /// <summary>实际控件：镜像行同步与明暗切换仍按 CardColorPicker 处理。</summary>
+    public CardColorPicker Picker => _picker;
+
+    /// <summary>与 CardColorPicker.Text 同一语义（Task 3 的兼容别名）。</summary>
+    public string Text
+    {
+        get => _picker.Text;
+        set => _picker.Text = value;
+    }
+
+    public string Value
+    {
+        get => _picker.Value;
+        set => _picker.Value = value;
+    }
+
+    public event Action<string> ValueChanged
+    {
+        add => _picker.ValueChanged += value;
+        remove => _picker.ValueChanged -= value;
+    }
+
+    public bool Dark
+    {
+        get => _picker.Dark;
+        set => _picker.Dark = value;
+    }
+
+    public bool AllowEmpty
+    {
+        get => _picker.AllowEmpty;
+        set => _picker.AllowEmpty = value;
+    }
+
+    public string Hint
+    {
+        get => _picker.Hint;
+        set => _picker.Hint = value;
+    }
+
+    public ColorTextMode Mode
+    {
+        get => _picker.Mode;
+        set => _picker.Mode = value;
+    }
+
+    public ColorFieldLayout Layout
+    {
+        get => _picker.Layout;
+        set => _picker.Layout = value;
+    }
+
+    public bool IsValid => _picker.IsValid;
 }
