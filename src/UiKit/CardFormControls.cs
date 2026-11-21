@@ -796,10 +796,9 @@ public sealed class CardColorPicker : Grid, ICardFormControl
     }
 
     /// <summary>
-    /// 设置页布局的样式：清掉卡片调色板的本地值，让宿主 Theme.xaml 的隐式 TextBox / Button 样式
-    /// 接管颜色、字体、模板与焦点描边。只在 Fixed248 使用 —— 卡片插件没有设置页令牌，
-    /// 继续走 <see cref="ApplyCardStyling"/>；本地值与宿主样式混用还会让 Task 7 的
-    /// SettingsColor* 部件样式被压死。
+    /// 设置页布局的样式：清掉卡片调色板的本地值；具名部件样式存在时挂 DynamicResource，
+    /// 不存在时显式套宿主隐式 TextBox / Button 样式（WPF 隐式样式不匹配派生类）。只在
+    /// Fixed248 使用 —— 卡片插件没有设置页令牌，继续走 <see cref="ApplyCardStyling"/>。
     /// </summary>
     void ApplyHostStyling()
     {
@@ -832,17 +831,29 @@ public sealed class CardColorPicker : Grid, ICardFormControl
     void InstallHostStyleKeys()
     {
         ApplyHostStyling();
-        SetStyleIfAvailable(_label, SettingsControlStyles.ColorLabel);
-        SetStyleIfAvailable(_preview, SettingsControlStyles.ColorSwatch);
-        SetStyleIfAvailable(_box, SettingsControlStyles.ColorInput);
-        SetStyleIfAvailable(_picker, SettingsControlStyles.ColorPickerButton);
+        SetStyleIfAvailable(_label, SettingsControlStyles.ColorLabel, null);
+        SetStyleIfAvailable(_preview, SettingsControlStyles.ColorSwatch, null);
+        SetStyleIfAvailable(_box, SettingsControlStyles.ColorInput, typeof(TextBox));
+        SetStyleIfAvailable(_picker, SettingsControlStyles.ColorPickerButton, typeof(Button));
     }
 
-    static void SetStyleIfAvailable(FrameworkElement element, string key)
+    static void SetStyleIfAvailable(FrameworkElement element, string key, Type fallbackTargetType)
     {
-        if (element.TryFindResource(key) is Style style && style.TargetType.IsAssignableFrom(element.GetType()))
+        if (element.TryFindResource(key) is Style style &&
+            (style.TargetType is null || style.TargetType.IsAssignableFrom(element.GetType())))
         {
             element.SetResourceReference(FrameworkElement.StyleProperty, key);
+            return;
+        }
+
+        // 具名 SettingsColorInput 在 Task 7 之前还不存在；WPF 的隐式样式只按“确切类型”匹配，
+        // CardTextBox 不会命中 TargetType=TextBox 的隐式样式，所以这里必须显式取宿主基础样式
+        // 赋给派生控件，否则 Fixed248 会退回 Aero2 白框。
+        if (fallbackTargetType is not null &&
+            Application.Current?.TryFindResource(fallbackTargetType) is Style fallback &&
+            (fallback.TargetType is null || fallback.TargetType.IsAssignableFrom(element.GetType())))
+        {
+            element.Style = fallback;
             return;
         }
 
