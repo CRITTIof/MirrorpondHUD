@@ -565,23 +565,61 @@ public sealed class CardNumberInput : Grid, ICardFormControl
     }
 }
 
-/// <summary>主题化颜色选择：标题 + 色块预览 + #AARRGGBB 输入。</summary>
+/// <summary>
+/// 颜色行的两种布局。
+/// <see cref="Adaptive"/> 保持卡片设置沿用的三列（标题 / 色块 / 输入框），不加取色按钮，
+/// 避免插件卡片的行宽与列顺序被设置页需求带着变；<see cref="Fixed248"/> 是宿主设置页的固定行：
+/// 宽 248、标题列 76，色块在输入框右侧，最右是「选择…」按钮，与迁移前的 SettingsColorRow 对齐。
+/// </summary>
+public enum ColorFieldLayout
+{
+    /// <summary>卡片表单布局：标题 + 色块 + 输入框（Task 3 之前的列顺序）。</summary>
+    Adaptive,
+
+    /// <summary>设置页布局：宽 248，色块在输入框右侧，最右为取色按钮。</summary>
+    Fixed248,
+}
+
+/// <summary>
+/// 主题化颜色选择：标题 + 色块预览 + 颜色文本输入，并可打开宿主取色器。
+///
+/// 颜色文本的合法性只走 <see cref="CardPalette.TryNormalizeColorText"/> 这一个出口，本控件不复制
+/// 十六进制解析：输入框能提交的写法、色块显示的颜色、回调给设置树的值必须来自同一条规则，
+/// 否则又会出现「输入框接受、落盘被改写成另一个颜色」的历史问题（W5-06）。
+/// </summary>
 public sealed class CardColorPicker : Grid, ICardFormControl
 {
+    const double FixedWidth = 248;
+    const double FixedLabelWidth = 76;
+
     readonly TextBlock _label;
     readonly Border _preview;
     readonly CardTextBox _box;
+    readonly Button _picker;
     bool _updating;
+    bool _isValid;
+    bool _allowEmpty;
+    string _hint = "";
+    ColorTextMode _mode = ColorTextMode.Flexible;
+    ColorFieldLayout _layout = ColorFieldLayout.Adaptive;
+    StyleSettings _style;
+    double _cornerRadius = 8;
     Color _foreground = CardPalette.FallbackForeground;
     Color _danger = Color.FromRgb(0xD1, 0x43, 0x43);
 
     public CardColorPicker(string label = null, string value = "#FF2F6FEB")
     {
-        ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        // 四列常驻，Adaptive / Fixed248 只换列宽与子元素所在列：面板切换布局时不重建可视树，
+        // 截图与自检拿到的始终是同一个实例，输入框里的文本也不会因为重挂父级而丢失。
+        for (int i = 0; i < 4; i++)
+            ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
-        _label = new TextBlock { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) };
+        _label = new TextBlock
+        {
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0, 0, 8, 0),
+            TextTrimming = TextTrimming.CharacterEllipsis
+        };
         Children.Add(_label);
 
         _preview = new Border
@@ -590,17 +628,41 @@ public sealed class CardColorPicker : Grid, ICardFormControl
             Height = 20,
             CornerRadius = new CornerRadius(4),
             BorderThickness = new Thickness(1),
-            Margin = new Thickness(0, 0, 8, 0),
             VerticalAlignment = VerticalAlignment.Center
         };
-        SetColumn(_preview, 1);
         Children.Add(_preview);
 
         _box = new CardTextBox { MinHeight = 30, Padding = new Thickness(8, 3, 8, 3) };
-        _box.TextChanged += (s, e) => UpdatePreview();
-        SetColumn(_box, 2);
+        _box.TextChanged += (s, e) => RefreshValidation(!_updating);
+        // 失焦 / Enter 才把文本回填成规范写法：逐键补 #、转大写会抢光标，
+        // 用户在中间插入字符时尤其明显；回调值在 TextChanged 阶段已经是归一化结果。
+        _box.LostFocus += (s, e) => CommitNormalize();
+        _box.PreviewKeyDown += OnBoxPreviewKeyDown;
         Children.Add(_box);
 
+        _picker = new Button
+        {
+            Content = "选择…",
+            Padding = new Thickness(8, 3, 8, 3),
+            Margin = new Thickness(8, 0, 0, 0),
+            MinHeight = 26,
+            VerticalAlignment = VerticalAlignment.Center,
+            ToolTip = "选择颜色"
+        };
+        _picker.Click += OnPickerClick;
+        Children.Add(_picker);
+
+        // 取色器必须挂在宿主 Window 上才能模态；控件脱离窗口（卡片自检 / 离屏预览）时
+        // 直接禁用按钮并留日志，而不是等用户点了才抛异常或静默无反应。
+        // 固定布局还要等进入可视树后再解析宿主的 Settings* 部件样式（见 InstallHostStyleKeys）：
+        // 资源不存在时保留隐式样式，不能用未解析的 DynamicResource 把隐式样式顶掉。
+        Loaded += (s, e) =>
+        {
+            UpdatePickerAvailability();
+            if (_layout == ColorFieldLayout.Fixed248) InstallHostStyleKeys();
+        };
+
+        ApplyLayout();
         Label = label;
         Value = value;
         ApplyStyle(null, 8);
@@ -610,53 +672,379 @@ public sealed class CardColorPicker : Grid, ICardFormControl
 
     public string Label
     {
-        get => _label.Text ?? ""; set => _label.Text = value ?? "";
+        get => _label.Text ?? "";
+        set
+        {
+            _label.Text = value ?? "";
+            ApplyLayout();
+        }
     }
 
     public string Value
     {
         get => _box.Text ?? "";
+        set => SetValueText(value, false);
+    }
+
+    /// <summary>
+    /// <see cref="Value"/> 的兼容别名：Task 6 迁移宿主颜色行时保留原 TextBox 的 <c>x:Name</c>，
+    /// code-behind 继续写 <c>.Text</c>。读写都落到同一个值，不出现两套语义。
+    /// </summary>
+    public string Text
+    {
+        get => Value;
+        set => Value = value;
+    }
+
+    /// <summary>空串是否合法（设置页「空 = 派生 / 跟随」的颜色令牌）。</summary>
+    public bool AllowEmpty
+    {
+        get => _allowEmpty;
         set
         {
-            _updating = true;
-            try { _box.Text = value ?? ""; }
-            finally { _updating = false; }
-            UpdatePreview();
+            if (_allowEmpty == value) return;
+            _allowEmpty = value;
+            RefreshValidation(false);
         }
     }
+
+    /// <summary>
+    /// 行内说明：作为输入框 / 色块的 ToolTip（迁移前 SettingsColorRow 的 hover 提示），
+    /// 空值合法时也用它解释「空 = 派生 / 跟随」。
+    /// </summary>
+    public string Hint
+    {
+        get => _hint;
+        set
+        {
+            _hint = value ?? "";
+            RefreshValidation(false);
+        }
+    }
+
+    /// <summary>取色器明暗：设置窗传入当前设置窗明暗，卡片里保持明亮。</summary>
+    public bool Dark { get; set; }
+
+    /// <summary>颜色文本语义；严格模式只收 6 位，避免 alpha 被静默改写成另一种颜色。</summary>
+    public ColorTextMode Mode
+    {
+        get => _mode;
+        set
+        {
+            if (_mode == value) return;
+            _mode = value;
+            RefreshValidation(false);
+        }
+    }
+
+    public ColorFieldLayout Layout
+    {
+        get => _layout;
+        set
+        {
+            if (_layout == value) return;
+            _layout = value;
+            ApplyLayout();
+        }
+    }
+
+    /// <summary>取色按钮：宿主可挂额外行为（例如联动外观预览）。取消取色不会写值。</summary>
+    public Button PickerButton => _picker;
+
+    /// <summary>
+    /// 当前输入是否合法（已计入 <see cref="AllowEmpty"/> 的空值与 <see cref="Mode"/>）。
+    /// 宿主设置页的 ValidateColorBox 迁移后直接读它，不再复制长度 / 十六进制判断。
+    /// </summary>
+    public bool IsValid => _isValid;
 
     public CardTextBox InnerTextBox => _box;
 
     public void ApplyStyle(StyleSettings style, double cornerRadius)
     {
-        StyleSettings s = style ?? new StyleSettings();
+        _style = style ?? new StyleSettings();
+        _cornerRadius = cornerRadius;
+        _danger = ThemeResolver.Resolve(_style).Danger;
+
+        // Fixed248 是设置页布局：字体 / 颜色必须由宿主隐式样式与 Settings* 部件样式决定。
+        // 这里只保存取色器要用的字体，不能把卡片调色板的本地值盖到宿主控件上（浅色设置页会白字）。
+        if (_layout == ColorFieldLayout.Adaptive) ApplyCardStyling();
+        else RefreshValidation(false);
+    }
+
+    /// <summary>卡片布局的原始视觉：标题 / 色块 / 输入框全部走 StyleSettings 调色板。</summary>
+    void ApplyCardStyling()
+    {
+        StyleSettings s = _style ?? new StyleSettings();
         ThemeTokens tokens = ThemeResolver.Resolve(s);
         Color foreground = CardPalette.TryColor(s.Foreground, CardPalette.FallbackForeground);
         FontFamily family = CardPalette.ResolveFont(s.FontFamily);
 
+        _label.ClearValue(TextBlock.ForegroundProperty);
         _label.FontFamily = family;
         _label.FontSize = Math.Max(10, s.FontSize - 1);
         _label.Foreground = CardPalette.Brush(foreground, 0.72);
+
         _foreground = foreground;
         _danger = tokens.Danger;
-        _preview.BorderBrush = CardPalette.Brush(foreground, 0.24);
-        _box.ApplyStyle(s, cornerRadius);
-        UpdatePreview();
+
+        // 宿主模式清掉过 CardTextBox 的默认几何，切回卡片布局时补回来。
+        _box.BorderThickness = new Thickness(1);
+        _box.Padding = new Thickness(8, 3, 8, 3);
+        _box.VerticalContentAlignment = VerticalAlignment.Center;
+        _box.ApplyStyle(s, _cornerRadius);
+        RefreshValidation(false);
     }
 
-    void UpdatePreview()
+    /// <summary>
+    /// 设置页布局的样式：清掉卡片调色板的本地值，让宿主 Theme.xaml 的隐式 TextBox / Button 样式
+    /// 接管颜色、字体、模板与焦点描边。只在 Fixed248 使用 —— 卡片插件没有设置页令牌，
+    /// 继续走 <see cref="ApplyCardStyling"/>；本地值与宿主样式混用还会让 Task 7 的
+    /// SettingsColor* 部件样式被压死。
+    /// </summary>
+    void ApplyHostStyling()
     {
-        if (TryParseColor(_box.Text, out var color))
+        _label.ClearValue(TextBlock.FontFamilyProperty);
+        _label.ClearValue(TextBlock.FontSizeProperty);
+        _label.ClearValue(TextBlock.ForegroundProperty);
+        // 迁移前的 SettingsColorRow 标题用次要文字色；资源不存在时保持继承，不落成默认黑字。
+        if (TryFindResource("TextSecondary") is Brush)
+            _label.SetResourceReference(TextBlock.ForegroundProperty, "TextSecondary");
+
+        _box.ClearValue(Control.TemplateProperty);
+        _box.ClearValue(Control.ForegroundProperty);
+        _box.ClearValue(Control.BackgroundProperty);
+        _box.ClearValue(Control.BorderBrushProperty);
+        _box.ClearValue(Control.BorderThicknessProperty);
+        _box.ClearValue(Control.PaddingProperty);
+        _box.ClearValue(Control.FontFamilyProperty);
+        _box.ClearValue(Control.FontSizeProperty);
+        _box.ClearValue(Control.VerticalContentAlignmentProperty);
+        _box.ClearValue(TextBoxBase.CaretBrushProperty);
+        _box.ClearValue(TextBoxBase.SelectionBrushProperty);
+
+        RefreshValidation(false);
+    }
+
+    /// <summary>
+    /// 只在宿主确实定义了部件样式时才挂 DynamicResource：未解析的动态 Style 会压制隐式样式，
+    /// 让按钮 / 输入框退回系统模板（探针已验证）。资源缺失时保持 Style 为空，由隐式样式托底。
+    /// </summary>
+    void InstallHostStyleKeys()
+    {
+        ApplyHostStyling();
+        SetStyleIfAvailable(_label, SettingsControlStyles.ColorLabel);
+        SetStyleIfAvailable(_preview, SettingsControlStyles.ColorSwatch);
+        SetStyleIfAvailable(_box, SettingsControlStyles.ColorInput);
+        SetStyleIfAvailable(_picker, SettingsControlStyles.ColorPickerButton);
+    }
+
+    static void SetStyleIfAvailable(FrameworkElement element, string key)
+    {
+        if (element.TryFindResource(key) is Style style && style.TargetType.IsAssignableFrom(element.GetType()))
         {
-            _preview.Background = CardPalette.Brush(color);
-            _box.BorderBrush = CardPalette.Brush(_foreground, 0.24);
-            if (!_updating) RaiseValueChanged(_box.Text ?? "");
+            element.SetResourceReference(FrameworkElement.StyleProperty, key);
+            return;
+        }
+
+        element.ClearValue(FrameworkElement.StyleProperty);
+    }
+
+    void ClearHostStyleKeys()
+    {
+        _label.ClearValue(FrameworkElement.StyleProperty);
+        _preview.ClearValue(FrameworkElement.StyleProperty);
+        _box.ClearValue(FrameworkElement.StyleProperty);
+        _picker.ClearValue(FrameworkElement.StyleProperty);
+    }
+
+    /// <summary>宿主危险色优先；取不到资源时退回卡片危险色，保证非法输入始终可见。</summary>
+    Brush DangerBrush() =>
+        _layout == ColorFieldLayout.Fixed248 && TryFindResource("Danger") is Brush hostDanger
+            ? hostDanger
+            : CardPalette.Brush(_danger);
+
+    /// <summary>
+    /// 应用列布局。Fixed248 的列宽与迁移前的 SettingsColorRow 一致（76 标签 / 弹性输入 /
+    /// 20 色块 / 自适应按钮），标签为空时把标签列收成 0，让 XAML 里由外层标签承担标题的行
+    /// 仍能用满 248px；Adaptive 恢复旧三列，取色按钮折叠。
+    /// </summary>
+    void ApplyLayout()
+    {
+        bool fixedLayout = _layout == ColorFieldLayout.Fixed248;
+        bool hasLabel = !string.IsNullOrEmpty(Label);
+
+        Width = fixedLayout ? FixedWidth : double.NaN;
+        HorizontalAlignment = fixedLayout ? HorizontalAlignment.Left : HorizontalAlignment.Stretch;
+
+        _label.Visibility = hasLabel ? Visibility.Visible : Visibility.Collapsed;
+        SetColumn(_label, 0);
+        SetColumn(_preview, fixedLayout ? 2 : 1);
+        SetColumn(_box, fixedLayout ? 1 : 2);
+        SetColumn(_picker, 3);
+
+        // Adaptive 必须保持旧三列（标题 / 色块 / 输入框）：卡片插件没有宿主 Window，
+        // 也不该因为设置页需要取色按钮而把每一行拉宽。
+        ColumnDefinitions[0].Width = fixedLayout
+            ? new GridLength(hasLabel ? FixedLabelWidth : 0)
+            : GridLength.Auto;
+        ColumnDefinitions[1].Width = fixedLayout ? new GridLength(1, GridUnitType.Star) : GridLength.Auto;
+        ColumnDefinitions[2].Width = fixedLayout ? GridLength.Auto : new GridLength(1, GridUnitType.Star);
+        ColumnDefinitions[3].Width = GridLength.Auto;
+
+        _preview.Margin = fixedLayout ? new Thickness(8, 0, 0, 0) : new Thickness(0, 0, 8, 0);
+        _picker.Visibility = fixedLayout ? Visibility.Visible : Visibility.Collapsed;
+
+        // 卡片输入框固定 30 高（原行为）；设置页沿用宿主 TextBox 的自然高度，
+        // 否则迁移 15 行镜像时每行凭空长高几像素，整页布局会整体下移。
+        _box.MinHeight = fixedLayout ? 0 : 30;
+
+        if (fixedLayout)
+        {
+            ApplyHostStyling();
+            // 未进入可视树时查不到 Window 级资源；等 Loaded 再挂部件样式，期间靠系统/隐式样式。
+            if (IsLoaded) InstallHostStyleKeys();
         }
         else
         {
-            _preview.Background = Brushes.Transparent;
-            _box.BorderBrush = CardPalette.Brush(_danger);
+            ClearHostStyleKeys();
+            ApplyCardStyling();
         }
+
+        if (IsLoaded) UpdatePickerAvailability();
+        else if (fixedLayout && Window.GetWindow(this) is null) _picker.IsEnabled = false;
+    }
+
+    /// <summary>没有宿主 Window 时取色器无法模态，按钮直接禁用；原因写日志，不静默。</summary>
+    void UpdatePickerAvailability()
+    {
+        bool hasWindow = Window.GetWindow(this) is not null;
+        _picker.IsEnabled = hasWindow;
+        if (!hasWindow && _layout == ColorFieldLayout.Fixed248)
+            Log.Warn("CardColorPicker 未挂到宿主窗口，取色按钮已禁用");
+    }
+
+    void OnPickerClick(object sender, RoutedEventArgs e)
+    {
+        Window owner = Window.GetWindow(this);
+        if (owner is null)
+        {
+            UpdatePickerAvailability();
+            Log.Warn("CardColorPicker 没有宿主窗口，取色请求已忽略");
+            return;
+        }
+
+        string picked = HudColorPicker.Pick(owner, Value, Dark, _style);
+        if (picked is null) return; // 取消或取色器打不开：保持原值，绝不写设置树
+
+        SetValueText(picked, true);
+        _box.Focus();
+        _box.CaretIndex = Value.Length;
+    }
+
+    void OnBoxPreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Enter) return;
+        e.Handled = true;
+        CommitNormalize();
+    }
+
+    /// <summary>
+    /// 统一写值入口。合法值先归一化再落进输入框；非法值原样显示、标红且不回调，
+    /// 保证 ValueChanged 的订阅者拿到的永远是可落盘的规范写法。
+    /// </summary>
+    void SetValueText(string text, bool notify)
+    {
+        if (TryNormalizeText(text, out string normalized))
+        {
+            SetBoxTextQuietly(normalized);
+            RefreshValidation(notify);
+            return;
+        }
+
+        SetBoxTextQuietly(text ?? "");
+        RefreshValidation(false);
+    }
+
+    void SetBoxTextQuietly(string text)
+    {
+        _updating = true;
+        try { _box.Text = text ?? ""; }
+        finally { _updating = false; }
+    }
+
+    /// <summary>失焦 / Enter 时把输入框回填成规范写法，但不重复触发 ValueChanged（值早已按归一化回调过）。</summary>
+    void CommitNormalize()
+    {
+        if (!TryNormalizeText(_box.Text, out string normalized)) return;
+        if (string.Equals(_box.Text ?? "", normalized, StringComparison.Ordinal)) return;
+
+        SetBoxTextQuietly(normalized);
+        _box.CaretIndex = normalized.Length;
+        RefreshValidation(false);
+    }
+
+    /// <summary>唯一合法性判断：空串交给 AllowEmpty，其余全部委托 Task 2 的归一化。</summary>
+    bool TryNormalizeText(string text, out string normalized)
+    {
+        normalized = "";
+        string value = (text ?? "").Trim();
+        if (value.Length == 0) return _allowEmpty;
+        return CardPalette.TryNormalizeColorText(value, _mode, out normalized);
+    }
+
+    /// <summary>色块、描边、ToolTip 与「是否可提交」都由这里一次性刷新，避免各入口各写一套判断。</summary>
+    void RefreshValidation(bool notify)
+    {
+        bool valid = TryNormalizeText(_box.Text, out string normalized);
+        _isValid = valid;
+
+        if (valid)
+        {
+            if (_layout == ColorFieldLayout.Fixed248)
+            {
+                // 合法时清掉本地描边，交给宿主 TextBox 样式（BorderSoft + 焦点强调色）；
+                // 只有非法分支留下本地红框，合法后必须能恢复。
+                _box.ClearValue(Control.BorderBrushProperty);
+                if (TryFindResource("BorderSoft") is Brush)
+                    _preview.SetResourceReference(Border.BorderBrushProperty, "BorderSoft");
+                else
+                    _preview.BorderBrush = CardPalette.Brush(_foreground, 0.24);
+            }
+            else
+            {
+                Brush border = CardPalette.Brush(_foreground, 0.24);
+                _box.BorderBrush = border;
+                _preview.BorderBrush = border;
+            }
+
+            _preview.Background = normalized.Length > 0 && CardPalette.TryParseColorText(normalized, out Color color)
+                ? CardPalette.Brush(color)
+                : Brushes.Transparent;
+
+            string emptyTip = _hint.Length > 0 ? _hint : "空 = 派生 / 跟随";
+            _label.ToolTip = _hint.Length > 0 ? _hint : null;
+            _box.ToolTip = normalized.Length > 0 ? (_hint.Length > 0 ? _hint : normalized) : emptyTip;
+            _preview.ToolTip = normalized.Length > 0 ? normalized : emptyTip;
+
+            if (notify) RaiseValueChanged(normalized);
+            return;
+        }
+
+        Brush danger = DangerBrush();
+        _preview.Background = Brushes.Transparent;
+        _box.BorderBrush = danger;
+        _preview.BorderBrush = danger;
+        string message = InvalidMessage();
+        _box.ToolTip = message;
+        _preview.ToolTip = message;
+        _label.ToolTip = _hint.Length > 0 ? _hint : null;
+    }
+
+    string InvalidMessage()
+    {
+        if (_allowEmpty)
+            return _mode == ColorTextMode.StrictRgb ? "留空，或填 6 位 #RRGGBB" : "留空，或填 #RRGGBB / #AARRGGBB";
+        return _mode == ColorTextMode.StrictRgb ? "需要 6 位 #RRGGBB" : "需要 #RRGGBB / #AARRGGBB";
     }
 
     void RaiseValueChanged(string value)
@@ -664,12 +1052,6 @@ public sealed class CardColorPicker : Grid, ICardFormControl
         Action<string> handler = ValueChanged;
         if (handler is not null) handler(value);
     }
-
-    /// <summary>
-    /// W5-06：颜色文本校验统一走 <see cref="CardPalette.TryParseColorText"/>（可省略 <c>#</c>、
-    /// 6 位 RRGGBB 或 8 位 AARRGGBB），与系统取色器同一套规则。
-    /// </summary>
-    static bool TryParseColor(string text, out Color color) => CardPalette.TryParseColorText(text, out color);
 }
 
 /// <summary>主题化分段选择：一排可点按钮，始终只有一个选中。</summary>
@@ -944,12 +1326,19 @@ public sealed class CardSettingsForm : StackPanel, ICardFormControl
         return number;
     }
 
-    public CardColorPicker AddColor(string label, string value)
+    /// <summary>
+    /// 颜色行。<paramref name="allowEmpty"/> 打开「空 = 派生 / 跟随」，
+    /// <paramref name="mode"/> 决定是否接受 8 位 alpha；卡片表单沿用无参 <see cref="AddColor"/>。
+    /// </summary>
+    public CardColorPicker AddColorField(string label, string value, bool allowEmpty = false,
+                                         ColorTextMode mode = ColorTextMode.Flexible)
     {
-        var color = new CardColorPicker(null, value);
+        var color = new CardColorPicker(null, value) { AllowEmpty = allowEmpty, Mode = mode };
         AddRow(label, color);
         return color;
     }
+
+    public CardColorPicker AddColor(string label, string value) => AddColorField(label, value);
 
     public CardSegmentedControl AddSegmented(string label, params string[] options)
     {
