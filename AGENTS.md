@@ -75,6 +75,13 @@ tools\find-control.ps1 圆环 -Max 3     # 多个关键词 = 同时命中，全�
 3. 做成控件时同步更新速查表与 `docs/guides/dll-card-plugin-guide-DLL卡片插件指南.md`；
 4. 典型不要重复造：进度条、圆环、下拉、表单、对话框、Toast、列表、粒子层。
 
+设置页专有规则（2026-11-21 控件套件；棘轮 `tools/check-settings-controls.ps1`，基线 `tools/settings-control-baseline.txt`）：
+
+5. 新增设置行用 `CardSettingsForm` 的 `Add*` 或 `Card*` 控件（`CardFormRow`/`CardToggle`/`CardColorPicker` 等），不手摆 `Grid`、不直接 `new CheckBox/ComboBox/Slider`；确需特殊控件时加 `// allow-settings-control: 原因` 注释并登记例外。
+6. 新增公开 UiKit 类型必须在速查表登记（类型、`文件:行`、关键成员、状态）；设置控件还要在「设置页控件与 `Settings*` 样式 key」一节登记对应 key 与几何归属。
+7. 新增设置分区必须注册到 `SettingsSectionCatalog`（分区模块落地后按注册表加），不再往 `SettingsWindow.xaml` 添加裸 `<CheckBox`；棘轮基线只降不升。
+8. 颜色字段只用 `CardColorPicker`：不新增 `TextBox + Button Content="选择…"` 颜色行，也不在 `CardColorPicker` 之外调用 `HudColorPicker.Pick`；外观/几何口径见速查表 §4.1。
+
 完整表见 [`docs/guides/ui-control-catalog-UiKit控件速查表.md`](docs/guides/ui-control-catalog-UiKit控件速查表.md)；命令只给前 N 条命中，需要通读或查维护约定时再开原文。
 
 ## 5. 失败必须可见（最高纪律）

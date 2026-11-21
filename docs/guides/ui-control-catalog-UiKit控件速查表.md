@@ -77,15 +77,60 @@
 
 | 类型 | 文件:行 | 用途 | 关键成员 | 状态 | 结论 |
 | --- | --- | --- | --- | --- | --- |
-| `CardSettingsForm` | `CardFormControls.cs:842` | 设置区块容器：行 + 说明 + 分隔线 + 一行式 Add* 工厂 | `AddRow`、`AddText`、`AddPassword`、`AddSlider`、`AddToggle`、`AddSelect`、`AddNumber`、`AddColor`、`AddSegmented`、`AddDescription`、`AddDivider` | 🟢 | **首选**（设置窗/卡片设置都走它） |
+| `CardSettingsForm` | `CardFormControls.cs:1343` | 设置区块容器：行 + 说明 + 分隔线 + 一行式 Add* 工厂；`Profile` 决定整张表单的几何口径 | `Profile`、`AddRow`、`AddText`、`AddPassword`、`AddSlider`、`AddToggle`、`AddSelect`、`AddNumber`、`AddColorField`、`AddColor`、`AddSegmented`、`AddDescription`、`AddDivider` | 🟢 | **首选**（设置窗/卡片设置都走它；宿主设置页传 `SettingsFormProfile.SettingsPage`） |
 | `ICardFormControl` | `CardFormControls.cs:18` | 表单控件统一契约（`ApplyStyle`） | `ApplyStyle(style, cornerRadius)` | 🔵 | 新表单控件必须实现 |
-| `CardFormRow` | `CardFormControls.cs:770` | 一行：左标题 + 右内容 | `Label`、`ContentElement` | 🔵 | 用 `CardSettingsForm.AddRow` |
+| `CardFormRow` | `CardFormControls.cs:1186` | 一行：左标题 + 右内容 + 可选行内提示；标签列宽/行距/字号/提示间距由 `Profile` 决定（不再各页手摆 `Grid`） | `Label`、`Hint`、`Profile`、`ContentElement`、`ApplyStyle` | 🔵 | 用 `CardSettingsForm.AddRow`；宿主设置页必须传 `SettingsFormProfile.SettingsPage`（110/10/13） |
+| `SettingsFormProfile` | `SettingsFormProfile.cs:14` | 表单档位：标签列宽/行距/标签字号/提示间距/行内提示/宿主具名样式的唯一几何来源；属性是 `init` 的，防止共享档位被运行时改写 | `LabelWidth`、`RowSpacing`、`LabelFontSize`、`HintSpacing`、`ShowInlineHint`、`UseHostStyles`、`CardDefault`、`SettingsPage` | 🔵 | 卡片用隐式默认档位；宿主设置页显式传 `SettingsPage` |
 | `CardSlider` | `CardFormControls.cs:27` | 滑杆 + 数值显示 | `Value`、`Minimum`、`Maximum`、`Step`、`ValueFormat`、`ValueChanged` | 🔵 | 优先复用 |
-| `CardToggle` | `CardFormControls.cs:205` | 勾选框（继承 `CheckBox`）：优先套应用级全局 CheckBox Style，全局缺失时才回退自绘 18px 模板 | `Text`、`IsChecked` | 🔵 | 优先复用（设置页统一样式） |
+| `CardToggle` | `CardFormControls.cs:205` | 勾选框（继承 `CheckBox`）：只套 `Theme.xaml` 的全局 CheckBox Style（15×15、圆角 2），全局缺失时用系统默认并 `Log.Warn`，不再自绘第二套模板 | `Text`、`IsChecked`、`ApplyStyle` | 🔵 | **首选**（设置页复选框唯一路径；不要新增裸 `<CheckBox`） |
 | `CardSelect` | `CardFormControls.cs:269` | 主题化下拉（标题 + `ComboBox`） | `Label`、`ItemsSource`、`SelectedItem`、`SelectionChanged`、`InnerComboBox` | 🟢 | 优先复用 |
 | `CardNumberInput` | `CardFormControls.cs:445` | 数字输入，失焦/回车提交并夹紧 | `Value`、`Minimum`、`Maximum`、`ValueFormat`、`ValueChanged` | 🔵 | 优先复用 |
-| `CardColorPicker` | `CardFormControls.cs:539` | 颜色选择：色块预览 + `#AARRGGBB` 输入 | `Value`、`ValueChanged`、`InnerTextBox` | 🔵 | 优先复用（系统级取色用 `HudColorPicker`） |
-| `CardSegmentedControl` | `CardFormControls.cs:651` | 分段选择（一排互斥按钮，≤4 项最佳） | `Items`、`SelectedIndex`、`SelectedItem`、`SetItems`、`Select`、`SelectionChanged` | 🔵 | 优先复用 |
+| `CardColorPicker` | `CardFormControls.cs:555` | 颜色行唯一实现：标签 + 色块预览 + 颜色文本 + 可选「选择…」按钮；颜色文本归一化只走 `CardPalette.TryNormalizeColorText`，UI 不再显示会被模型丢弃的合法值 | `Value`、`ValueChanged`、`Text`、`AllowEmpty`、`Hint`、`Dark`、`Mode`、`Layout`、`PickerButton`、`EmptyPreviewBrush`、`IsValid`、`InnerTextBox`、`ApplyStyle` | 🔵 | **首选**（设置页/卡片颜色行都用它；`HudColorPicker.Pick` 只能由它调用） |
+| `ColorFieldLayout` | `CardFormControls.cs:539` | 颜色行两种布局：`Adaptive`（卡片三列）/ `Fixed248`（设置页 248 宽、标题列 76、取色按钮最右） | `Adaptive`、`Fixed248` | 🔵 | 设置页用 `Fixed248`；卡片默认 `Adaptive`，行宽不因设置页需求漂移 |
+| `CardSegmentedControl` | `CardFormControls.cs:1061` | 分段选择（一排互斥按钮，≤4 项最佳） | `Items`、`SelectedIndex`、`SelectedItem`、`SetItems`、`Select`、`SelectionChanged` | 🔵 | 优先复用 |
+
+### 4.1 设置页控件与 `Settings*` 样式 key
+
+宿主设置页的控件皮肤契约（设计 §4.1–§4.5）：默认 Style 在 `src/Ui/Theme.xaml`，
+`SettingsAppearanceRuntime` 按 `SettingsAppearanceCatalog` 的 recipe 字段整条替换同名 Style；
+外观包只改字体、前景、背景与叶子模板，**不覆盖几何**——几何只由 `SettingsFormProfile` 决定。
+
+| 部件 | Style key | 默认位置 | 外观包可定制 | 几何归属 |
+| --- | --- | --- | --- | --- |
+| 页容器 | `SettingsPageShell` | `Theme.xaml:693` | 背景、内边距 | 页面留白由页面代码给 |
+| 分区容器 | `SettingsSection` | `Theme.xaml:135` | Expander 模板、Header、Body | 分区间距固定 |
+| 表单行 | `SettingsFormRow` | `Theme.xaml:211` | 背景、边框 | `Profile.RowSpacing` |
+| 表单标签 | `SettingsFormLabel` | `Theme.xaml:216` | 字体族、前景 | `Profile.LabelWidth` / `LabelFontSize` |
+| 行内提示 | `SettingsFormHint` | `Theme.xaml:225` | 字体族、颜色 | `Profile.HintSpacing` |
+| 复选框 | `SettingsCheckBox` | `Theme.xaml:669` | 方框模板、勾选/禁用态 | 默认 15×15、圆角 2 |
+| 文本输入 | `SettingsTextInput` | `Theme.xaml:671` | TextBox 模板、内边距 | 行内宽度由 `CardSettingsForm` 给 |
+| 下拉 | `SettingsSelect` | `Theme.xaml:673` | ComboBox 模板、弹层 | 同上 |
+| 数字输入 | `SettingsNumber` | `Theme.xaml:676` | 输入框模板 | 同上 |
+| 滑杆 | `SettingsSlider` | `Theme.xaml:678` | 轨道、Thumb、刻度 | 同上 |
+| 分段选择 | `SettingsSegmented` | `Theme.xaml:681` | 按钮组、选中态 | 同上 |
+| 颜色标签 | `SettingsColorLabel` | `Theme.xaml:683` | 字体、字号、前景 | `CardColorPicker` 的 76 标题列 |
+| 色块 | `SettingsColorSwatch` | `Theme.xaml:687` | 边框、圆角、尺寸 | 色块 20×20 |
+| 颜色输入 | `SettingsColorInput` | `Theme.xaml:689` | TextBox 模板 | `Fixed248` 的弹性列 |
+| 取色按钮 | `SettingsColorPickerButton` | `Theme.xaml:691` | 「选择…」按钮 | 只在 `Fixed248` 出现 |
+| 分隔线 | `SettingsDivider` | `Theme.xaml:227` | 线宽、颜色、间距 | 行间间距由表单给 |
+
+**几何归属**（设计 §4.4）：标签列宽、行距、标签字号、提示间距与行内提示开关只由 `SettingsFormProfile` 决定，
+外观包 recipe 不得覆盖，否则切包会让 110/10/13 基线与 23 处行内说明漂移：
+
+- `SettingsFormProfile.CardDefault`：118px 标签 / 8 行距 / 12 字号 / `HintSpacing` 3 / 不显示行内提示 / `UseHostStyles=false`
+  —— 9 张内置卡的设置页只看这一档，改它会漂移所有卡片；
+- `SettingsFormProfile.SettingsPage`：110 / 10 / 13 / `HintSpacing` 10 / 显示行内提示 / `UseHostStyles=true`
+  —— `SettingsPageHost` 创建的设置分区显式传入，23 处行内说明与迁移前一致；
+- 颜色行用 `ColorFieldLayout.Fixed248`（宽 248、标题列 76、色块在输入框右侧、最右取色按钮），
+  卡片默认 `Adaptive` 不加按钮，保持插件卡片行宽与列顺序不变。
+
+**运行时分发**：`SettingsControlStyles.All`（`src/UiKit/SettingsControlStyles.cs:33`）是这 16 个 key 的唯一清单；
+`SettingsAppearanceCatalog` 的 recipe 字段（`FormRowStyle`…`PageShellStyle`，`src/Core/SettingsAppearanceCatalog.cs:42-56`）
+与上表一一对应，缺失或 `TargetType` 不符只 `Log.Warn` 并保留默认，不崩也不留半套样式。
+新增或改名 key 要同步四处：`Theme.xaml`、`SettingsControlStyles`、`SettingsAppearanceCatalog` 与本表。
+
+> 计数口径：§1 的 85 个类型与 §13 的清单是 2.49.x 口径；设置页控件套件新增的
+> `SettingsFormProfile` / `ColorFieldLayout` 先在本节登记，M1 控件目录硬门禁落地时统一重算。
 
 ## 5. 数据展示
 

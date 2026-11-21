@@ -1,0 +1,19 @@
+# 设置页控件棘轮基线（由 tools/check-settings-controls.ps1 读取）
+#
+# 格式：key=value，# 开头为注释。只降不升：
+# 迁掉一个分区/一组裸控件后，手工把数字调小并提交；数字变大说明新代码在重复造轮子。
+#
+# 统计口径（Task 1–7 迁移完成后的首次统计，Task 8 建立）：
+#   settingswindow.bare-checkbox         src/Ui/SettingsWindow.xaml 里裸 <CheckBox 的数量
+#   settingswindow.settings-color-row    src/Ui/SettingsWindow.xaml 里 SettingsColorRow 的引用数
+#   settingswindow.color-row-pick-button src/Ui/SettingsWindow.xaml 里“颜色行”的 Button Content="选择…" 数量
+#
+# 另外两类禁用模式不记基线（必须恒为 0，发现即失败）：
+#   - new SettingsColorRow（类型已删除）
+#   - src/Ui/Settings/**/*.cs 里的 new CheckBox( / new ComboBox( / new Slider(
+#   - HudColorPicker.Pick 出现在 CardColorPicker 之外（截图 CreatePanel 例外）
+#   - src/Ui/Theme.xaml 之外新增 ControlTemplate TargetType="CheckBox"
+
+settingswindow.bare-checkbox=31
+settingswindow.settings-color-row=0
+settingswindow.color-row-pick-button=0

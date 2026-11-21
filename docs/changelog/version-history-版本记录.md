@@ -1416,6 +1416,13 @@ P2 87 项与 P3 62 项覆盖玻璃线程、媒体状态机、文本布局、插�
 - 调研 `docs/research/browser-account-binding.md`：本机 Edge 运行期 Cookie 文件不可读、ABE 已启用、
   库街区 token 不走 Cookie；CDP/扩展/注入/书签脚本均不推荐或需额外用户操作，保持“打开登录页 + 复制”路径。
 
+### 设置页控件套件（内部重构）
+
+- 设置页控件收敛 Task 1–7 落地：颜色行统一 `CardColorPicker`（`Fixed248`）、`CardToggle` 只走全局 `CheckBox` 样式、
+  `SettingsColorRow` 删除；16 个 `Settings*` 部件 Style、`SettingsFormProfile`（110/10/13/10）与外观包 recipe 生效。
+  新增 `tools/check-settings-controls.ps1` 棘轮（`-ReportOnly` / `-SelfTest`），基线为裸 `<CheckBox` 31、其余为 0；
+  版本号不变（内部重构，无用户可见行为变化）。
+
 ### 版本与验证
 
 - 宿主 **2.51.0**；账号卡 **1.7.0**，歌词 1.4.0，数据 1.2.0，音频 1.0.0。
