@@ -88,7 +88,7 @@
 - `Dark`：取色模态的明暗（宿主设置窗注入；插件卡片默认 false）。
 - `PickerButton`（或 `ShowPicker`）：行尾“选择…”按钮；点击调用 `HudColorPicker.Pick(Window.GetWindow(this), Value, Dark, _style)`。
 - `Mode`：`Flexible`（6/8 位，默认）或 `StrictRgb`（严格 7 位）；校验统一走 `CardPalette.TryParseColorText(text, mode, out color)` 的新重载。
-- `Layout`：`Adaptive`（默认，卡片设置）或 `Fixed248`（宿主配色矩阵：固定 248px、色块在输入框右侧、WrapPanel 三/四列）；只影响宿主调用，不改卡片默认视觉。
+- `Layout`：`Adaptive`（默认，卡片设置，保持旧三列且不显示取色按钮）或 `Fixed248`（宿主配色矩阵：固定 248px、色块在输入框右侧、带“选择…”按钮）；只影响宿主调用，不改卡片默认视觉。插件卡片是否也显示取色按钮留后续评估。
 - `IsValid`、`ValueChanged`、`InnerTextBox` 保留。
 
 迁移：
@@ -139,9 +139,9 @@
 | 控件/部件 | Style key | 外观包可定制 |
 | --- | --- | --- |
 | 分区容器 | `SettingsSection`（已有） | Expander 模板、Header、Body |
-| 表单行 | `SettingsFormRow` | 行外边距/背景（布局由 §4.4 Profile 控制） |
-| 表单标签 | `SettingsFormLabel` | 字体、字号、前景 |
-| 行内提示 | `SettingsFormHint` | 字体、字号、颜色 |
+| 表单行 | `SettingsFormRow` | 背景/边框；行距由 §4.4 Profile 决定 |
+| 表单标签 | `SettingsFormLabel` | 字体族、前景；字号由 §4.4 Profile 决定 |
+| 行内提示 | `SettingsFormHint` | 字体族、颜色；字号与间距由 Profile 决定 |
 | 复选框 | `SettingsCheckBox` | 方框模板、勾选态、禁用态 |
 | 文本输入 | `SettingsTextInput` | TextBox 模板、内边距 |
 | 下拉 | `SettingsSelect` | ComboBox 模板、弹层 |
@@ -154,6 +154,8 @@
 | 取色按钮 | `SettingsColorPickerButton` | “选择…”按钮 |
 | 分隔线 | `SettingsDivider` | 线宽/颜色/间距 |
 | 页容器 | `SettingsPageShell` | 页面背景、内边距 |
+
+几何归属：标签列宽、行距、标签字号、提示间距与缩进由 `SettingsFormProfile` 决定；外观包 recipe 只改字体族、前景、背景与叶子模板，**不覆盖几何**。这样 110/10/13 基线与 23 处行内提示不会因切换外观包漂移；若将来确需按包改几何，必须新增显式 Profile 令牌，而不是依赖 Style setter。
 
 2. **两层策略，避免为不存在的需求重写布局**：
    - **叶子控件/可模板化控件**：`CheckBox`、`Expander`、`Button`、`TextBox`、`ComboBox`、`Slider` 本身有模板，外观包按上表 key 替换 Style/`ControlTemplate`；这是主要定制面。
@@ -360,7 +362,7 @@ public sealed class SettingsPageDefinition
 - 复选框采用 15×15 全局样式；`CardToggle` 不再自绘。
 - 颜色字段统一为 `CardColorPicker`；提交前归一化，严格/灵活模式按字段配置。
 - 配色方案迁移期保留“统一配色 + 原位置颜色行”两个编辑面，共用 `CardColorPicker`；是否合并另行 UX 评审。
-- 插件卡片设置也出现“选择…”按钮，接受统一。
+- 宿主设置页显示“选择…”按钮；插件卡片暂时保持旧三列无按钮，是否统一留后续评估（避免改变 9 张内置卡设置页视觉）。
 - 大多数分区用 `CardSettingsForm` 代码搭界面；主题/等高线预览保留自定义控件。
 - 按分区懒创建；未创建分区不提交。
 - 外观包先扩展内置 `SettingsAppearanceCatalog` 的 §4.5 部件级 recipe；组合控件保持现有布局，结构级模板（标签在上/色块在左）留阶段 4，不在 B 范围。

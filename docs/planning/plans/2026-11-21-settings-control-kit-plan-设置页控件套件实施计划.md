@@ -295,9 +295,9 @@ git commit -m "refactor(settings): keep single checkbox template"
 **Files:**
 - Delete: `src/Ui/SettingsColorRow.cs`
 - Modify: `src/Ui/SettingsWindow.Load.cs`（`BuildColorMirrors` / `AddColorMirror`，约 744–826 行）
-- Modify: `src/Ui/SettingsWindow.Appearance.cs`（`ValidateColorBox` 等）
+- Modify: `src/Ui/SettingsWindow.xaml.cs`（11 处颜色 `TextChanged` 订阅、`ValidateColorBox`，约 446–530 / 616 行）
 - Modify: `src/Ui/SettingsWindow.Theme.cs`（`Pick*ColorClick`、`PickColor`，约 825–885 行）
-- Modify: `src/Ui/SettingsWindow.xaml`（8 组颜色行：637、728、801、857、960、990、997、1016 行附近）
+- Modify: `src/Ui/SettingsWindow.xaml`（8 组颜色行：637、728、801、857、960、990、997、1016 行附近；如缺 `xmlns:ui` 映射一并补）
 - Test: 截图对比（无纯逻辑测试）
 
 **Interfaces:**
@@ -312,9 +312,9 @@ bin/Release/MirrorpondHUD.exe --screenshot-settings "%TEMP%\mp-shots\plan1-color
 
 - [ ] **Step 2: 迁移代码**
 
-- `ColorField.Row` 类型改为 `CardColorPicker`；`AddColorMirror` 创建 `CardColorPicker(label, "")`，设 `AllowEmpty`、`Hint`、`Layout=Fixed248`、`Dark`，挂 `ValueChanged` 同步到原控件/设置树。
-- `SettingsColorRow` 文件删除；`SettingsWindow.Appearance.cs` 的 `ValidateColorBox` 改为调用 `CardColorPicker.IsValid`（不再复制校验逻辑）。
-- 8 组 XAML 行：`TextBox + 选择…` 替换为 `<ui:CardColorPicker x:Name="..." Layout="Fixed248" .../>`；保留原 `x:Name`（`Text` 别名保证 code-behind 兼容），删除对应 `Click` 处理器。
+- `ColorField.Row` 类型改为 `CardColorPicker`；`AddColorMirror` 创建 `CardColorPicker(label, "")`，设 `AllowEmpty`、`Hint`、`Layout=Fixed248`、`Dark`，挂 `ValueChanged` 同步到原控件/设置树；显式设 `row.Margin = new Thickness(0,0,12,8)`，保持旧 `SettingsColorRow` 在 `WrapPanel` 里的 248px/三列几何（输入框会因“选择…”按钮收窄到约 84px，这是预期代价）。
+- `SettingsColorRow` 文件删除；`SettingsWindow.xaml.cs` 的 11 处颜色 `TextChanged` 订阅改为 `ValueChanged`（或删除，控件自己标红），`ValidateColorBox(TextBox, bool)` 删除，颜色合法性统一读 `CardColorPicker.IsValid`。
+- 8 组 XAML 行：`TextBox + 选择…` 替换为 `<ui:CardColorPicker x:Name="..." Layout="Fixed248" .../>`；保留原 `x:Name`（`Text` 别名保证 code-behind 兼容），删除对应 `Click` 处理器；若 `SettingsWindow.xaml` 没有 `ui` xmlns，补上。
 - `SettingsWindow.Theme.cs` 的 `Pick*ColorClick` 全部删除；`PickColor` 只保留给非颜色用途（若有）。
 
 - [ ] **Step 3: 构建 + 截图对比**
@@ -323,7 +323,7 @@ bin/Release/MirrorpondHUD.exe --screenshot-settings "%TEMP%\mp-shots\plan1-color
 dotnet build -c Release
 bin/Release/MirrorpondHUD.exe --screenshot-settings "%TEMP%\mp-shots\plan1-colors-after.png"
 ```
-Expected: build 0/0；外观页配色方案三/四列、248px、色块在右；除新增“选择…”按钮外无布局变化。
+Expected: build 0/0；外观页配色方案三/四列、248px、色块在右、行外边距 12/8；除新增“选择…”按钮与输入框收窄外无布局变化。
 
 - [ ] **Step 4: 跑三包外观矩阵**
 
@@ -332,7 +332,7 @@ Expected: build 0/0；外观页配色方案三/四列、248px、色块在右；�
 - [ ] **Step 5: 提交**
 
 ```bash
-git add -A src/Ui/SettingsColorRow.cs src/Ui/SettingsWindow.Load.cs src/Ui/SettingsWindow.Appearance.cs src/Ui/SettingsWindow.Theme.cs src/Ui/SettingsWindow.xaml
+git add -A src/Ui/SettingsColorRow.cs src/Ui/SettingsWindow.Load.cs src/Ui/SettingsWindow.xaml.cs src/Ui/SettingsWindow.Theme.cs src/Ui/SettingsWindow.xaml
 git commit -m "refactor(settings): migrate color rows to CardColorPicker"
 ```
 
@@ -348,6 +348,7 @@ git commit -m "refactor(settings): migrate color rows to CardColorPicker"
 
 **Interfaces:**
 - Produces: `SettingsAppearancePack` 新增 `FormRowStyle`、`FormLabelStyle`、`FormHintStyle`、`CheckBoxStyle`、`TextInputStyle`、`SelectStyle`、`NumberStyle`、`SliderStyle`、`SegmentedStyle`、`ColorLabelStyle`、`ColorSwatchStyle`、`ColorInputStyle`、`ColorPickerButtonStyle`、`DividerStyle`、`PageShellStyle`（默认值 = Task 1 的 key）；`SettingsAppearanceRuntime.Apply` 对每个 key 做 `TryFindResource` + TargetType 校验，失败 `Log.Warn` 并保留默认。
+- 几何边界：recipe 只换字体族/前景/背景/叶子模板；标签字号、行距、提示间距由 `SettingsFormProfile` 拥有，Task 7 不得把这些写进 Style setter（否则 local value 会压过 Profile，且与设计 §4.5 冲突）。
 
 - [ ] **Step 1: 写失败测试**
 
