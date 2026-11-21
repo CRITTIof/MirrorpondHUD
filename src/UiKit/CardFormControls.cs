@@ -204,6 +204,9 @@ public sealed class CardSlider : Grid, ICardFormControl
 /// <summary>主题化开关：方形勾选框 + 文案；继承 CheckBox 的 Checked/Unchecked。</summary>
 public sealed class CardToggle : CheckBox, ICardFormControl
 {
+    // 换肤每次都会走 ApplyStyle；全局样式缺失属于环境问题，只告警一次，避免刷屏。
+    static bool _warnedMissingGlobalStyle;
+
     public CardToggle(string text = null)
     {
         Content = text ?? "";
@@ -221,60 +224,22 @@ public sealed class CardToggle : CheckBox, ICardFormControl
     public void ApplyStyle(StyleSettings style, double cornerRadius)
     {
         StyleSettings s = style ?? new StyleSettings();
-        ThemeTokens tokens = ThemeResolver.Resolve(s);
         Color foreground = CardPalette.TryColor(s.Foreground, CardPalette.FallbackForeground);
 
         FontFamily = CardPalette.ResolveFont(s.FontFamily);
         FontSize = Math.Max(10, s.FontSize - 1);
         Foreground = CardPalette.Brush(foreground, 0.92);
 
-        // P9：设置页里的 CheckBox 有全局样式（15px 方框、选中填 Accent）。
-        // 优先直接套它，卡片设置里的勾选框才会和设置窗一致；没有全局样式时
-        // 才回退到本控件原来的 18px 圆角自绘模板。
+        // P9 / Task 5：设置页复选框只保留 Theme.xaml 的全局 CheckBox 样式（15×15、圆角 2）。
+        // 这里刻意不再自绘回退模板——两套模板会让设置页和卡片设置出现两种勾选框；
+        // 取不到全局样式时宁可用系统默认外观，但缺失原因必须进日志，不静默降级。
         Style global = Application.Current?.TryFindResource(typeof(CheckBox)) as Style;
-        if (global is not null)
+        Style = global;
+        if (global is null && !_warnedMissingGlobalStyle)
         {
-            ClearValue(Control.TemplateProperty);
-            Style = global;
-            return;
+            _warnedMissingGlobalStyle = true;
+            Log.Warn("设置页复选框全局样式缺失，使用默认样式");
         }
-
-        Style = null;
-        Template = BuildToggleTemplate(
-            CardPalette.Brush(foreground, 0.24),
-            CardPalette.Brush(tokens.Accent),
-            CardPalette.Brush(tokens.Accent, 0.16),
-            CardPalette.Brush(foreground, 0.10));
-    }
-
-    static ControlTemplate BuildToggleTemplate(Brush border, Brush accent, Brush accentBg, Brush hover)
-    {
-        string xaml =
-            "<ControlTemplate xmlns=\"http://schemas.microsoft.com/winfx/2006/xaml/presentation\" " +
-            "xmlns:x=\"http://schemas.microsoft.com/winfx/2006/xaml\" TargetType=\"{x:Type CheckBox}\">" +
-            "<StackPanel Orientation=\"Horizontal\" Background=\"Transparent\">" +
-            "<Border x:Name=\"Box\" Width=\"18\" Height=\"18\" CornerRadius=\"4\" BorderThickness=\"1\" " +
-            "BorderBrush=\"" + border + "\" Background=\"Transparent\" VerticalAlignment=\"Center\">" +
-            "<TextBlock x:Name=\"Check\" Text=\"✓\" FontSize=\"12\" Foreground=\"" + accent + "\" " +
-            "HorizontalAlignment=\"Center\" VerticalAlignment=\"Center\" Visibility=\"Collapsed\"/>" +
-            "</Border>" +
-            "<ContentPresenter Margin=\"8,0,0,0\" VerticalAlignment=\"Center\"/>" +
-            "</StackPanel>" +
-            "<ControlTemplate.Triggers>" +
-            "<Trigger Property=\"IsChecked\" Value=\"True\">" +
-            "<Setter TargetName=\"Box\" Property=\"BorderBrush\" Value=\"" + accent + "\"/>" +
-            "<Setter TargetName=\"Box\" Property=\"Background\" Value=\"" + accentBg + "\"/>" +
-            "<Setter TargetName=\"Check\" Property=\"Visibility\" Value=\"Visible\"/>" +
-            "</Trigger>" +
-            "<Trigger Property=\"IsMouseOver\" Value=\"True\">" +
-            "<Setter TargetName=\"Box\" Property=\"Background\" Value=\"" + hover + "\"/>" +
-            "</Trigger>" +
-            "</ControlTemplate.Triggers>" +
-            "</ControlTemplate>";
-        // K-29：勾选框模板只由四个颜色决定。
-        return CardTemplates.Get(
-            $"CardForm.Toggle|{CardTemplates.KeyOf(border)}|{CardTemplates.KeyOf(accent)}|{CardTemplates.KeyOf(accentBg)}|{CardTemplates.KeyOf(hover)}",
-            () => (ControlTemplate)XamlReader.Parse(xaml), "开关模板");
     }
 }
 
