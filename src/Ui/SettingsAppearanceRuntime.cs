@@ -64,6 +64,13 @@ internal static class SettingsAppearanceRuntime
         [SettingsControlStyles.PageShell] = typeof(Border),
     };
 
+    /// <summary>
+    /// 生产 recipe 路由表（整分支评审 T7 测试缝）：键集必须等于
+    /// <see cref="SettingsControlStyles.All"/> 去掉 <c>SettingsSection</c>，且每个键都能经
+    /// <c>RecipeKeyOf</c> 映射到包里的对应字段。暴露为只读视图供测试锁住，运行时不允许改。
+    /// </summary>
+    internal static IReadOnlyDictionary<string, Type> RecipeTargets => _recipeTargets;
+
     /// <summary>上一次写进调色板的输入（明暗 | 外观包 id）。相同就不再重写 35 个颜色键。</summary>
     static string _paletteKey;
 

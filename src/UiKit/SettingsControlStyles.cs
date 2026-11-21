@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 
 namespace MirrorpondHUD.Ui.Controls;
@@ -29,8 +30,8 @@ public static class SettingsControlStyles
     public const string Divider = "SettingsDivider";
     public const string PageShell = "SettingsPageShell";
 
-    /// <summary>全部样式键，顺序与设置页视觉基线一致；外观包按此清单逐项覆盖。</summary>
-    public static IReadOnlyList<string> All { get; } = new[]
+    /// <summary>全部样式键，顺序与设置页视觉基线一致；外观包按此清单逐项覆盖。只读，防止调用方原地改清单。</summary>
+    public static IReadOnlyList<string> All { get; } = Array.AsReadOnly(new[]
     {
         Section,
         FormRow,
@@ -48,5 +49,5 @@ public static class SettingsControlStyles
         ColorPickerButton,
         Divider,
         PageShell,
-    };
+    });
 }

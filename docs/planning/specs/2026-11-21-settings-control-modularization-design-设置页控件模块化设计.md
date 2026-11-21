@@ -118,11 +118,12 @@
 
 `CardSettingsForm` / `CardFormRow` 当前是卡片设置口径：标签列 118px、行距 8、标签字号 12、没有行内提示位。设置页现状是标签列 110px、行距 10、标签字号 13、23 处行内说明。为了迁移后外观页像素级一致，增加一个**宿主专用档位**：
 
-- `SettingsPageFormProfile`：标签列宽 110、行距 10、标签字号 13、`HintSpacing` 10、支持行内 Hint 行；卡片默认 `HintSpacing` 3；
+- `SettingsFormProfile`：标签列宽 110、行距 10、标签字号 13、`HintSpacing` 主模式 10、`HintIndent` 110（提示对齐内容列）、支持行内 Hint 行；卡片默认 `HintSpacing` 3、`HintIndent` 0；
+  旧页的说明间距并不全是 10（还有 8 与少数自定义值），需要行级例外时用 `CardSettingsForm.AddRow(..., hintSpacing)` / `CardFormRow.HintSpacing` 逐行覆盖；
 - 仅 `SettingsPageHost` 创建的模块设置该档位；`CardSettingsForm` 默认仍是卡片口径，9 张内置卡设置页不变；
 - 颜色行用 §4.2 的 `Fixed248` 布局，保持现有配色矩阵三/四列与色块位置。
 
-这是阶段 1 的额外工作（约 1–2 天），换取“外观页截图逐字节一致、23 处说明不变 ToolTip”。如果不接受这个成本，备选是允许重建基线（见 §10.1）。
+这是阶段 1 的额外工作（约 1–2 天），换取“外观页截图逐字节一致、23 处说明保持行内”。如果不接受这个成本，备选是允许重建基线（见 §10.1）。
 
 ### 4.5 外观包与控件皮肤契约
 
@@ -141,7 +142,7 @@
 | 分区容器 | `SettingsSection`（已有） | Expander 模板、Header、Body |
 | 表单行 | `SettingsFormRow` | 背景/边框；行距由 §4.4 Profile 决定 |
 | 表单标签 | `SettingsFormLabel` | 字体族、前景；字号由 §4.4 Profile 决定 |
-| 行内提示 | `SettingsFormHint` | 字体族、颜色；字号走该 Style（12px 基线），间距由 Profile 的 `HintSpacing` 决定 |
+| 行内提示 | `SettingsFormHint` | 字体族、颜色；字号走该 Style（12px 基线），间距由 `HintSpacing` 主模式 + 行级覆盖决定，缩进由 `HintIndent` 决定 |
 | 复选框 | `SettingsCheckBox` | 方框模板、勾选态、禁用态 |
 | 文本输入 | `SettingsTextInput` | TextBox 模板、内边距 |
 | 下拉 | `SettingsSelect` | ComboBox 模板、弹层 |
@@ -155,7 +156,8 @@
 | 分隔线 | `SettingsDivider` | 线宽/颜色/间距 |
 | 页容器 | `SettingsPageShell` | 页面背景、内边距 |
 
-几何归属：标签列宽、行距、标签字号、提示间距与缩进由 `SettingsFormProfile` 决定；外观包 recipe 只改字体族、前景、背景与叶子模板，**不覆盖几何**。这样 110/10/13 基线与 23 处行内提示不会因切换外观包漂移；若将来确需按包改几何，必须新增显式 Profile 令牌，而不是依赖 Style setter。
+几何归属：标签列宽、行距、标签字号、提示间距与缩进由 `SettingsFormProfile` 决定；提示按主模式匹配、例外逐行覆盖（`CardFormRow.HintSpacing`）；
+外观包 recipe 只改字体族、前景、背景与叶子模板，**不覆盖几何**。这样 110/10/13 基线与 23 处行内提示不会因切换外观包漂移；若将来确需按包改几何，必须新增显式 Profile 令牌，而不是依赖 Style setter。
 
 2. **两层策略，避免为不存在的需求重写布局**：
    - **叶子控件/可模板化控件**：`CheckBox`、`Expander`、`Button`、`TextBox`、`ComboBox`、`Slider` 本身有模板，外观包按上表 key 替换 Style/`ControlTemplate`；这是主要定制面。

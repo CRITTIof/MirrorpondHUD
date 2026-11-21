@@ -1419,7 +1419,10 @@ P2 87 项与 P3 62 项覆盖玻璃线程、媒体状态机、文本布局、插�
 ### 设置页控件套件（内部重构）
 
 - 设置页控件收敛 Task 1–7 落地：颜色行统一 `CardColorPicker`（`Fixed248`）、`CardToggle` 只走全局 `CheckBox` 样式、
-  `SettingsColorRow` 删除；16 个 `Settings*` 部件 Style、`SettingsFormProfile`（110/10/13/10）与外观包 recipe 生效。
+  `SettingsColorRow` 删除；16 个 `Settings*` 部件 Style 与外观包 recipe 管线落地，但**不能按全部已生效宣传**：
+  当前有消费者的是颜色行 4 项、表单行/标签/提示/分隔线 4 项与 `CardToggle` 兜底读取的 `SettingsCheckBox`（9 项），
+  文本输入/下拉/数字/滑杆/分段/页容器与分区容器共 7 个 key 要等阶段 2 分区模块才生效；
+  `SettingsFormProfile` 为 110/10/13、提示主模式间距 10 + 缩进 110，旧页例外（如 8）逐行用 `hintSpacing` 覆盖。
   新增 `tools/check-settings-controls.ps1` 棘轮（`-ReportOnly` / `-SelfTest`），基线为裸 `<CheckBox` 31、其余为 0；
   版本号不变（内部重构，无用户可见行为变化）。
 

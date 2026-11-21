@@ -97,17 +97,17 @@
 
 | 部件 | Style key | 默认位置 | 外观包可定制¹ | 几何归属 |
 | --- | --- | --- | --- | --- |
-| 页容器 | `SettingsPageShell` | `Theme.xaml:693` | 背景、内边距 | 页面留白由页面代码给 |
-| 分区容器 | `SettingsSection` | `Theme.xaml:135` | —（recipe 不覆盖；标题走 `SectionTitleStyle`，容器模板留给后续分区模块） | 分区间距固定 |
+| 页容器 | `SettingsPageShell` | `Theme.xaml:693` | 背景、内边距（阶段 2 生效） | 页面留白由页面代码给 |
+| 分区容器 | `SettingsSection` | `Theme.xaml:135` | —（阶段 2 生效；recipe 不覆盖，标题走 `SectionTitleStyle`，容器模板留给后续分区模块） | 分区间距固定 |
 | 表单行 | `SettingsFormRow` | `Theme.xaml:211` | 背景、边框 | `Profile.RowSpacing` |
 | 表单标签 | `SettingsFormLabel` | `Theme.xaml:216` | 字体族、前景 | `Profile.LabelWidth` / `LabelFontSize` |
-| 行内提示 | `SettingsFormHint` | `Theme.xaml:225` | 字体族、颜色 | `Profile.HintSpacing` |
-| 复选框 | `SettingsCheckBox` | `Theme.xaml:669` | 方框模板、勾选/禁用态 | 默认 15×15、圆角 2 |
-| 文本输入 | `SettingsTextInput` | `Theme.xaml:671` | TextBox 模板、内边距 | 行内宽度由 `CardSettingsForm` 给 |
-| 下拉 | `SettingsSelect` | `Theme.xaml:673` | ComboBox 模板、弹层 | 同上 |
-| 数字输入 | `SettingsNumber` | `Theme.xaml:676` | 输入框模板 | 同上 |
-| 滑杆 | `SettingsSlider` | `Theme.xaml:678` | 轨道、Thumb、刻度 | 同上 |
-| 分段选择 | `SettingsSegmented` | `Theme.xaml:681` | 按钮组、选中态 | 同上 |
+| 行内提示 | `SettingsFormHint` | `Theme.xaml:225` | 字体族、颜色 | `Profile.HintIndent`；间距按 `HintSpacing` 主模式、例外逐行覆盖 |
+| 复选框 | `SettingsCheckBox` | `Theme.xaml:669` | 方框模板、勾选/禁用态（阶段 2 生效；当前由 `CardToggle` 兜底读取） | 默认 15×15、圆角 2 |
+| 文本输入 | `SettingsTextInput` | `Theme.xaml:671` | TextBox 模板、内边距（阶段 2 生效） | 行内宽度由 `CardSettingsForm` 给 |
+| 下拉 | `SettingsSelect` | `Theme.xaml:673` | ComboBox 模板、弹层（阶段 2 生效） | 同上 |
+| 数字输入 | `SettingsNumber` | `Theme.xaml:676` | 输入框模板（阶段 2 生效） | 同上 |
+| 滑杆 | `SettingsSlider` | `Theme.xaml:678` | 轨道、Thumb、刻度（阶段 2 生效） | 同上 |
+| 分段选择 | `SettingsSegmented` | `Theme.xaml:681` | 按钮组、选中态（阶段 2 生效） | 同上 |
 | 颜色标签 | `SettingsColorLabel` | `Theme.xaml:683` | 字体、字号、前景 | `CardColorPicker` 的 76 标题列 |
 | 色块 | `SettingsColorSwatch` | `Theme.xaml:687` | 边框、圆角、尺寸 | 色块 20×20 |
 | 颜色输入 | `SettingsColorInput` | `Theme.xaml:689` | TextBox 模板 | `Fixed248` 的弹性列 |
@@ -117,13 +117,20 @@
 > ¹ 「内边距 / 字号 / 尺寸 / 线宽 / 间距」是该部件的视觉语义，不是可调几何：recipe 可以改模板与画刷，
 > 但**不得写几何 setter**，几何一律以「几何归属」列与 `SettingsFormProfile` 为准（见下）。
 
+> **阶段 2 生效**：上表标注的 8 个 key（`SettingsSection`、`SettingsCheckBox`、`SettingsTextInput`、
+> `SettingsSelect`、`SettingsNumber`、`SettingsSlider`、`SettingsSegmented`、`SettingsPageShell`）在设置页
+> 分区模块落地前没有设置页消费者——外观包 recipe 会正常替换资源，但未迁移的裸 XAML 控件不会引用这些 key。
+> 其中 `SettingsCheckBox` 已由 `CardToggle.ApplyStyle` 按「具名样式 > 全局隐式样式」兜底读取（卡片设置页可见），
+> 设置页自身套用这些 key 仍要等阶段 2 的分区模块。
+
 **几何归属**（设计 §4.4）：标签列宽、行距、标签字号、提示间距与行内提示开关只由 `SettingsFormProfile` 决定，
 外观包 recipe 不得覆盖，否则切包会让 110/10/13 基线与 23 处行内说明漂移：
 
-- `SettingsFormProfile.CardDefault`：118px 标签 / 8 行距 / 12 字号 / `HintSpacing` 3 / 不显示行内提示 / `UseHostStyles=false`
+- `SettingsFormProfile.CardDefault`：118px 标签 / 8 行距 / 12 字号 / `HintSpacing` 3 / `HintIndent` 0 / 不显示行内提示 / `UseHostStyles=false`
   —— 9 张内置卡的设置页只看这一档，改它会漂移所有卡片；
-- `SettingsFormProfile.SettingsPage`：110 / 10 / 13 / `HintSpacing` 10 / 显示行内提示 / `UseHostStyles=true`
-  —— `SettingsPageHost`（阶段 2）落地后，由它创建的设置分区显式传入，23 处行内说明与迁移前一致；
+- `SettingsFormProfile.SettingsPage`：110 / 10 / 13 / `HintSpacing` 主模式 10 / `HintIndent` 110 / 显示行内提示 / `UseHostStyles=true`
+  —— `SettingsPageHost`（阶段 2）落地后，由它创建的设置分区显式传入；提示按主模式匹配、旧页 8 等例外逐行用
+  `CardSettingsForm.AddRow(..., hintSpacing)` / `CardFormRow.HintSpacing` 覆盖；
 - 颜色行用 `ColorFieldLayout.Fixed248`（宽 248、标题列 76、色块在输入框右侧、最右取色按钮），
   卡片默认 `Adaptive` 不加按钮，保持插件卡片行宽与列顺序不变。
 
@@ -131,6 +138,9 @@
 `SettingsAppearanceCatalog` 的 recipe 字段（`FormRowStyle`…`PageShellStyle`，`src/Core/SettingsAppearanceCatalog.cs:42-56`）
 与上表**除 `SettingsSection` 外的 15 项**一一对应（`SettingsAppearanceRecipeTests` 反向锁住），
 缺失或 `TargetType` 不符只 `Log.Warn` 并保留默认，不崩也不留半套样式。
+注意 15 个 key 里只有颜色行 4 项、表单行/标签/提示/分隔线 4 项与 `SettingsCheckBox` 有消费者（9 项）；
+文本输入/下拉/数字/滑杆/分段/页容器 6 项，连同不参与 recipe 的分区容器共 7 个 key 要等阶段 2 才生效，
+不能按「全部已生效」宣传。
 新增或改名 key 要同步五处 + 测试：`Theme.xaml`、`SettingsControlStyles`、`SettingsAppearanceCatalog`、
 `SettingsAppearanceRuntime._recipeTargets` / `RecipeKeyOf`（`src/Ui/SettingsAppearanceRuntime.cs:48`、`:163`）、
 本表，以及 `SettingsAppearanceRecipeTests`；runtime 映射不写 = 换包静默不生效。

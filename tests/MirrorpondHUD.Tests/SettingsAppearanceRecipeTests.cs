@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Reflection;
 using System.Runtime.ExceptionServices;
 using System.Threading;
 using System.Windows;
@@ -239,4 +240,60 @@ public sealed class SettingsAppearanceRecipeTests
 
             Assert.Same(defaultStyle, resources[SettingsControlStyles.CheckBox]);
         });
+
+    // ── 整分支评审 T7：生产 recipe 目标表此前只有代码审查，没有测试锁 ─────────────
+    // 目标表与 _recipeTargets / RecipeKeyOf 是两处手写映射：漏一个键 → 换包静默不生效；
+    // 映射错字段 → 勾选框穿上输入框皮肤。这里直接锁生产表，而不是测试自己再抄一份。
+
+    [Fact]
+    public void RecipeTargetsCoverEveryContractKeyExceptSection()
+    {
+        string[] expected = SettingsControlStyles.All
+            .Where(key => !string.Equals(key, SettingsControlStyles.Section, StringComparison.Ordinal))
+            .ToArray();
+
+        Assert.Equal(expected.Length, SettingsAppearanceRuntime.RecipeTargets.Count);
+        Assert.All(expected, key => Assert.True(
+            SettingsAppearanceRuntime.RecipeTargets.ContainsKey(key), $"recipe 目标表缺少 {key}"));
+        Assert.False(SettingsAppearanceRuntime.RecipeTargets.ContainsKey(SettingsControlStyles.Section));
+    }
+
+    [Fact]
+    public void RecipeKeyOfMapsEveryTargetToItsPackField()
+    {
+        SettingsAppearancePack pack = SettingsAppearanceCatalog.Find("endfield");
+        var expected = new Dictionary<string, Func<SettingsAppearancePack, string>>(StringComparer.Ordinal)
+        {
+            [SettingsControlStyles.FormRow] = p => p.FormRowStyle,
+            [SettingsControlStyles.FormLabel] = p => p.FormLabelStyle,
+            [SettingsControlStyles.FormHint] = p => p.FormHintStyle,
+            [SettingsControlStyles.CheckBox] = p => p.CheckBoxStyle,
+            [SettingsControlStyles.TextInput] = p => p.TextInputStyle,
+            [SettingsControlStyles.Select] = p => p.SelectStyle,
+            [SettingsControlStyles.Number] = p => p.NumberStyle,
+            [SettingsControlStyles.Slider] = p => p.SliderStyle,
+            [SettingsControlStyles.Segmented] = p => p.SegmentedStyle,
+            [SettingsControlStyles.ColorLabel] = p => p.ColorLabelStyle,
+            [SettingsControlStyles.ColorSwatch] = p => p.ColorSwatchStyle,
+            [SettingsControlStyles.ColorInput] = p => p.ColorInputStyle,
+            [SettingsControlStyles.ColorPickerButton] = p => p.ColorPickerButtonStyle,
+            [SettingsControlStyles.Divider] = p => p.DividerStyle,
+            [SettingsControlStyles.PageShell] = p => p.PageShellStyle,
+        };
+
+        MethodInfo recipeKeyOf = typeof(SettingsAppearanceRuntime).GetMethod("RecipeKeyOf",
+            BindingFlags.NonPublic | BindingFlags.Static);
+        Assert.NotNull(recipeKeyOf);
+
+        foreach (KeyValuePair<string, Func<SettingsAppearancePack, string>> entry in expected)
+        {
+            string actual = (string)recipeKeyOf.Invoke(null, new object[] { pack, entry.Key });
+            Assert.Equal(entry.Value(pack), actual);
+        }
+
+        // 目标表与字段映射必须同键集：任一方向漏项都会让某个部件换包后静默留旧皮肤。
+        Assert.Equal(
+            expected.Keys.OrderBy(k => k, StringComparer.Ordinal),
+            SettingsAppearanceRuntime.RecipeTargets.Keys.OrderBy(k => k, StringComparer.Ordinal));
+    }
 }

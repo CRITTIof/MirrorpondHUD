@@ -230,17 +230,25 @@ public sealed class CardToggle : CheckBox, ICardFormControl
         FontSize = Math.Max(10, s.FontSize - 1);
         Foreground = CardPalette.Brush(foreground, 0.92);
 
-        // P9 / Task 5：设置页复选框只保留 Theme.xaml 的全局 CheckBox 样式（15×15、圆角 2）。
+        // P9 / Task 5 / 整分支评审 I-3：设置页复选框只保留 Theme.xaml 的全局 CheckBox 样式（15×15、圆角 2）。
+        // 设计 §4.5 的优先级是「宿主具名 SettingsCheckBox > 全局隐式 CheckBox」：宿主档位将来由
+        // 分区模块显式套 SettingsCheckBox 换肤，插件卡片读不到同名样式时仍走全局隐式样式。
         // 这里刻意不再自绘回退模板——两套模板会让设置页和卡片设置出现两种勾选框；
-        // 取不到全局样式时宁可用系统默认外观，但缺失原因必须进日志，不静默降级。
+        // 两者都取不到时宁可用系统默认外观，但缺失原因必须进日志，不静默降级。
+        Style host = TryFindResource(SettingsControlStyles.CheckBox) as Style;
         Style global = Application.Current?.TryFindResource(typeof(CheckBox)) as Style;
-        Style = global;
-        if (global is null && !_warnedMissingGlobalStyle)
+        Style applied = IsUsableCheckBoxStyle(host) ? host : (IsUsableCheckBoxStyle(global) ? global : null);
+        Style = applied;
+        if (applied is null && !_warnedMissingGlobalStyle)
         {
             _warnedMissingGlobalStyle = true;
-            Log.Warn("设置页复选框全局样式缺失，使用默认样式");
+            Log.Warn($"设置页复选框样式缺失（{SettingsControlStyles.CheckBox} / 全局 CheckBox），使用默认样式");
         }
     }
+
+    /// <summary>样式 TargetType 必须能套在本控件上；空 TargetType 视为可套（WPF 允许不写）。</summary>
+    static bool IsUsableCheckBoxStyle(Style style) =>
+        style is not null && (style.TargetType is null || style.TargetType.IsAssignableFrom(typeof(CardToggle)));
 }
 
 /// <summary>主题化下拉选择：标题 + ComboBox。</summary>
@@ -577,8 +585,12 @@ public sealed class CardColorPicker : Grid, ICardFormControl
     /// XAML 无参构造（Task 6 评审 I-1）：设置页的 8 组颜色行直接在 XAML 里写
     /// <c>&lt;ui:CardColorPicker/&gt;</c>，而 XAML 编译器只把真正的无参构造当作可用类型
     /// （带默认值的构造函数会让 x:Name 报 MC3054）。标签与初始值留给 XAML 属性与 code-behind。
+    ///
+    /// 整分支评审 I-5：这里的默认值必须与 <see cref="CardColorPicker(string, string)"/> 的默认值一致
+    /// （旧代码 <c>new CardColorPicker()</c> 就是 <c>#FF2F6FEB</c>）；宿主 XAML 需要空初值的地方
+    /// 已显式写 <c>Text=""</c>，避免两套构造默认值。
     /// </summary>
-    public CardColorPicker() : this(null, "") { }
+    public CardColorPicker() : this(null, "#FF2F6FEB") { }
 
     public CardColorPicker(string label = null, string value = "#FF2F6FEB")
     {
@@ -668,6 +680,16 @@ public sealed class CardColorPicker : Grid, ICardFormControl
         get => Value;
         set => Value = value;
     }
+
+    /// <summary>
+    /// 提交尚未失焦的输入（整分支评审 I-1）：把合法写法（例如省略 <c>#</c> 的 <c>F5F5F0</c>）
+    /// 归一化后回填到输入框与 <see cref="Value"/>；非法值不写，保持原样标红。
+    ///
+    /// 为什么需要它：读边界（设置窗 <c>ReadUi</c>）直接读 <see cref="Text"/>，而 TextChanged 只校验
+    /// 与回调归一化值、不回填原文；用户输入 <c>F5F5F0</c> 后直接点“保存”时，设置树会拿到原文，
+    /// 再被模型层 <c>NormalizeColorToken</c> 当成非法值丢弃。失焦 / Enter 与保存前提交必须走同一实现。
+    /// </summary>
+    public void CommitPendingEdits() => CommitNormalize();
 
     /// <summary>空串是否合法（设置页「空 = 派生 / 跟随」的颜色令牌）。</summary>
     public bool AllowEmpty
@@ -794,8 +816,11 @@ public sealed class CardColorPicker : Grid, ICardFormControl
         _label.ClearValue(TextBlock.FontFamilyProperty);
         _label.ClearValue(TextBlock.FontSizeProperty);
         _label.ClearValue(TextBlock.ForegroundProperty);
-        // 迁移前的 SettingsColorRow 标题用次要文字色；资源不存在时保持继承，不落成默认黑字。
-        if (TryFindResource("TextSecondary") is Brush)
+        // 迁移前的 SettingsColorRow 标题用次要文字色；但只有宿主确实没有 SettingsColorLabel
+        // 部件样式时才落本地 TextSecondary（整分支评审 I-3）：有具名样式时颜色归样式，
+        // 外观包替换同名 key 才能生效；本地 Set 值会把它永久压住。
+        if (TryFindResource(SettingsControlStyles.ColorLabel) is not System.Windows.Style &&
+            TryFindResource("TextSecondary") is Brush)
             _label.SetResourceReference(TextBlock.ForegroundProperty, "TextSecondary");
 
         _box.ClearValue(Control.TemplateProperty);
@@ -1192,6 +1217,7 @@ public sealed class CardFormRow : Grid, ICardFormControl
     SettingsFormProfile _profile = SettingsFormProfile.CardDefault;
     StyleSettings _style;
     double _cornerRadius = 8;
+    double? _hintSpacing;
     string _hint = "";
 
     public CardFormRow(string label, FrameworkElement content, SettingsFormProfile profile = null)
@@ -1211,7 +1237,11 @@ public sealed class CardFormRow : Grid, ICardFormControl
             TextWrapping = TextWrapping.Wrap,
             Visibility = Visibility.Collapsed,
         };
-        SetColumn(_hintText, 1);
+        // 提示行横跨两列、由 Profile.HintIndent 控制左缩进：宿主设置页要能复刻迁移前
+        // Margin="110,0,0,10"（对齐内容列）与不缩进的整段说明两种位置；
+        // 放在内容列里再叠加缩进会变成 110 + 110。
+        SetColumn(_hintText, 0);
+        SetColumnSpan(_hintText, 2);
         SetRow(_hintText, 1);
         Children.Add(_hintText);
 
@@ -1248,6 +1278,22 @@ public sealed class CardFormRow : Grid, ICardFormControl
             _hint = value ?? "";
             _hintText.Text = _hint;
             RefreshHintVisibility();
+        }
+    }
+
+    /// <summary>
+    /// 该行的提示间距覆盖（px）；null = 用档位的 <see cref="SettingsFormProfile.HintSpacing"/>。
+    /// 旧设置页的「内容 → 提示」并不全是主模式的 10（还有 8 等例外），逐行覆盖比再拆档位更准确；
+    /// 提示缩进仍由档位 <see cref="SettingsFormProfile.HintIndent"/> 决定。
+    /// </summary>
+    public double? HintSpacing
+    {
+        get => _hintSpacing;
+        set
+        {
+            if (_hintSpacing == value) return;
+            _hintSpacing = value;
+            ApplyProfile();
         }
     }
 
@@ -1310,9 +1356,9 @@ public sealed class CardFormRow : Grid, ICardFormControl
         ColumnDefinitions[0].Width = new GridLength(_profile.LabelWidth);
         Margin = new Thickness(0, 0, 0, _profile.RowSpacing);
         _label.FontSize = _profile.LabelFontSize;
-        // 提示上间距是档位几何令牌（卡片兜底 3 / 设置页 10），不是样式可覆盖的边距：
-        // 迁移前设置页「内容 → 提示」实际是 10（行容器底距），沿用卡片 3 会让 23 处说明整体紧 7px。
-        _hintText.Margin = new Thickness(0, _profile.HintSpacing, 0, 0);
+        // 提示上间距是档位几何令牌（卡片兜底 3 / 设置页主模式 10），逐行可用 HintSpacing 覆盖；
+        // 左缩进取档位 HintIndent（卡片 0 / 设置页 110）。两者都属于几何，外观包 recipe 不得覆盖。
+        _hintText.Margin = new Thickness(_profile.HintIndent, _hintSpacing ?? _profile.HintSpacing, 0, 0);
         RefreshHintVisibility();
     }
 
@@ -1373,10 +1419,15 @@ public sealed class CardSettingsForm : StackPanel, ICardFormControl
         }
     }
 
-    /// <summary>加一行；<paramref name="hint"/> 只在设置页档位显示为内容下方的行内提示。</summary>
-    public CardFormRow AddRow(string label, FrameworkElement content, string hint = null)
+    /// <summary>
+    /// 加一行；<paramref name="hint"/> 只在设置页档位显示为内容下方的行内提示。
+    /// <paramref name="hintSpacing"/> 是逐行提示间距覆盖（px），null = 用档位主模式；
+    /// 旧设置页的例外说明（如 8）用它，不用为个别行改整张表单的档位。
+    /// </summary>
+    public CardFormRow AddRow(string label, FrameworkElement content, string hint = null,
+                              double? hintSpacing = null)
     {
-        var row = new CardFormRow(label, content, _profile) { Hint = hint };
+        var row = new CardFormRow(label, content, _profile) { Hint = hint, HintSpacing = hintSpacing };
         _rows.Add(row);
         Children.Add(row);
         return row;

@@ -216,6 +216,9 @@ namespace Fixture;
 public sealed class CardColorPicker
 {
     public static string PickOne() => HudColorPicker.Pick(null, "", false, null);
+
+    // 允许：非 CheckBox 模板（只拦 CheckBox 的第二套模板）。
+    const string SliderTemplate = "<ControlTemplate TargetType=\"Slider\"><Border/></ControlTemplate>";
 }
 '@
         New-FixtureFile -Base $cleanRoot -Relative 'src\Ui\Theme.xaml' -Content @'
@@ -260,6 +263,15 @@ internal static class AnotherPicker
     internal static string Go() => HudColorPicker.Pick(null, "", false, null);
 }
 '@
+        New-FixtureFile -Base $badRoot -Relative 'src\UiKit\BadToggleTemplate.cs' -Content @'
+namespace Fixture;
+
+internal static class BadToggleTemplate
+{
+    // 越界：C# 里用 XamlReader.Parse 拼第二套 CheckBox 模板（转义引号写法）。
+    const string Template = "<ControlTemplate xmlns=\"http://schemas.microsoft.com/winfx/2006/xaml/presentation\" TargetType=\"{x:Type CheckBox}\"><Border/></ControlTemplate>";
+}
+'@
         New-FixtureFile -Base $badRoot -Relative 'src\Ui\Theme2.xaml' -Content @'
 <ResourceDictionary>
   <ControlTemplate TargetType="CheckBox" />
@@ -284,7 +296,7 @@ internal static class AnotherPicker
             Write-Host $bad.Output
         }
         # 只断言 ASCII 片段：子进程输出的中文编码随控制台代码页变化，断言中文会假失败。
-        foreach ($needle in @('LegacyToggle', 'PickAccentColorClick', 'SettingsBad.cs', '_badCheck', '_badCombo', '_badSlider', '_badRow', 'AnotherPicker.cs', 'Theme2.xaml', '[ERROR]')) {
+        foreach ($needle in @('LegacyToggle', 'PickAccentColorClick', 'SettingsBad.cs', '_badCheck', '_badCombo', '_badSlider', '_badRow', 'AnotherPicker.cs', 'BadToggleTemplate.cs', 'Theme2.xaml', '[ERROR]')) {
             if (-not $bad.Output.Contains($needle)) {
                 $problems.Add(("越界夹具输出缺少 '$needle'（file:line 没打印出来）"))
             }
@@ -393,11 +405,21 @@ foreach ($file in $csFiles) {
 }
 
 # CheckBox 模板只允许在主题里定义一次（设计 §6.1 规则 5）。
+# 除了 .xaml，还要扫 C#：CardToggle 曾在代码里用 XamlReader.Parse 拼第二套模板，
+# 只看 XAML 会漏掉字符串里的 ControlTemplate TargetType=\"CheckBox\"（转义 / 双引号两种写法）。
 $themeXaml = [IO.Path]::GetFullPath((Join-Path $srcDir (Join-Path 'Ui' 'Theme.xaml'))).ToLowerInvariant()
 $templateItems = New-Object System.Collections.Generic.List[object]
 foreach ($file in (Get-SourceFiles -Directory $srcDir -Filter '*.xaml')) {
     if ($file.FullName.ToLowerInvariant() -eq $themeXaml) { continue }
     $hits = Get-MatchLines -Path $file.FullName -Pattern 'ControlTemplate\s+TargetType="CheckBox"' -CommentStyle xaml
+    if ($hits.Count -eq 0) { continue }
+    $rel = Get-RelativePath $file.FullName
+    foreach ($hit in $hits) { $templateItems.Add([pscustomobject]@{ File = $rel; Line = $hit.Line; Text = $hit.Text }) }
+}
+# C# 里模板是字符串：常规转义写法 TargetType=\"CheckBox\"，逐字字符串写法 TargetType=""CheckBox""。
+$csTemplatePattern = 'ControlTemplate.*TargetType\s*=\s*\\?"{1,2}(\{x:Type\s+CheckBox\}|CheckBox)'
+foreach ($file in (Get-SourceFiles -Directory $srcDir -Filter '*.cs')) {
+    $hits = Get-MatchLines -Path $file.FullName -Pattern $csTemplatePattern -CommentStyle cs
     if ($hits.Count -eq 0) { continue }
     $rel = Get-RelativePath $file.FullName
     foreach ($hit in $hits) { $templateItems.Add([pscustomobject]@{ File = $rel; Line = $hit.Line; Text = $hit.Text }) }
@@ -410,14 +432,14 @@ $baseColorRow = $baseline['settingswindow.settings-color-row']
 $basePick = $baseline['settingswindow.color-row-pick-button']
 
 Write-Host ('[INFO] 设置页控件棘轮（基线：{0}）' -f (Get-RelativePath $baselinePath).Replace('\', '/'))
-Write-Host '[INFO] 扫描：SettingsWindow.xaml、src/Ui/Settings/**/*.cs、src/**/*.cs 的取色调用、src/**/*.xaml 的 CheckBox 模板'
+Write-Host '[INFO] 扫描：SettingsWindow.xaml、src/Ui/Settings/**/*.cs、src/**/*.cs 的取色调用与 CheckBox 模板、src/**/*.xaml 的 CheckBox 模板'
 Write-Host ('       裸 <CheckBox（{0}）：{1} / 基线 {2}' -f $xamlRel, $bareCount, $baseBare)
 Write-Host ('       SettingsColorRow 引用（{0}）：{1} / 基线 {2}' -f $xamlRel, $colorRowCount, $baseColorRow)
 Write-Host ('       颜色行 Button Content="选择…"（{0}）：{1} / 基线 {2}（另有 {3} 处图片/文件选择不计）' -f $xamlRel, $pickCount, $basePick, $imagePickCount)
 Write-Host ('       模块裸控件 new CheckBox/ComboBox/Slider（src/Ui/Settings）：{0} 处（禁用；allow-settings-control 豁免 {1} 处）' -f $moduleItems.Count, $moduleExemptCount)
 Write-Host ('       new SettingsColorRow（src/**/*.cs）：{0} 处（禁用，类型已删除）' -f $deletedTypeItems.Count)
 Write-Host ('       HudColorPicker.Pick 越界调用（CardColorPicker 之外）：{0} 处（禁用）' -f $pickerItems.Count)
-Write-Host ('       Theme.xaml 之外的 CheckBox 模板：{0} 处（禁用）' -f $templateItems.Count)
+Write-Host ('       Theme.xaml 之外的 CheckBox 模板（.xaml + C# 字符串）：{0} 处（禁用）' -f $templateItems.Count)
 
 $violations = New-Object System.Collections.Generic.List[string]
 $groups = 0
@@ -454,7 +476,7 @@ if ($pickerItems.Count -gt 0) {
 }
 if ($templateItems.Count -gt 0) {
     $groups++
-    $violations.Add(('[禁用] Theme.xaml 之外的 CheckBox ControlTemplate：{0} 处。全局复选框模板只能有一份。' -f $templateItems.Count))
+    $violations.Add(('[禁用] Theme.xaml 之外的 CheckBox ControlTemplate（.xaml / C# 字符串）：{0} 处。全局复选框模板只能有一份。' -f $templateItems.Count))
     foreach ($item in $templateItems) { $violations.Add(('       {0}:{1}  {2}' -f $item.File, $item.Line, $item.Text)) }
 }
 

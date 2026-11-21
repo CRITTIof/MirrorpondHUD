@@ -78,6 +78,10 @@ public static class CardPalette
     /// 半透明颜色只有 <see cref="ColorTextMode.Flexible"/> 收，<see cref="ColorTextMode.StrictRgb"/> 见到 8 位直接拒绝，
     /// 由调用方报错而不是悄悄换成另一个颜色。长度先于字符校验，<c>xyz</c> / 5 位 / 7 位一律 false。
     /// </summary>
+    /// <param name="text">用户输入的原始文本；首尾空白会被裁掉，<c>#</c> 可省略。</param>
+    /// <param name="mode">颜色文本语义：灵活模式收 6/8 位，严格模式只收 6 位。</param>
+    /// <param name="normalized">成功时为可回填的规范写法；失败时为空串（不是原输入），调用方无需先清空。</param>
+    /// <returns>输入是否合法。</returns>
     public static bool TryNormalizeColorText(string text, ColorTextMode mode, out string normalized)
     {
         normalized = "";

@@ -18,6 +18,8 @@ public sealed class ColorTextTests
     [InlineData("80F5F5F0", ColorTextMode.Flexible, "#80F5F5F0")]
     [InlineData("F5F5F0", ColorTextMode.StrictRgb, "#F5F5F0")]
     [InlineData("#80F5F5F0", ColorTextMode.StrictRgb, null)]
+    // 严格模式拒绝 8 位是无条件的：省略 # 的 80F5F5F0 也不能被当成合法 6 位输入。
+    [InlineData("80F5F5F0", ColorTextMode.StrictRgb, null)]
     [InlineData("xyz", ColorTextMode.Flexible, null)]
     public void NormalizesOrRejects(string input, ColorTextMode mode, string expected)
     {

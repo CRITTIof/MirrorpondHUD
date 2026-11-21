@@ -562,6 +562,9 @@ public partial class SettingsWindow
             if (commitPending)
             {
                 foreach (CardEditor editor in _editors) editor.CommitPendingEdits();
+                // 整分支评审 I-1：颜色输入允许省略 #（F5F5F0），但 TextChanged 只校验/回调归一化值，
+                // 不回填原文；这里必须在读取颜色字段前提交，否则保存拿到原文、被 NormalizeColorToken 丢掉。
+                CommitColorFields();
             }
 
             ApplyCliBoxesTo(s, writeBack: ReferenceEquals(s, _working));   // 输入框可能还没失焦（直接点了「确定」）
@@ -708,6 +711,24 @@ public partial class SettingsWindow
         {
             _readingUi = false;
         }
+    }
+
+    /// <summary>
+    /// 保存前提交所有颜色行的未失焦输入（整分支评审 I-1）：8 个原位控件读 <c>.Text</c>，
+    /// 15 行配色镜像由 <see cref="ReadColorFields"/> 读 <c>.Text</c>，两处都必须先归一化回填。
+    /// 非法值不会写回（保持原样标红），保存后仍由模型 <c>NormalizeColorToken</c> 兜底。
+    /// </summary>
+    void CommitColorFields()
+    {
+        CardColorPicker[] originals =
+        {
+            ThemePreviewBgBox, FgBox, BgBox, OutlineColorBox, EdgeBarColorBox,
+            SuccessColorBox, WarningColorBox, ProgressColorBox
+        };
+        foreach (CardColorPicker picker in originals)
+            picker?.CommitPendingEdits();
+        foreach (ColorField field in _colorFields)
+            field.Row?.CommitPendingEdits();
     }
 
     // ==================== 配色方案（颜色镜像组） ====================

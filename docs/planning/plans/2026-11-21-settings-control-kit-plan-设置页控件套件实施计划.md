@@ -4,7 +4,7 @@
 
 **Goal:** 把设置页的复选框与颜色字段收敛为唯一权威控件，建立外观包可覆盖的 `Settings*` 样式契约，并把 8 组裸颜色行 + 15 行镜像迁移到同一控件；不改变视觉与行为。
 
-**Architecture:** 控件层只留 `CardToggle` 与 `CardColorPicker`；设置页表单增加宿主专用 `SettingsPageFormProfile` 保持 110px 标签/10 行距/13 字号/行内提示；外观包通过部件级 `Settings*` Style key 覆盖颜色、字体、叶子模板，组合布局暂不重写。分区模块与门禁分别属于后续计划。
+**Architecture:** 控件层只留 `CardToggle` 与 `CardColorPicker`；设置页表单增加宿主专用 `SettingsFormProfile` 保持 110px 标签/10 行距/13 字号/行内提示（提示主模式间距 10、缩进 110，例外逐行覆盖）；外观包通过部件级 `Settings*` Style key 覆盖颜色、字体、叶子模板，组合布局暂不重写。分区模块与门禁分别属于后续计划。
 
 **Tech Stack:** .NET 8 / WPF（`net8.0-windows`）、xUnit（测试期）、PowerShell 门禁；生产代码零 NuGet，`Nullable=disable`、`ImplicitUsings=disable`。
 
@@ -196,7 +196,7 @@ git commit -m "feat(settings): add picker and normalization to CardColorPicker"
 - Test: `tests/MirrorpondHUD.Tests/SettingsFormProfileTests.cs`
 
 **Interfaces:**
-- Produces: `public sealed class SettingsFormProfile`，`LabelWidth`（默认 118）、`RowSpacing`（8）、`LabelFontSize`（12）、`ShowInlineHint`（false）、`HintSpacing`（默认 3；SettingsPage 10）；静态 `CardDefault`、`SettingsPage`（110/10/13/true/10）；`CardSettingsForm.Profile { get; set; }`；`CardSettingsForm.AddRow(string label, FrameworkElement content, string hint = null)`。
+- Produces: `public sealed class SettingsFormProfile`，`LabelWidth`（默认 118）、`RowSpacing`（8）、`LabelFontSize`（12）、`ShowInlineHint`（false）、`HintSpacing`（默认 3；SettingsPage 主模式 10）、`HintIndent`（默认 0；SettingsPage 110）；静态 `CardDefault`、`SettingsPage`（110/10/13/true/10/110）；`CardSettingsForm.Profile { get; set; }`；`CardSettingsForm.AddRow(string label, FrameworkElement content, string hint = null, double? hintSpacing = null)`（行级提示间距覆盖，旧页 8 等例外用它）。
 - Consumes: Task 1 的 `SettingsControlStyles`、Task 3 的 `CardColorPicker`。
 
 - [ ] **Step 1: 写失败测试**
@@ -221,8 +221,8 @@ Expected: 编译失败，类型不存在。
 
 - [ ] **Step 3: 实现**
 
-- `CardFormRow` 标签列宽/行距/字号从 profile 取；``ShowInlineHint`` 时在内容下方加 `SettingsFormHint` TextBlock；`SettingsFormRow`/`SettingsFormLabel`/`SettingsFormHint` 具名样式。
-- `CardSettingsForm.Profile` 默认 `CardDefault`；`AddRow` 透传 hint。
+- `CardFormRow` 标签列宽/行距/字号从 profile 取；`ShowInlineHint` 时在内容下方加 `SettingsFormHint` TextBlock，提示行左缩进取 `HintIndent`、上间距取 `hintSpacing ?? HintSpacing`；`SettingsFormRow`/`SettingsFormLabel`/`SettingsFormHint` 具名样式。
+- `CardSettingsForm.Profile` 默认 `CardDefault`；`AddRow` 透传 hint 与行级 hintSpacing 覆盖。
 
 - [ ] **Step 4: 构建与截图**
 
