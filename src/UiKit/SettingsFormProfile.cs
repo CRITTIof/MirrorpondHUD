@@ -4,7 +4,7 @@ namespace MirrorpondHUD.Ui.Controls;
 /// 表单档位：<see cref="CardFormRow"/> / <see cref="CardSettingsForm"/> 的几何与外观口径。
 ///
 /// 为什么需要档位：卡片设置沿用「118px 标签列 / 8px 行距 / 12px 标签」的旧口径，
-/// 而宿主设置页迁移前是「110 / 10 / 13 + 23 处行内说明」。两套值都已被截图基线锁定，
+/// 而宿主设置页迁移前是「110 / 10 / 13 / 提示上间距 10 + 23 处行内说明」。两套值都已被截图基线锁定，
 /// 用一个共享常量去改任何一边都会让另一边漂移，所以把口径收成一个显式对象，
 /// 由调用方（卡片的隐式默认 = <see cref="CardDefault"/>，宿主设置页 = <see cref="SettingsPage"/>）选择。
 ///
@@ -22,6 +22,13 @@ public sealed class SettingsFormProfile
     /// <summary>标签字号。卡片 12、设置页 13；字号属于几何令牌，由档位决定，不再从卡片主题推导。</summary>
     public double LabelFontSize { get; init; } = 12;
 
+    /// <summary>
+    /// 内容与行内提示之间的间距（px），落在提示行顶部 Margin。卡片档位不显示提示，保留 3 的兜底；
+    /// 宿主设置页迁移前「内容 → 提示」的实际间距是 10（行容器底距 10），故取 10，
+    /// 否则 23 处说明会比旧页紧 7px。间距属于几何，外观包 recipe 不得覆盖。
+    /// </summary>
+    public double HintSpacing { get; init; } = 3;
+
     /// <summary>是否在内容下方显示行内提示（<c>SettingsFormHint</c>）。卡片设置无此位，宿主设置页有。</summary>
     public bool ShowInlineHint { get; init; }
 
@@ -36,12 +43,13 @@ public sealed class SettingsFormProfile
     /// <summary>卡片设置默认口径：118 / 8 / 12、无行内提示、卡片调色板。9 张内置卡的设置页只看这一档。</summary>
     public static SettingsFormProfile CardDefault { get; } = new();
 
-    /// <summary>宿主设置页口径：110 / 10 / 13、显示行内提示、宿主具名样式。</summary>
+    /// <summary>宿主设置页口径：110 / 10 / 13 / 提示上间距 10、显示行内提示、宿主具名样式。</summary>
     public static SettingsFormProfile SettingsPage { get; } = new()
     {
         LabelWidth = 110,
         RowSpacing = 10,
         LabelFontSize = 13,
+        HintSpacing = 10,
         ShowInlineHint = true,
         UseHostStyles = true,
     };

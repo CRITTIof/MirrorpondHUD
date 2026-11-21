@@ -1216,7 +1216,6 @@ public sealed class CardFormRow : Grid, ICardFormControl
 
         _hintText = new TextBlock
         {
-            Margin = new Thickness(0, 3, 0, 0),
             TextWrapping = TextWrapping.Wrap,
             Visibility = Visibility.Collapsed,
         };
@@ -1261,7 +1260,7 @@ public sealed class CardFormRow : Grid, ICardFormControl
     }
 
     /// <summary>
-    /// 当前档位。切换后立即重算标签列宽 / 行距 / 标签字号与提示行，不重建可视树；
+    /// 当前档位。切换后立即重算标签列宽 / 行距 / 标签字号 / 提示上间距与提示行，不重建可视树；
     /// 卡片设置默认 <see cref="SettingsFormProfile.CardDefault"/>，宿主设置页用
     /// <see cref="SettingsFormProfile.SettingsPage"/>。
     /// </summary>
@@ -1319,6 +1318,9 @@ public sealed class CardFormRow : Grid, ICardFormControl
         ColumnDefinitions[0].Width = new GridLength(_profile.LabelWidth);
         Margin = new Thickness(0, 0, 0, _profile.RowSpacing);
         _label.FontSize = _profile.LabelFontSize;
+        // 提示上间距是档位几何令牌（卡片兜底 3 / 设置页 10），不是样式可覆盖的边距：
+        // 迁移前设置页「内容 → 提示」实际是 10（行容器底距），沿用卡片 3 会让 23 处说明整体紧 7px。
+        _hintText.Margin = new Thickness(0, _profile.HintSpacing, 0, 0);
         RefreshHintVisibility();
     }
 
