@@ -202,6 +202,34 @@
         <Setter Property="TextWrapping" Value="Wrap" />
     </Style>
 
+    <!-- ================= 设置页表单部件 =================
+         控件皮肤契约（设计 §4.5）：UiKit 的 CardFormRow / CardSettingsForm 通过
+         SettingsControlStyles 的常量引用这四个 key，外观包运行时可整条替换同名 Style。
+         几何（标签列宽 / 行距 / 字号）由 SettingsFormProfile 决定，样式只管字体、颜色、
+         边距与背景，默认值必须与迁移前外观页一致；卡片档位（UseHostStyles=false）仍在
+         控件里落卡片调色板本地值，9 张内置卡的设置页不读这里的颜色。 -->
+    <Style x:Key="SettingsFormRow" TargetType="Grid">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="SnapsToDevicePixels" Value="True" />
+    </Style>
+
+    <Style x:Key="SettingsFormLabel" TargetType="TextBlock"
+           BasedOn="{StaticResource {x:Type TextBlock}}">
+        <Setter Property="FontSize" Value="13" />
+        <Setter Property="Foreground" Value="{DynamicResource TextPrimary}" />
+        <Setter Property="TextWrapping" Value="Wrap" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+
+    <!-- 行内提示与迁移前的 Hint 同口径：12px、次要文字、换行。 -->
+    <Style x:Key="SettingsFormHint" TargetType="TextBlock" BasedOn="{StaticResource Hint}" />
+
+    <Style x:Key="SettingsDivider" TargetType="Border">
+        <Setter Property="Height" Value="1" />
+        <Setter Property="Margin" Value="0,4,0,8" />
+        <Setter Property="Background" Value="{DynamicResource Divider}" />
+    </Style>
+
     <!-- ================= 按钮 ================= -->
     <Style TargetType="Button">
         <Setter Property="FontFamily" Value="{DynamicResource AppFontFamily}" />

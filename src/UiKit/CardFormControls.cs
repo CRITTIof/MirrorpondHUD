@@ -1184,27 +1184,62 @@ public sealed class CardSegmentedControl : Grid, ICardFormControl
     }
 }
 
-/// <summary>表单一行：左侧标题 + 右侧内容。</summary>
+/// <summary>
+/// 表单一行：左侧标题 + 右侧内容；<see cref="SettingsFormProfile.ShowInlineHint"/> 打开时
+/// 在内容下方追加一行 <c>SettingsFormHint</c>。
+///
+/// 为什么仍是 Grid 而不是 Control：卡片插件依赖「两列、标题在左」这个结构，且外观包只需要
+/// 换叶子部件样式，不需要重写模板；结构级变化（标题在上 / 色块在左）留到阶段 4 再升级。
+/// </summary>
 public sealed class CardFormRow : Grid, ICardFormControl
 {
     readonly TextBlock _label;
+    readonly TextBlock _hintText;
     readonly FrameworkElement _content;
 
-    public CardFormRow(string label, FrameworkElement content)
+    SettingsFormProfile _profile = SettingsFormProfile.CardDefault;
+    StyleSettings _style;
+    double _cornerRadius = 8;
+    string _hint = "";
+
+    public CardFormRow(string label, FrameworkElement content, SettingsFormProfile profile = null)
     {
         ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(118) });
         ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        Margin = new Thickness(0, 0, 0, 8);
+        // 提示行常驻第二行（折叠时高度为 0）：切档位只改 Visibility，不重建可视树，
+        // 截图 / 自检拿到的始终是同一实例，行顺序也不会因为 Hint 出现而变。
+        RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 
         _label = new TextBlock { VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap };
         Children.Add(_label);
+
+        _hintText = new TextBlock
+        {
+            Margin = new Thickness(0, 3, 0, 0),
+            TextWrapping = TextWrapping.Wrap,
+            Visibility = Visibility.Collapsed,
+        };
+        SetColumn(_hintText, 1);
+        SetRow(_hintText, 1);
+        Children.Add(_hintText);
+
         _content = content;
         if (_content is not null)
         {
             SetColumn(_content, 1);
             Children.Add(_content);
         }
+
+        // 具名部件样式先挂：之后 ApplyStyle 只落卡片档位需要的本地值，宿主档位交给样式，
+        // 否则本地 Set 值会永久盖住外观包替换后的 SettingsFormLabel / SettingsFormHint。
+        TryInstallStyleKey(this, SettingsControlStyles.FormRow);
+        TryInstallStyleKey(_label, SettingsControlStyles.FormLabel);
+        TryInstallStyleKey(_hintText, SettingsControlStyles.FormHint);
+
         Label = label;
+        _profile = profile ?? SettingsFormProfile.CardDefault;
+        ApplyProfile();
         ApplyStyle(null, 8);
     }
 
@@ -1213,18 +1248,97 @@ public sealed class CardFormRow : Grid, ICardFormControl
         get => _label.Text ?? ""; set => _label.Text = value ?? "";
     }
 
+    /// <summary>行内提示文案。档位 <see cref="SettingsFormProfile.ShowInlineHint"/> 为 false 时只保存不显示。</summary>
+    public string Hint
+    {
+        get => _hint;
+        set
+        {
+            _hint = value ?? "";
+            _hintText.Text = _hint;
+            RefreshHintVisibility();
+        }
+    }
+
+    /// <summary>
+    /// 当前档位。切换后立即重算标签列宽 / 行距 / 标签字号与提示行，不重建可视树；
+    /// 卡片设置默认 <see cref="SettingsFormProfile.CardDefault"/>，宿主设置页用
+    /// <see cref="SettingsFormProfile.SettingsPage"/>。
+    /// </summary>
+    public SettingsFormProfile Profile
+    {
+        get => _profile;
+        set
+        {
+            SettingsFormProfile next = value ?? SettingsFormProfile.CardDefault;
+            if (ReferenceEquals(next, _profile)) return;
+            _profile = next;
+            ApplyProfile();
+            ApplyStyle(_style, _cornerRadius);
+        }
+    }
+
     public FrameworkElement ContentElement => _content;
 
     public void ApplyStyle(StyleSettings style, double cornerRadius)
     {
+        _style = style;
+        _cornerRadius = cornerRadius;
         StyleSettings s = style ?? new StyleSettings();
         Color foreground = CardPalette.TryColor(s.Foreground, CardPalette.FallbackForeground);
-        _label.FontFamily = CardPalette.ResolveFont(s.FontFamily);
-        _label.FontSize = Math.Max(10, s.FontSize - 1);
-        _label.Foreground = CardPalette.Brush(foreground, 0.72);
+
+        // 字号是档位几何令牌（卡片 12 / 设置页 13），不从 StyleSettings 推导；
+        // 字体与前景色则分档位：卡片吃调色板，宿主设置页交给 SettingsFormLabel / FormHint 样式，
+        // 否则浅色设置页里的标签会变成卡片口径的 0.72 前景、无法被外观包替换。
+        _label.FontSize = _profile.LabelFontSize;
+        if (_profile.UseHostStyles)
+        {
+            _label.ClearValue(TextBlock.FontFamilyProperty);
+            _label.ClearValue(TextBlock.ForegroundProperty);
+            _hintText.ClearValue(TextBlock.FontFamilyProperty);
+            _hintText.ClearValue(TextBlock.FontSizeProperty);
+            _hintText.ClearValue(TextBlock.ForegroundProperty);
+        }
+        else
+        {
+            FontFamily family = CardPalette.ResolveFont(s.FontFamily);
+            _label.FontFamily = family;
+            _label.Foreground = CardPalette.Brush(foreground, 0.72);
+            // 卡片档位正常不显示提示行；万一自定义档位打开，用卡片自己的说明文字口径兜底。
+            _hintText.FontFamily = family;
+            _hintText.FontSize = Math.Max(9, s.FontSize - 2);
+            _hintText.Foreground = CardPalette.Brush(foreground, 0.45);
+        }
 
         var form = _content as ICardFormControl;
         if (form is not null) form.ApplyStyle(s, cornerRadius);
+    }
+
+    void ApplyProfile()
+    {
+        ColumnDefinitions[0].Width = new GridLength(_profile.LabelWidth);
+        Margin = new Thickness(0, 0, 0, _profile.RowSpacing);
+        _label.FontSize = _profile.LabelFontSize;
+        RefreshHintVisibility();
+    }
+
+    void RefreshHintVisibility() =>
+        _hintText.Visibility = _profile.ShowInlineHint && !string.IsNullOrEmpty(_hint)
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+
+    /// <summary>
+    /// 资源里确有该具名样式时才挂引用：未解析的 DynamicResource 会压制隐式样式
+    /// （Task 3 的探针已验证），资源缺失时保持 <see cref="FrameworkElement.Style"/> 为空，由隐式样式托底。
+    /// </summary>
+    internal static void TryInstallStyleKey(FrameworkElement element, string key)
+    {
+        if (element.TryFindResource(key) is Style style &&
+            (style.TargetType is null || style.TargetType.IsAssignableFrom(element.GetType())))
+        {
+            // 挂资源引用而不是固定 Style 实例：Task 7 的外观包运行时会替换同名 key。
+            element.SetResourceReference(FrameworkElement.StyleProperty, key);
+        }
     }
 }
 
@@ -1238,14 +1352,37 @@ public sealed class CardSettingsForm : StackPanel, ICardFormControl
     readonly List<TextBlock> _descriptions = new();
     readonly List<Border> _dividers = new();
 
+    SettingsFormProfile _profile = SettingsFormProfile.CardDefault;
+    StyleSettings _style;
+
     public CardSettingsForm()
     {
         Orientation = Orientation.Vertical;
     }
 
-    public CardFormRow AddRow(string label, FrameworkElement content)
+    /// <summary>
+    /// 表单档位。默认 <see cref="SettingsFormProfile.CardDefault"/>，9 张内置卡的设置页不受影响；
+    /// 宿主设置页在建行之前设为 <see cref="SettingsFormProfile.SettingsPage"/>。
+    /// 行建好后再切档位同样生效：已有行按新口径重算，提示行只切换可见性。
+    /// </summary>
+    public SettingsFormProfile Profile
     {
-        var row = new CardFormRow(label, content);
+        get => _profile;
+        set
+        {
+            SettingsFormProfile next = value ?? SettingsFormProfile.CardDefault;
+            if (ReferenceEquals(next, _profile)) return;
+            _profile = next;
+            foreach (CardFormRow row in _rows) row.Profile = next;
+            foreach (Border line in _dividers) ApplyDividerChrome(line);
+            ApplyDescriptionChrome();
+        }
+    }
+
+    /// <summary>加一行；<paramref name="hint"/> 只在设置页档位显示为内容下方的行内提示。</summary>
+    public CardFormRow AddRow(string label, FrameworkElement content, string hint = null)
+    {
+        var row = new CardFormRow(label, content, _profile) { Hint = hint };
         _rows.Add(row);
         Children.Add(row);
         return row;
@@ -1259,6 +1396,9 @@ public sealed class CardSettingsForm : StackPanel, ICardFormControl
             TextWrapping = TextWrapping.Wrap,
             Margin = new Thickness(0, 0, 0, 8)
         };
+        // 说明文字与行内提示共用 SettingsFormHint：宿主设置页里两者是同一档说明文字；
+        // 卡片档位的本地值（ApplyStyle）仍会盖住样式，9 张内置卡的视觉不变。
+        CardFormRow.TryInstallStyleKey(block, SettingsControlStyles.FormHint);
         _descriptions.Add(block);
         Children.Add(block);
         return block;
@@ -1266,13 +1406,11 @@ public sealed class CardSettingsForm : StackPanel, ICardFormControl
 
     public void AddDivider()
     {
-        var line = new Border
-        {
-            Height = 1,
-            Margin = new Thickness(0, 4, 0, 8)
-        };
+        var line = new Border();
+        CardFormRow.TryInstallStyleKey(line, SettingsControlStyles.Divider);
         _dividers.Add(line);
         Children.Add(line);
+        ApplyDividerChrome(line);
     }
 
     public CardSlider AddSlider(string label, double minimum, double maximum, double value)
@@ -1360,18 +1498,67 @@ public sealed class CardSettingsForm : StackPanel, ICardFormControl
 
     public void ApplyStyle(StyleSettings style, double cornerRadius)
     {
+        _style = style;
         StyleSettings s = style ?? new StyleSettings();
+        Color foreground = CardPalette.TryColor(s.Foreground, CardPalette.FallbackForeground);
+
+        foreach (CardFormRow row in _rows) row.ApplyStyle(s, cornerRadius);
+        ApplyDescriptionChrome();
+
+        foreach (Border line in _dividers)
+        {
+            if (_profile.UseHostStyles) line.ClearValue(Border.BackgroundProperty);
+            else line.Background = CardPalette.Brush(foreground, 0.10);
+        }
+    }
+
+    /// <summary>
+    /// 说明文字分档位刷新：卡片档位继续用调色板派生的 0.45 前景，宿主档位清掉本地值，
+    /// 交给 <c>SettingsFormHint</c> 样式（外观包可替换）。切档位时也会调用，避免已经上过色的
+    /// 说明文字在切到宿主页后仍留着卡片浅色。
+    /// </summary>
+    void ApplyDescriptionChrome()
+    {
+        StyleSettings s = _style ?? new StyleSettings();
         Color foreground = CardPalette.TryColor(s.Foreground, CardPalette.FallbackForeground);
         FontFamily family = CardPalette.ResolveFont(s.FontFamily);
 
-        foreach (CardFormRow row in _rows) row.ApplyStyle(s, cornerRadius);
         foreach (TextBlock block in _descriptions)
         {
+            if (_profile.UseHostStyles)
+            {
+                // 宿主设置页：字体/字号/颜色由 SettingsFormHint 样式与设置页令牌决定，
+                // 清掉本地值后外观包替换同名 key 才能生效。
+                block.ClearValue(TextBlock.FontFamilyProperty);
+                block.ClearValue(TextBlock.FontSizeProperty);
+                block.ClearValue(TextBlock.ForegroundProperty);
+                continue;
+            }
+
             block.FontFamily = family;
             block.FontSize = Math.Max(9, s.FontSize - 2);
             block.Foreground = CardPalette.Brush(foreground, 0.45);
         }
-        foreach (Border line in _dividers)
-            line.Background = CardPalette.Brush(foreground, 0.10);
+    }
+
+    /// <summary>
+    /// 分隔线几何分档位：卡片档位保持旧的 1px + 上下 4/8 边距并等 ApplyStyle 上色；
+    /// 宿主档位把线宽 / 间距 / 颜色全部交给 <c>SettingsDivider</c> 样式（外观包可改），清掉本地值。
+    /// </summary>
+    void ApplyDividerChrome(Border line)
+    {
+        if (_profile.UseHostStyles)
+        {
+            line.ClearValue(FrameworkElement.HeightProperty);
+            line.ClearValue(FrameworkElement.MarginProperty);
+            line.ClearValue(Border.BackgroundProperty);
+            return;
+        }
+
+        line.Height = 1;
+        line.Margin = new Thickness(0, 4, 0, 8);
+        // 样式里的 Divider 颜色只是兜底；卡片档位在未 ApplyStyle 前与旧行为一致（不显示），
+        // ApplyStyle 之后才写入 cards 调色板的 0.10 前景线。
+        line.Background = Brushes.Transparent;
     }
 }
