@@ -7,6 +7,10 @@ using System.Runtime.ExceptionServices;
 using System.Threading;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
+using System.Windows.Media;
+using MirrorpondHUD.Cards;
 using MirrorpondHUD.Core;
 using MirrorpondHUD.Ui;
 using MirrorpondHUD.Ui.Controls;
@@ -26,6 +30,10 @@ namespace MirrorpondHUD.Tests;
 /// · C-1：行为字段只走 <c>Changed</c>（只标脏），不许清主题名 / 外观包身份，保存后也不变；
 /// · I-2：外观刷新走 <c>RefreshAppearance</c>，不整页 Reload、不覆盖未提交的 X / Y / 固定宽度；
 /// · I-3：分区 Validate 能阻止保存，校验异常转成用户可见错误串。
+///
+/// M2 热键页：目录只注册一个 <c>hotkeys.global</c>（Title=全局 / Order=10）；
+/// 录制 / 清空立即写回 <c>Settings.Hotkeys</c>，Reload 换树后仍写进当前副本；
+/// 卡片动作面板按当前卡片 Kind 重建，写回走 <c>Hotkeys.SetCardAction</c>。
 /// WPF 元素有线程亲和性，与 <see cref="SettingsFormProfileTests"/> 一样在 STA 线程里跑。
 /// </summary>
 public sealed class SettingsSectionsTests
@@ -461,6 +469,191 @@ public sealed class SettingsSectionsTests
         Assert.Equal("Debug", next.Behavior.LogLevel);
         Assert.Equal("Error", settings.Behavior.LogLevel);
     });
+
+    // ==================== M2：热键页（hotkeys.global） ====================
+
+    [Fact]
+    public void CatalogRegistersHotkeysPageWithSingleGlobalSection()
+    {
+        SettingsPageDefinition page = SettingsSectionCatalog.Find(SettingsSectionCatalog.HotkeysPageId);
+        Assert.NotNull(page);
+        Assert.Equal("hotkeys", page.Id);
+        Assert.Equal("热键", page.Title);
+        Assert.Equal("\uE284", page.IconGlyph);
+
+        List<ISettingsSection> sections = page.Sections.Select(factory => factory(CreateContext())).ToList();
+        ISettingsSection only = Assert.Single(sections);
+        Assert.Equal("hotkeys.global", only.Id);
+        Assert.Equal("全局", only.Title);
+        Assert.Equal(10, only.Order);
+
+        // 显式注册：页必须能从目录按 Id 查回，且两页互不串号。
+        Assert.Contains(page, SettingsSectionCatalog.Pages);
+        Assert.NotNull(SettingsSectionCatalog.Find(SettingsSectionCatalog.BehaviorPageId));
+        Assert.NotSame(SettingsSectionCatalog.Find(SettingsSectionCatalog.BehaviorPageId), page);
+    }
+
+    [Fact]
+    public void HotkeysSectionWritesGlobalHotkeysAndReloads() => RunSta(() =>
+    {
+        var settings = new Settings();
+        int changed = 0;
+        var page = new SettingsPageHost(
+            SettingsSectionCatalog.Find(SettingsSectionCatalog.HotkeysPageId),
+            CreateContext(settings, () => changed++));
+
+        List<TextBox> boxes = FindAll<TextBox>(page).ToList();
+        Assert.Equal(3, boxes.Count);
+        Assert.All(boxes, box => Assert.True(box.IsReadOnly));
+        // 回填：默认 Toggle 为空、打开设置 F10、锁定 F8。
+        Assert.Equal("", boxes[0].Text);
+        Assert.Equal("F10", boxes[1].Text);
+        Assert.Equal("F8", boxes[2].Text);
+
+        var section = Assert.IsType<HotkeysGlobalSection>(Assert.Single(page.Sections).Section);
+
+        // 录制写回：组合键文本统一由 HotkeyManager.Format 生成，模块只负责写树 + 标脏。
+        section.ApplyHotkey(boxes[0], "Ctrl+Alt+F9");
+        Assert.Equal("Ctrl+Alt+F9", settings.Hotkeys.ToggleOverlay);
+        Assert.True(changed > 0);
+
+        // 就地校验：非法组合键标红 + ToolTip，但用户输入保留（保存时由 ValidateSettings 拦下）。
+        section.ApplyHotkey(boxes[1], "Ctrl+NotAKey");
+        Assert.Equal("Ctrl+NotAKey", settings.Hotkeys.OpenSettings);
+        Assert.Contains("无法识别", Assert.IsType<string>(boxes[1].ToolTip));
+        // 改成合法值后红框 / 错误提示撤掉（与迁移前一致：合法值不挂 ToolTip）。
+        section.ApplyHotkey(boxes[1], "Ctrl+Shift+F10");
+        Assert.Equal("Ctrl+Shift+F10", settings.Hotkeys.OpenSettings);
+        Assert.Null(boxes[1].ToolTip);
+
+        // 「清空」按钮：Tag 指向输入框，点了就写回空值（= 不启用）。
+        Button clear = FindAll<Button>(page).First(button => ReferenceEquals(button.Tag, boxes[0]));
+        Assert.Equal("清空", clear.Content as string);
+        clear.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent, clear));
+        Assert.Equal("", boxes[0].Text);
+        Assert.Equal("", settings.Hotkeys.ToggleOverlay);
+
+        // 清空后重新录一个，验证保存链路：模块写的是工作副本，TryClone 出来的设置树带着新热键。
+        section.ApplyHotkey(boxes[0], "Ctrl+Alt+F9");
+        Assert.True(SettingsWindow.TryClone(settings, out Settings saved, out string cloneError), cloneError);
+        Assert.Equal("Ctrl+Alt+F9", saved.Hotkeys.ToggleOverlay);
+        Assert.Equal("Ctrl+Shift+F10", saved.Hotkeys.OpenSettings);
+
+        // Reload（保存后换副本 / 恢复默认 / 导入主题）：控件跟随新设置树，并重绑上下文。
+        var next = new Settings();
+        next.Hotkeys.ToggleOverlay = "";
+        next.Hotkeys.OpenSettings = "F10";
+        next.Hotkeys.ToggleLock = "Ctrl+Alt+L";
+        page.Reload(next);
+        Assert.Equal("", boxes[0].Text);
+        Assert.Equal("F10", boxes[1].Text);
+        Assert.Equal("Ctrl+Alt+L", boxes[2].Text);
+
+        // 重绑验证：Reload 后录制写进新树，旧树保持原值。
+        section.ApplyHotkey(boxes[2], "Ctrl+Alt+K");
+        Assert.Equal("Ctrl+Alt+K", next.Hotkeys.ToggleLock);
+        Assert.Equal("F8", settings.Hotkeys.ToggleLock);
+    });
+
+    [Fact]
+    public void HotkeysSectionRebuildsCardActionPanelByCardKind() => RunSta(() =>
+    {
+        var settings = new Settings();
+        settings.Hotkeys.SetCardAction("fake.play", "Ctrl+Alt+P");
+        settings.Cards.Add(new CardSettings { Id = "fake-1", Kind = "fake", Name = "假卡" });
+
+        var section = new HotkeysGlobalSection();
+        var view = section.CreateView(CreateContext(settings));
+        var modules = new List<ICardModule> { new FakeHotkeyModule() };
+
+        // 有同 Kind 的卡片：出现分组 + 动作框，并回填 Settings.Hotkeys 里已保存的组合键。
+        section.RebuildCardPanel(settings, modules);
+        Expander group = Assert.Single(FindAll<Expander>(view));
+        Assert.Equal("假卡卡片", group.Header as string);
+        TextBox actionBox = FindAll<TextBox>(view).Single(box => box.Tag as string == "fake.play");
+        Assert.Equal("Ctrl+Alt+P", actionBox.Text);
+
+        // 清空卡片动作框：直接写回 Settings.Hotkeys.SetCardAction。
+        Button clear = Assert.Single(FindAll<Button>(group));
+        clear.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent, clear));
+        Assert.Equal("", settings.Hotkeys.GetCardAction("fake.play"));
+
+        // 录制卡片动作：同样立即写回动作表。
+        section.ApplyHotkey(actionBox, "Ctrl+Alt+M");
+        Assert.Equal("Ctrl+Alt+M", settings.Hotkeys.GetCardAction("fake.play"));
+
+        // 没有匹配 Kind 的卡片：整块面板隐藏（空面板不占位，热键页截图才不会位移）。
+        settings.Cards.Clear();
+        section.RebuildCardPanel(settings, modules);
+        Assert.Empty(FindAll<Expander>(view));
+        Assert.DoesNotContain(FindAll<TextBox>(view), box => box.Tag as string == "fake.play");
+    });
+
+    [Fact]
+    public void HotkeysSectionPreviewKeyDownRecordsAndClears() => RunSta(() =>
+    {
+        var settings = new Settings();
+        var page = new SettingsPageHost(
+            SettingsSectionCatalog.Find(SettingsSectionCatalog.HotkeysPageId),
+            CreateContext(settings));
+        TextBox box = FindAll<TextBox>(page).First();
+        PresentationSource source = new StubPresentationSource();
+
+        // 真实 PreviewKeyDown 路径：普通键 → HotkeyManager.Format → 立即写回。
+        box.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, source, 0, Key.F9)
+        {
+            RoutedEvent = Keyboard.PreviewKeyDownEvent,
+        });
+        string expected = HotkeyManager.Format(Key.F9, Keyboard.Modifiers);
+        Assert.Equal(expected, box.Text);
+        Assert.Equal(expected, settings.Hotkeys.ToggleOverlay);
+
+        // 纯修饰键不是完整组合键：忽略，不改输入也不写树（等真正的主键）。
+        box.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, source, 0, Key.LeftCtrl)
+        {
+            RoutedEvent = Keyboard.PreviewKeyDownEvent,
+        });
+        Assert.Equal(expected, box.Text);
+        Assert.Equal(expected, settings.Hotkeys.ToggleOverlay);
+
+        // Esc 清空：写回空值 = 不启用。
+        box.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, source, 0, Key.Escape)
+        {
+            RoutedEvent = Keyboard.PreviewKeyDownEvent,
+        });
+        Assert.Equal("", box.Text);
+        Assert.Equal("", settings.Hotkeys.ToggleOverlay);
+    });
+
+    /// <summary>
+    /// 合成按键事件只需要一个非空输入源，不需要真实窗口。
+    /// <see cref="PresentationSource"/> 是抽象类，这里给最小实现，避免测试进程创建 HwndSource。
+    /// </summary>
+    sealed class StubPresentationSource : PresentationSource
+    {
+        public override Visual RootVisual { get; set; }
+
+        public override bool IsDisposed => false;
+
+        protected override CompositionTarget GetCompositionTargetCore() => null;
+    }
+
+    /// <summary>测试用假卡片模块：只声明一个动作，证明「按 Kind 过滤 + SetCardAction 写回」两条规则。</summary>
+    sealed class FakeHotkeyModule : CardModuleBase, ICardHotkeySource
+    {
+        public override string Kind => "fake";
+
+        public override string DisplayName => "假卡";
+
+        public override string Icon => "";
+
+        public override string Render(CardRenderContext context) => "";
+
+        public IList<CardHotkeyAction> HotkeyActions { get; } = new List<CardHotkeyAction>
+        {
+            new("fake.play", "播放 / 暂停", ""),
+        };
+    }
 
     static IEnumerable<T> FindAll<T>(DependencyObject root) where T : DependencyObject
     {

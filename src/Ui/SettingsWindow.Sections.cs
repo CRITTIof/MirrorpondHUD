@@ -9,7 +9,7 @@ namespace MirrorpondHUD.Ui;
 /// 设置页分区容器接线（2.51.1 阶段 2）。
 ///
 /// 两套折叠逻辑共存：
-/// · legacy 页（内容 / 外观 / 数据源 / 热键）继续由 <see cref="SettingsLegacySections"/> 把
+/// · legacy 页（内容 / 外观 / 数据源）继续由 <see cref="SettingsLegacySections"/> 把
 ///   <c>SectionTitle</c> + 后续控件自动包成 Expander；
 /// · 已迁页的分区自己就是 <see cref="SettingsSectionHost"/>（Expander），页宿主不会再包它。
 /// 每迁完一页，就把该页的 XAML 内容换成 <c>ContentControl</c> 并在 <see cref="CreateSettingsPageHosts"/>
@@ -19,6 +19,9 @@ public partial class SettingsWindow
 {
     /// <summary>行为页宿主；构造完成后才有值（模块的 CreateView 要读 LoadUi 克隆出的 _working）。</summary>
     SettingsPageHost _behaviorPage;
+
+    /// <summary>热键页宿主；同上，构造时模块直接读 _working。</summary>
+    SettingsPageHost _hotkeysPage;
 
     void BuildCollapsibleSections()
     {
@@ -59,25 +62,62 @@ public partial class SettingsWindow
     {
         if (_working is null)
         {
-            // LoadUi 克隆失败时没有工作副本可读：给一个可见占位，不能让行为页看起来是空白页。
+            // LoadUi 克隆失败时没有工作副本可读：给一个可见占位，不能让迁过去的页看起来是空白页。
             BehaviorPageContent.Content = new TextBlock
             {
                 Text = "设置副本不可用，行为页分区内容无法加载（详情见日志）",
                 Margin = new Thickness(18, 16, 18, 0),
                 TextWrapping = TextWrapping.Wrap,
             };
+            HotkeysPageContent.Content = new TextBlock
+            {
+                Text = "设置副本不可用，热键页分区内容无法加载（详情见日志）",
+                Margin = new Thickness(18, 16, 18, 0),
+                TextWrapping = TextWrapping.Wrap,
+            };
             return;
         }
 
-        SettingsPageDefinition definition = SettingsSectionCatalog.Find(SettingsSectionCatalog.BehaviorPageId);
-        if (definition is null)
+        // 两个页宿主共用同一份上下文：工作副本 / 明暗 / 外观令牌只有一个来源，
+        // 保存后页宿主 Reload 重绑的也是同一个对象。
+        SettingsSectionContext context = CreateSectionContext();
+
+        SettingsPageDefinition behavior = SettingsSectionCatalog.Find(SettingsSectionCatalog.BehaviorPageId);
+        if (behavior is null)
         {
             Log.Warn("行为页分区目录缺失，行为页保持空白容器（未回退到旧 XAML）");
+        }
+        else
+        {
+            _behaviorPage = new SettingsPageHost(behavior, context);
+            BehaviorPageContent.Content = _behaviorPage;
+        }
+
+        SettingsPageDefinition hotkeys = SettingsSectionCatalog.Find(SettingsSectionCatalog.HotkeysPageId);
+        if (hotkeys is null)
+        {
+            Log.Warn("热键页分区目录缺失，热键页保持空白容器（未回退到旧 XAML）");
             return;
         }
 
-        _behaviorPage = new SettingsPageHost(definition, CreateSectionContext());
-        BehaviorPageContent.Content = _behaviorPage;
+        // 顶部提示不属于「全局」分区：作为 legacy 内容交给页宿主，保持它在折叠组之外。
+        _hotkeysPage = new SettingsPageHost(hotkeys, context, CreateHotkeysPageHint());
+        HotkeysPageContent.Content = _hotkeysPage;
+    }
+
+    /// <summary>
+    /// 热键页顶部提示。迁移前它是 XAML 里「全局」分组之外的一行说明，
+    /// 迁成分区后仍放在页宿主 legacy 位置（第一个子元素），不塞进模块 body。
+    /// </summary>
+    static TextBlock CreateHotkeysPageHint()
+    {
+        var hint = new TextBlock
+        {
+            Text = "点击输入框后按组合键；Esc 或清空可取消。卡片呼出热键在内容页设置。",
+            TextWrapping = TextWrapping.Wrap,
+        };
+        if (hint.TryFindResource("Hint") is Style style) hint.Style = style;
+        return hint;
     }
 
     /// <summary>
@@ -105,7 +145,11 @@ public partial class SettingsWindow
     };
 
     /// <summary>明暗 / 外观令牌变化时同步给页宿主（模块内部控件走 DynamicResource，不重建）。</summary>
-    void SyncSectionAppearance() => _behaviorPage?.UpdateAppearance(_settingsDark, _working?.Style);
+    void SyncSectionAppearance()
+    {
+        _behaviorPage?.UpdateAppearance(_settingsDark, _working?.Style);
+        _hotkeysPage?.UpdateAppearance(_settingsDark, _working?.Style);
+    }
 
     /// <summary>叠层实时锚点：页宿主只转发给已创建的行为·窗口分区；未创建时忽略。</summary>
     public void SyncAnchor(double x, double y, int monitor) =>

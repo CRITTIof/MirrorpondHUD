@@ -716,7 +716,7 @@ public partial class SettingsWindow
             return;
         }
 
-        if (IsModifierKey(key)) return;
+        if (HotkeyManager.IsModifierKey(key)) return;
 
         editor.Hotkey = HotkeyManager.Format(key, Keyboard.Modifiers);
     }

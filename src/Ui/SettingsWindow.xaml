@@ -1525,57 +1525,11 @@
 
             <!-- ==================== 热键 ==================== -->
             <TabItem Header="热键" Tag="&#xE284;">
-                <ScrollViewer VerticalScrollBarVisibility="Auto" ScrollViewer.IsDeferredScrollingEnabled="False">
-                <StackPanel Margin="18,16,18,24">
-                    <TextBlock Style="{StaticResource Hint}" TextWrapping="Wrap"
-                               Text="点击输入框后按组合键；Esc 或清空可取消。卡片呼出热键在内容页设置。" />
-
-                    <TextBlock Text="全局" Style="{DynamicResource SectionTitle}" Margin="0,18,0,8" />
-
-                    <Grid Margin="0,0,0,0">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="200" />
-                            <ColumnDefinition Width="220" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto" />
-                            <RowDefinition Height="Auto" />
-                            <RowDefinition Height="Auto" />
-                        </Grid.RowDefinitions>
-
-                        <TextBlock Text="显示 / 隐藏全部" VerticalAlignment="Center" Margin="0,0,0,10" />
-                        <TextBox x:Name="HotkeyToggleBox" Grid.Column="1" IsReadOnly="True"
-                                 PreviewKeyDown="HotkeyBoxPreviewKeyDown" Margin="0,0,0,10" />
-                        <Button Grid.Column="2" Content="清空" Margin="8,0,0,10" Padding="10,2"
-                                VerticalAlignment="Center" Click="ClearHotkeyBoxClick"
-                                Tag="{Binding ElementName=HotkeyToggleBox}"
-                                ToolTip="清除这个热键，留空表示不启用" />
-
-                        <TextBlock Text="打开设置" Grid.Row="1" VerticalAlignment="Center" Margin="0,0,0,10" />
-                        <TextBox x:Name="HotkeySettingsBox" Grid.Row="1" Grid.Column="1" IsReadOnly="True"
-                                 PreviewKeyDown="HotkeyBoxPreviewKeyDown" Margin="0,0,0,10" />
-                        <Button Grid.Row="1" Grid.Column="2" Content="清空" Margin="8,0,0,10" Padding="10,2"
-                                VerticalAlignment="Center" Click="ClearHotkeyBoxClick"
-                                Tag="{Binding ElementName=HotkeySettingsBox}"
-                                ToolTip="清除这个热键，留空表示不启用" />
-
-                        <TextBlock Text="锁定 / 解锁" Grid.Row="2" VerticalAlignment="Center" />
-                        <TextBox x:Name="HotkeyLockBox" Grid.Row="2" Grid.Column="1" IsReadOnly="True"
-                                 PreviewKeyDown="HotkeyBoxPreviewKeyDown" />
-                        <Button Grid.Row="2" Grid.Column="2" Content="清空" Margin="8,0,0,0" Padding="10,2"
-                                VerticalAlignment="Center" Click="ClearHotkeyBoxClick"
-                                Tag="{Binding ElementName=HotkeyLockBox}"
-                                ToolTip="清除这个热键，留空表示不启用" />
-                    </Grid>
-
-                    <!-- 卡片模块提供的通用热键：按卡片种类分组，组间有分割线 -->
-                    <StackPanel x:Name="CardHotkeyPanel" />
-
-                    <TextBlock x:Name="HotkeyHint" Style="{StaticResource Hint}" Margin="0,16,0,0" TextWrapping="Wrap"
-                               Text="留空 = 不启用该热键。热键被其它程序占用时不会生效并记入日志；只填单个按键（不带修饰键）时，程序会再尝试一次 Ctrl+Alt+原键。" />
-                </StackPanel>
-                </ScrollViewer>
+                <!-- 2.51.1 阶段 2(2/6)：热键页改由 SettingsPageHost 承载 hotkeys.global 单分区。
+                     页宿主自己就是 ScrollViewer + StackPanel，这里只留一个容器；
+                     旧的 SectionTitle / 裸控件 / 卡片热键面板已迁到 src/Ui/Settings/Sections/HotkeysSection.cs。 -->
+                <ContentControl x:Name="HotkeysPageContent"
+                                HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" />
             </TabItem>
 
         </TabControl>

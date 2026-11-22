@@ -337,6 +337,15 @@ public sealed class HotkeyManager : IDisposable
 
     static string KeyOf(uint modifiers, uint vk) => $"{modifiers:X4}:{vk:X4}";
 
+    /// <summary>
+    /// 纯修饰键（Ctrl / Alt / Shift / Win）不算完整组合键：设置页录制框按下它们时保持原值，
+    /// 等用户再按真正的主键。热键页与内容页的呼出热键录制共用这一份判断，避免两处枚举漂移。
+    /// </summary>
+    internal static bool IsModifierKey(Key key) => key == Key.LeftCtrl || key == Key.RightCtrl
+            || key == Key.LeftAlt || key == Key.RightAlt
+            || key == Key.LeftShift || key == Key.RightShift
+            || key == Key.LWin || key == Key.RWin;
+
     public static string Format(Key key, ModifierKeys mods)
     {
         var parts = new List<string>(4);

@@ -46,6 +46,7 @@ public partial class SettingsWindow
             // 已创建的分区跟随新的工作副本 / 外观令牌；首次构造时页宿主还没创建，由 CreateSettingsPageHosts 读取。
             SyncSectionAppearance();
             _behaviorPage?.Reload(_working);
+            _hotkeysPage?.Reload(_working);
             CaptureRuntimeBaseline();
 
             ThemeCombo.SelectedIndex = ThemeIndexOf(_working.Style.ThemeName);
@@ -180,17 +181,8 @@ public partial class SettingsWindow
             CursorBlinkCheck.IsChecked = s.Behavior.CursorBlink;
             MaxKeyCharsBox.Text = s.Data.MaxKeyChars.ToString(CultureInfo.InvariantCulture);
 
-            HotkeyToggleBox.Text = s.Hotkeys.ToggleOverlay;
-            HotkeySettingsBox.Text = s.Hotkeys.OpenSettings;
-            HotkeyLockBox.Text = s.Hotkeys.ToggleLock;
-            BuildCardHotkeyPanel();
             // 颜色合法性已由 CardColorPicker 自己标红；这里只做镜像行回填（含程序化赋值后的同步）。
             LoadColorFields();
-            ValidateHotkeyBox(HotkeyToggleBox);
-            ValidateHotkeyBox(HotkeySettingsBox);
-            ValidateHotkeyBox(HotkeyLockBox);
-            foreach (KeyValuePair<string, TextBox> pair in _cardHotkeyBoxes)
-                ValidateHotkeyBox(pair.Value);
 
             // P-9：插件加载失败必须有一个用户能看到的入口，而不是只在日志里。
             CardPluginLoadReport pluginReport = CardPluginLoader.LastLoadReport;
@@ -534,6 +526,9 @@ public partial class SettingsWindow
                 foreach (CardEditor editor in _editors) editor.CommitPendingEdits();
                 // 行为页的 X / Y 与固定宽度数字框是延迟提交：保存前补一次，避免半截输入被丢掉。
                 _behaviorPage?.CommitPendingEdits();
+                // 热键页目前没有延迟提交（录制 / 清空立即写树），保留这次转发是为了契约一致：
+                // 以后加「失焦才提交」的输入时不用再想起来接这里。
+                _hotkeysPage?.CommitPendingEdits();
                 // 整分支评审 I-1：颜色输入允许省略 #（F5F5F0），但 TextChanged 只校验/回调归一化值，
                 // 不回填原文；这里必须在读取颜色字段前提交，否则保存拿到原文、被 NormalizeColorToken 丢掉。
                 CommitColorFields();
@@ -652,14 +647,6 @@ public partial class SettingsWindow
 
             s.Style.CardAlign = CardAlignCombo.SelectedIndex == 1 ? "Left"
                                : CardAlignCombo.SelectedIndex == 2 ? "Right" : "Auto";
-
-            s.Hotkeys.ToggleOverlay = (HotkeyToggleBox.Text ?? "").Trim();
-            s.Hotkeys.OpenSettings = (HotkeySettingsBox.Text ?? "").Trim();
-            s.Hotkeys.ToggleLock = (HotkeyLockBox.Text ?? "").Trim();
-
-
-            foreach (KeyValuePair<string, TextBox> pair in _cardHotkeyBoxes)
-                s.Hotkeys.SetCardAction(pair.Key, (pair.Value.Text ?? "").Trim());
 
             ReadColorFields(s);
             s.Normalize();

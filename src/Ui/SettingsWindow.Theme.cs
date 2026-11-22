@@ -572,6 +572,9 @@ public partial class SettingsWindow
         // 固定宽度输入行已随行为·窗口分区迁走；这里只做外观级轻量刷新，不整页 Reload ——
         // Reload 会用旧值覆盖用户尚未失焦的 X/Y / 固定宽度输入，并重跑显示器枚举（阶段 2 修复 I-2）。
         _behaviorPage?.RefreshAppearance(style);
+        // 热键页同样只走轻量刷新：热键框 / 按钮的颜色由 DynamicResource 跟随外观包，
+        // 不用把录制到一半的输入用旧值盖回去。
+        _hotkeysPage?.RefreshAppearance(style);
 
         // 颜色合法性由 CardColorPicker 自己标红；这里只把镜像行同步到刚灌进去的值。
         LoadColorFields();

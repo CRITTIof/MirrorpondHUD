@@ -28,7 +28,7 @@ namespace MirrorpondHUD.Ui;
 /// <item><c>SettingsWindow.Theme.cs</c>：「外观」页主题列表、导入导出（P2-7）、预览与色板。</item>
 /// <item><c>SettingsWindow.Sources.cs</c>：「数据源」页下拉框填充（枚举在 SettingsDeviceCatalog）。</item>
 /// <item><c>SettingsWindow.Behavior.cs</c>：「行为」页的位置 / 清除按键 / 打开目录等事件。</item>
-/// <item><c>SettingsWindow.Hotkeys.cs</c>：「热键」页全局热键录制与卡片动作热键面板。</item>
+/// <item><c>SettingsWindow.Hotkeys.cs</c>：「内容」页卡片的呼出热键清空（热键页已迁成分区模块）。</item>
 /// </list>
 /// </summary>
 public partial class SettingsWindow : Window
@@ -603,25 +603,6 @@ public partial class SettingsWindow : Window
             Log.Warn($"检查未保存修改失败，按有修改处理: {ex.Message}");
             return true;
         }
-    }
-
-    /// <summary>热键框就地校验；空串表示不启用，属于合法值。</summary>
-    void ValidateHotkeyBox(TextBox box)
-    {
-        if (box is null) return;
-
-        string text = (box.Text ?? "").Trim();
-        bool ok = text.Length == 0 || HotkeyManager.TryParse(text, out var mods, out var vk);
-
-        if (ok)
-        {
-            box.ClearValue(Control.BorderBrushProperty);
-            box.ToolTip = null;
-            return;
-        }
-
-        box.BorderBrush = FindResource("Danger") as Brush;
-        box.ToolTip = "无法识别的组合键；支持 Ctrl / Alt / Shift / Win + 键";
     }
 
     // ==================== 恢复默认 / 关闭 ====================
