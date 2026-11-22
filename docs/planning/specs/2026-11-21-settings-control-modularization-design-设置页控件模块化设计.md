@@ -242,6 +242,11 @@ public sealed class SettingsPageDefinition
   - 已创建分区：保存前 `CommitPendingEdits()`，校验 `Validate(_working)`。
   - 未创建分区：用户没编辑过，`_working` 保持 Load 时的值；保存时跳过，不存在“读不到控件”的问题。
   - 导入主题/恢复默认/Reload：对已创建分区调 `Reload(_working)`；未创建分区在创建时自然读取新值。
+- 设备失败保存保护按设备分开（阶段 2 M3 修复 I-1）：`ISettingsDeviceSource.Failed` 是“本轮有设备
+  枚举失败”的全局位，但磁盘快照另有可用性。只有磁盘快照不可用（冷缓存 / 磁盘枚举失败）时保存才恢复
+  装载白名单；GPU / 网卡失败但磁盘快照可用时，磁盘仍按面板勾选写回（全选 = 空列表，旧 `ReadUi` 也
+  只看磁盘面板）。GPU / 网卡在失败轮保留“失败落定前”的值（装载时即失败则就是装载值），失败落定后
+  不再接受新的控件选择。状态行只在磁盘确实被回滚时才提磁盘，默认文案仍只提 GPU / 网卡。
 - 脏标记：模块改动统一走 `context.Changed()`，宿主沿用现有 `MarkDirty`/`UiChanged`；不在模块里各自维护第二套 dirty。
 - 主题切换：`SettingsAppearanceRuntime` 重写资源后，宿主对已创建分区调 `ApplyStyle`（或让控件走 DynamicResource；优先后者，减少模块接口）。
 
@@ -315,7 +320,9 @@ public sealed class SettingsPageDefinition
 ### 阶段 2：分区模块（7–9 天，按分区独立上线）
 
 1. **行为 + 热键试点**（4 + 1 分区、18 个 `x:Name`）：`ISettingsSection` + `SettingsPageHost` + `SettingsSectionCatalog` 落地；先验证混排（旧 XAML + 模块分区）、懒创建、保存/Reload、`Settings*` Style 应用；行为页的窗口/启动/诊断/文件与热键全局行逐个迁。
-2. **数据源**（7 分区、20 个 `x:Name`）：加入 `ISettingsDeviceSource`；设备快照/失败状态/保存保护不变；验证“打开时预热、首次展开直接用快照”的失败可见性与首帧延迟。
+2. **数据源**（7 分区、20 个 `x:Name`）：加入 `ISettingsDeviceSource`；设备快照/失败状态/保存保护不变
+   （失败保护按设备区分：磁盘快照可用时不因 GPU / 网卡失败回滚，仅快照不可用时保留白名单，见 §5.2；
+   GPU / 网卡保留失败落定前的值）；验证“打开时预热、首次展开直接用快照”的失败可见性与首帧延迟。
 3. **外观**（11 分区、140 个 `x:Name`）：主题（含预览）、配色方案、卡片、文字、CLI、背景、装饰、等高线、动效、终末地、高级；按分区混排迁移，复杂预览保留自定义控件，颜色统一 `CardColorPicker`；每迁一个分区跑三套外观包截图。
 4. **内容页外壳**：`CardEditor` 列表已经是模块化，只把页壳换成 `SettingsPageHost`；不强行套分区契约。
 

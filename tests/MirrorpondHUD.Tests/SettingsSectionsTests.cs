@@ -1045,7 +1045,7 @@ public sealed class SettingsSectionsTests
     });
 
     [Fact]
-    public void DataDeviceFailureKeepsOriginalSelectionsOnSave() => RunSta(() =>
+    public void DataDeviceFailureKeepsGpuAndAdapterAndWritesAvailableDrives() => RunSta(() =>
     {
         var settings = new Settings();
         settings.Data.GpuIndex = 2;
@@ -1068,32 +1068,112 @@ public sealed class SettingsSectionsTests
         Assert.Equal(1, adapter.SelectedIndex);
         Assert.Equal("网卡 A", adapter.SelectedItem as string);
 
-        // 磁盘快照本身可用，但本轮枚举失败：面板显示真实磁盘 + 装载白名单。
+        // 磁盘快照本身可用：其它设备失败不回滚磁盘，面板勾选仍按真实选择写回（I-1）。
         List<CardToggle> drives = FindAll<CardToggle>(page).Where(toggle => toggle.Tag is string).ToList();
         Assert.True(drives[0].IsChecked);
         Assert.False(drives[1].IsChecked);
 
-        // 用户点击占位项 / 其它网卡 / 新磁盘：失败轮一律不写回（不把占位当选择）。
+        // 用户点击占位项 / 其它网卡 / 新磁盘：GPU 与网卡保持原值；磁盘快照可用所以照常写回，
+        // 勾满两项 = 全部固定磁盘（空列表），这正是旧 ReadUi 的面板口径。
         gpu.SelectedIndex = 1;
         adapter.SelectedIndex = 0;
         drives[1].IsChecked = true;
         Assert.Equal(2, settings.Data.GpuIndex);
         Assert.Equal("网卡 A", settings.Data.NetworkAdapter);
-        Assert.Equal(new[] { "C:" }, settings.Data.DiskDrives);
+        Assert.Empty(settings.Data.DiskDrives);
 
-        // 保存前页级 Commit 再恢复一次装载值（旧 ReadUi 的 _devicesUnreliable 分支）。
+        // 保存前页级 Commit 再收口一次：GPU / 网卡恢复保护值，磁盘写面板勾选（I-1）。
         page.CommitPendingEdits();
         Assert.Equal(2, settings.Data.GpuIndex);
         Assert.Equal("网卡 A", settings.Data.NetworkAdapter);
-        Assert.Equal(new[] { "C:" }, settings.Data.DiskDrives);
+        Assert.Empty(settings.Data.DiskDrives);
         Assert.Equal(0, statuses);   // 失败状态行由宿主负责，分区不重复刷
 
-        // 保存链路克隆出来的树仍带原值，不会被占位覆盖。
+        // 保存链路克隆出来的树仍带原 GPU / 网卡值；磁盘是面板全选，不会被占位覆盖。
         Assert.True(SettingsWindow.TryClone(settings, out Settings saved, out string cloneError), cloneError);
         Assert.Equal(2, saved.Data.GpuIndex);
         Assert.Equal("网卡 A", saved.Data.NetworkAdapter);
-        Assert.Equal(new[] { "C:" }, saved.Data.DiskDrives);
+        Assert.Empty(saved.Data.DiskDrives);
     });
+
+    [Fact]
+    public void DataDeviceFailureWithUnavailableDriveSnapshotKeepsWhitelist() => RunSta(() =>
+    {
+        var settings = new Settings();
+        settings.Data.GpuIndex = 2;
+        settings.Data.NetworkAdapter = "网卡 A";
+        settings.Data.DiskDrives = new List<string> { "C:", "D:" };
+
+        var devices = new StubDeviceSource
+        {
+            GpuCount = 3,
+            Failed = true,
+            DriveSnapshotAvailable = false,
+        };
+        var page = new SettingsPageHost(
+            SettingsSectionCatalog.Find(SettingsSectionCatalog.DataPageId),
+            CreateContext(settings, devices: devices));
+
+        // 磁盘快照不可用：面板只有装载白名单 + 占位，保存必须原样保留白名单（I-1 的另一半）。
+        List<CardToggle> toggles = FindAll<CardToggle>(page).ToList();
+        Assert.Contains(toggles, toggle => toggle.Text == "固定磁盘正在检测…");
+        Assert.DoesNotContain(toggles, toggle => toggle.Text == "未检测到固定磁盘");
+        Assert.Contains(toggles, toggle => toggle.Tag as string == "C:" && toggle.IsChecked == true);
+
+        page.CommitPendingEdits();
+        Assert.Equal(new[] { "C:", "D:" }, settings.Data.DiskDrives);
+        Assert.Equal(2, settings.Data.GpuIndex);
+        Assert.Equal("网卡 A", settings.Data.NetworkAdapter);
+    });
+
+    [Fact]
+    public void DataFailureSettledAfterEditsKeepsThoseEditsOnSave() => RunSta(() =>
+    {
+        var settings = new Settings();
+        var devices = new StubDeviceSource { GpuCount = 3 };
+        devices.Adapters.Add("网卡 B");
+        var page = new SettingsPageHost(
+            SettingsSectionCatalog.Find(SettingsSectionCatalog.DataPageId),
+            CreateContext(settings, devices: devices));
+
+        ComboBox gpu = FindAll<ComboBox>(page).Single(combo => Math.Abs(combo.Width - 260) < 0.1);
+        ComboBox adapter = FindAll<ComboBox>(page).Single(combo => Math.Abs(combo.Width - 380) < 0.1);
+        gpu.SelectedIndex = 2;       // GPU 1
+        adapter.SelectedIndex = 2;   // 网卡 B
+        Assert.Equal(1, settings.Data.GpuIndex);
+        Assert.Equal("网卡 B", settings.Data.NetworkAdapter);
+
+        // 失败在装载之后才落定（后台回填时才发现）：保护值取失败落定前的面板值，
+        // 不是装载值；失败前已经改过的有效选择不能被回滚掉（旧 ApplyDeviceSnapshots 语义）。
+        devices.Failed = true;
+        page.RefreshDeviceOptions();
+        page.CommitPendingEdits();
+        Assert.Equal(1, settings.Data.GpuIndex);
+        Assert.Equal("网卡 B", settings.Data.NetworkAdapter);
+    });
+
+    [Fact]
+    public void DataKeyboardClearButtonDisabledWithoutHandler() => RunSta(() =>
+    {
+        var settings = new Settings();
+        var page = new SettingsPageHost(
+            SettingsSectionCatalog.Find(SettingsSectionCatalog.DataPageId),
+            CreateContext(settings));   // 未注入 ClearKeys：宿主没有清空能力
+
+        Button clear = FindAll<Button>(page).Single(button => button.Content as string == "清空记录");
+        Assert.False(clear.IsEnabled);
+        Assert.Equal("按键记录不可用", clear.ToolTip as string);
+        Assert.True(ToolTipService.GetShowOnDisabled(clear));
+    });
+
+    [Fact]
+    public void DeviceFailureStatusTextMentionsDrivesOnlyWhenPreserved()
+    {
+        Assert.Equal("设备列表暂不可用：本次保存会保留原来的 GPU / 网卡选择。",
+            SettingsWindow.DeviceFailureStatusText(driveWhitelistPreserved: false));
+        Assert.Contains("GPU / 网卡 / 磁盘",
+            SettingsWindow.DeviceFailureStatusText(driveWhitelistPreserved: true));
+    }
 
     [Fact]
     public void DataColdDriveSnapshotShowsPlaceholderAndKeepsWhitelist() => RunSta(() =>
@@ -1141,13 +1221,14 @@ public sealed class SettingsSectionsTests
         var settings = new Settings();
         var devices = new StubDeviceSource();
         devices.Adapters.Add("网卡 B");
-        settings.Data.NetworkAdapter = "网卡 B";
         var page = new SettingsPageHost(
             SettingsSectionCatalog.Find(SettingsSectionCatalog.DataPageId),
             CreateContext(settings, devices: devices));
 
         ComboBox adapter = FindAll<ComboBox>(page).Single(combo => Math.Abs(combo.Width - 380) < 0.1);
-        Assert.Equal(2, adapter.SelectedIndex);
+        Assert.Equal(0, adapter.SelectedIndex);
+        adapter.SelectedIndex = 2;   // 用户先选网卡 B
+        Assert.Equal("网卡 B", settings.Data.NetworkAdapter);
 
         Button refresh = FindAll<Button>(page).Single(button => button.Content as string == "刷新");
         refresh.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent, refresh));
@@ -1155,6 +1236,12 @@ public sealed class SettingsSectionsTests
         // 刷新走后台重查：点击只触发请求 + 按旧快照回填，不在 UI 线程等 PDH。
         Assert.Equal(1, devices.AdapterRefreshes);
         Assert.Equal(2, adapter.SelectedIndex);
+        Assert.Equal("网卡 B", settings.Data.NetworkAdapter);
+
+        // 重查本身失败（失败位在 Fill 时落定）：保护值取点击前的选择，保存不能回滚到装载值。
+        devices.Failed = true;
+        refresh.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent, refresh));
+        page.CommitPendingEdits();
         Assert.Equal("网卡 B", settings.Data.NetworkAdapter);
     });
 
@@ -1260,7 +1347,10 @@ public sealed class SettingsSectionsTests
         /// <summary>固定磁盘快照是否已到位；false = 后台还在枚举（界面摆「正在检测」占位）。</summary>
         public bool DriveSnapshotAvailable { get; set; } = true;
 
-        /// <summary>本轮设备枚举是否失败；失败时模块不写回、保存前恢复装载值。</summary>
+        /// <summary>
+        /// 本轮设备枚举是否失败。GPU / 网卡在失败轮保留保护值；磁盘是否回滚还取决于
+        /// <see cref="DriveSnapshotAvailable"/>（阶段 2 M3 修复 I-1）。
+        /// </summary>
         public bool Failed { get; set; }
 
         /// <summary>网卡「刷新」按钮调用次数。</summary>

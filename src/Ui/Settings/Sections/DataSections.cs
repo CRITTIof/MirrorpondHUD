@@ -189,8 +189,9 @@ internal sealed class DataDevicesSection : SettingsSectionBase, ISettingsSection
 /// 数据源 ·「GPU 选择」分区：第 0 项「汇总（所有 GPU）」，<c>GpuIndex=-1</c> 表示汇总。
 ///
 /// 保存保护（S-05）：枚举失败 / 0 张 GPU 时 <see cref="SettingsDeviceCatalog.GetGpuOptions"/>
-/// 会摆「正在检测」占位项并置失败位；此时模块不写回设置树，保存前再把装载值恢复一次，
-/// 绝不把占位值当成用户选择落盘。整段显隐由 <c>Data.ShowGpu</c> 决定。
+/// 会摆「正在检测」占位项并置失败位；此时模块不写回设置树，保存前再把保护值恢复一次，
+/// 绝不把占位值当成用户选择落盘。保护值默认是装载时的值，失败在装载后才落定时取
+/// 失败落定前的面板值（旧 <c>ApplyDeviceSnapshots</c> 语义，I-1 修复）。整段显隐由 <c>Data.ShowGpu</c> 决定。
 /// </summary>
 internal sealed class DataGpuSection : SettingsSectionBase, ISettingsSectionVisibility, ISettingsDeviceOptionsReceiver
 {
@@ -223,7 +224,7 @@ internal sealed class DataGpuSection : SettingsSectionBase, ISettingsSectionVisi
         _gpu.SelectionChanged += (sender, e) =>
         {
             if (_syncing || _context?.Settings?.Data is null) return;
-            // 失败轮的占位项不是用户可确认的选择：不写回，保存前还会恢复装载值。
+            // 失败轮的占位项不是用户可确认的选择：不写回，保存前会恢复到失败落定前的保护值。
             if (_context.Devices.Failed) return;
 
             int index = _gpu.SelectedIndex;
@@ -247,17 +248,23 @@ internal sealed class DataGpuSection : SettingsSectionBase, ISettingsSectionVisi
         RaiseVisibilityChanged();
     }
 
-    /// <summary>后台快照到位：按面板当前选择重填（新出现的 GPU 不会把用户已选的那一项挤掉）。</summary>
+    /// <summary>
+    /// 后台快照到位：按面板当前选择重填（新出现的 GPU 不会把用户已选的那一项挤掉）。
+    /// 如果失败恰好在这轮回填中落定，把回填前的面板值记成保护值：旧 <c>ApplyDeviceSnapshots</c>
+    /// 也是先读控件再填充、确认失败后写回这里读到的值 —— 失败前已经改过的选择不能被作废。
+    /// </summary>
     public void RefreshDeviceOptions()
     {
         if (_gpu is null) return;
-        Fill(CurrentGpuIndex());
+        int current = CurrentGpuIndex();
+        Fill(current);
+        if (_context.Devices.Failed) _originalGpuIndex = current;
     }
 
     /// <summary>
-    /// 失败保存保护（S-05）：枚举失败时把装载值写回去。模块的改动是直接写工作副本的，
-    /// 保存链路先走页级 <c>CommitPendingEdits</c>，这里恢复等价于旧 ReadUi 的
-    /// <c>_devicesUnreliable ? _deviceGpuIndex : 控件值</c> 分支。
+    /// 失败保存保护（S-05）：枚举失败时写回保护值。保护值一般在装载时取自设置值；
+    /// 若失败在装载之后才落定，<see cref="RefreshDeviceOptions"/> 会把它更新为失败落定前的
+    /// 面板值（旧 ApplyDeviceSnapshots 的语义），保存只回滚到这里，不会顺手作废失败前的有效修改。
     /// 枚举成功但设置里的下标越界（换机器 / 拔显卡）时，与旧 ReadUi 一样据此归一化到
     /// 下拉实际显示的那一项（通常是汇总），不让设置树与界面长期不一致。
     /// </summary>
@@ -304,11 +311,14 @@ internal sealed class DataGpuSection : SettingsSectionBase, ISettingsSectionVisi
 /// 数据源 ·「磁盘分区」分区：固定盘勾选。<c>DiskDrives</c> 为空列表 = 全部固定磁盘。
 ///
 /// 枚举没到位时摆「固定磁盘正在检测…」占位（不能显示「未检测到固定磁盘」，那是假结论），
-/// 同时把装载白名单原样列出（未勾选、禁用），保存前恢复白名单，绝不把占位当成空列表落盘。
-/// 枚举失败时同样保留装载白名单（失败保存保护，与 GPU / 网卡一致）。
+/// 同时把装载白名单原样列出（勾选、禁用），保存前恢复白名单，绝不把占位当成空列表落盘。
+/// 只有「快照不可用」才走这条恢复路径（阶段 2 M3 修复 I-1）：GPU / 网卡枚举失败但磁盘
+/// 快照可用时，面板上的勾选仍是用户可确认的真实选择，保存照常按面板写回（旧 ReadUi
+/// 处理磁盘时根本不看全局失败位）。
 /// 整段显隐由 <c>Data.ShowDisk</c> 决定。
 /// </summary>
-internal sealed class DataDrivesSection : SettingsSectionBase, ISettingsSectionVisibility, ISettingsDeviceOptionsReceiver
+internal sealed class DataDrivesSection : SettingsSectionBase, ISettingsSectionVisibility,
+    ISettingsDeviceOptionsReceiver, ISettingsDriveSaveState
 {
     SettingsSectionContext _context;
     WrapPanel _panel;
@@ -325,6 +335,12 @@ internal sealed class DataDrivesSection : SettingsSectionBase, ISettingsSectionV
     public bool IsVisible => _context?.Settings?.Data is null || _context.Settings.Data.ShowDisk;
 
     public event EventHandler VisibilityChanged;
+
+    /// <summary>
+    /// 本次保存是否会恢复装载白名单（I-1）：只有快照不可用（冷缓存 / 磁盘枚举失败）才回滚。
+    /// 其它设备失败而磁盘快照可用时返回 false，状态行不能连磁盘一起承诺「保留原选择」。
+    /// </summary>
+    public bool PreservesDriveWhitelistOnSave => !_snapshotAvailable;
 
     public override FrameworkElement CreateView(SettingsSectionContext context)
     {
@@ -363,14 +379,16 @@ internal sealed class DataDrivesSection : SettingsSectionBase, ISettingsSectionV
     }
 
     /// <summary>
-    /// 失败 / 快照未就绪时恢复装载白名单（S-05）。面板上的占位项不是用户选择，
-    /// 不能因为「全部未勾选」被 ReadUi 口径解释成「全部磁盘」。
+    /// 保存前收口（S-05 / I-1）：只有磁盘快照不可用时才恢复装载白名单。此时面板上只有
+    /// 禁用占位项，「全部未勾选」会被 ReadUi 口径误读成「全部磁盘」，所以必须恢复。
+    /// 磁盘快照可用时，即使其它设备（GPU / 网卡）枚举失败，面板勾选仍是可信的真实选择，
+    /// 照常写回（与旧 ReadUi 只看 DrivesPanel 一致）。
     /// </summary>
     public override void CommitPendingEdits()
     {
         if (_context?.Settings?.Data is null || _panel is null) return;
 
-        if (_context.Devices.Failed || !_snapshotAvailable)
+        if (!_snapshotAvailable)
         {
             _context.Settings.Data.DiskDrives = new List<string>(_originalWhitelist);
             return;
@@ -444,7 +462,9 @@ internal sealed class DataDrivesSection : SettingsSectionBase, ISettingsSectionV
     void WriteDrives()
     {
         if (_syncing || _context?.Settings?.Data is null || _panel is null) return;
-        if (!_snapshotAvailable || _context.Devices.Failed) return;
+        // 占位阶段（快照不可用）的勾选不是用户选择，不写回；失败位属于其它设备且磁盘
+        // 快照可用时仍以面板为准（I-1，与 CommitPendingEdits 同一口径）。
+        if (!_snapshotAvailable) return;
 
         var selected = new List<string>();
         var all = new List<string>();
@@ -483,7 +503,8 @@ internal sealed class DataDrivesSection : SettingsSectionBase, ISettingsSectionV
 /// <summary>
 /// 数据源 ·「网卡」分区：下拉第 0 项是自动选择（<c>NetworkAdapter=""</c>），右侧「刷新」按钮
 /// 让宿主后台重查 PDH（不在 UI 线程同步等 120ms+），随后只重填选项、保留用户当前选择。
-/// 枚举失败时保留装载值（失败保存保护）。整段显隐由 <c>Data.ShowNetwork</c> 决定。
+/// 枚举失败时保留保护值：装载时即失败就是装载值，失败在装载后才落定则是失败落定前的面板值
+/// （见 <see cref="RefreshDeviceOptions"/>，I-1 修复）。整段显隐由 <c>Data.ShowNetwork</c> 决定。
 /// </summary>
 internal sealed class DataNetworkSection : SettingsSectionBase, ISettingsSectionVisibility, ISettingsDeviceOptionsReceiver
 {
@@ -515,6 +536,7 @@ internal sealed class DataNetworkSection : SettingsSectionBase, ISettingsSection
         _adapter.SelectionChanged += (sender, e) =>
         {
             if (_syncing || _context?.Settings?.Data is null) return;
+            // 失败轮的占位项不是用户可确认的选择：不写回，保存前会恢复到保护值。
             if (_context.Devices.Failed) return;
 
             int index = _adapter.SelectedIndex;
@@ -544,15 +566,21 @@ internal sealed class DataNetworkSection : SettingsSectionBase, ISettingsSection
         RaiseVisibilityChanged();
     }
 
-    /// <summary>后台快照到位：按面板当前选择重填，不覆盖用户已选网卡。</summary>
+    /// <summary>
+    /// 后台快照到位：按面板当前选择重填，不覆盖用户已选网卡。失败若在这轮回填中才落定，
+    /// 把回填前的面板值记成保护值（旧 ApplyDeviceSnapshots 先读控件再 Fill 的语义），
+    /// 保存只回滚到这里，失败前已经改过的网卡选择不被作废。
+    /// </summary>
     public void RefreshDeviceOptions()
     {
         if (_adapter is null) return;
-        Fill(CurrentAdapter());
+        string current = CurrentAdapter();
+        Fill(current);
+        if (_context.Devices.Failed) _originalAdapter = current;
     }
 
     /// <summary>
-    /// 与旧 ReadUi 对齐：保存时以下拉最后值为准（失败轮恢复装载值；枚举成功但原网卡
+    /// 与旧 ReadUi 对齐：保存时以下拉最后值为准（失败轮恢复保护值；枚举成功但原网卡
     /// 已不在列表里时归一化为自动选择 <c>""</c>，与旧页的下标 0 写回一致）。
     /// </summary>
     public override void CommitPendingEdits()
@@ -572,12 +600,16 @@ internal sealed class DataNetworkSection : SettingsSectionBase, ISettingsSection
     /// <summary>
     /// 「刷新」按钮：先让 provider 后台重查（PDH，不在 UI 线程同步枚举），再按旧快照填一次，
     /// 最后让宿主安排回填 —— 真实列表到位后只替换选项，用户当前选中项由回填逻辑保留。
+    /// 重查本身失败时把点击前的选择记成保护值，不让保存回滚掉这次有效修改。
     /// </summary>
     void RefreshAdaptersClick()
     {
         string current = CurrentAdapter();
         _context?.Devices.RequestAdapterRefresh();
         Fill(current);
+        // Fill 本身可能把本轮失败位落定（PDH 重查失败）：此时用户当前选择才是「失败落定前」
+        // 的有效值，记成保护值，避免 CommitPendingEdits 回滚到装载值把这次修改丢掉。
+        if (_context?.Devices.Failed == true) _originalAdapter = current;
         _context?.ScheduleDeviceSnapshot?.Invoke();
     }
 
@@ -663,6 +695,14 @@ internal sealed class DataKeyboardSection : SettingsSectionBase, ISettingsSectio
         first.Children.Add(new TextBlock { Text = "次折叠为 字符×次数", VerticalAlignment = VerticalAlignment.Center });
 
         var clear = new Button { Content = "清空记录", Margin = new Thickness(16, 0, 0, 0) };
+        if (context.ClearKeys is null)
+        {
+            // 宿主没接清空回调时不能让按钮点了没反应（AGENTS §5 失败必须可见）：
+            // 禁用并说明原因；Tooltip 需要 ShowOnDisabled 才能在禁用按钮上显示。
+            clear.IsEnabled = false;
+            clear.ToolTip = "按键记录不可用";
+            ToolTipService.SetShowOnDisabled(clear, true);
+        }
         clear.Click += (sender, e) =>
         {
             _context?.ClearKeys?.Invoke();
@@ -869,10 +909,21 @@ internal sealed class DataNvidiaSection : SettingsSectionBase
 /// </summary>
 internal static class DataSectionChrome
 {
+    /// <summary>Hint 样式缺失只记一次 Debug：每个说明文字都记会刷屏，而这个降级是良性的。</summary>
+    static bool _missingHintStyleLogged;
+
     internal static TextBlock Hint(string text, Thickness margin, VerticalAlignment alignment)
     {
         var block = new TextBlock { Text = text ?? "", Margin = margin, VerticalAlignment = alignment };
-        if (block.TryFindResource("Hint") is Style style) block.Style = style;
+        if (block.TryFindResource("Hint") is Style style)
+        {
+            block.Style = style;
+        }
+        else if (!_missingHintStyleLogged)
+        {
+            _missingHintStyleLogged = true;
+            Log.Debug("数据源页缺少 Hint 样式，说明文字改用默认样式");
+        }
         return block;
     }
 }

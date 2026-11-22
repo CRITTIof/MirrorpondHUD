@@ -486,8 +486,8 @@ public partial class SettingsWindow
                 foreach (CardEditor editor in _editors) editor.CommitPendingEdits();
                 // 行为页的 X / Y 与固定宽度数字框是延迟提交：保存前补一次，避免半截输入被丢掉。
                 _behaviorPage?.CommitPendingEdits();
-                // 数据源页：数字框是延迟提交；设备枚举失败的轮次还要在这里恢复装载时的 GPU / 网卡 / 磁盘，
-                // 等价于旧 ReadUi 的「失败就把原值写回」（S-05 失败保存保护）。
+                // 数据源页：数字框是延迟提交；设备枚举失败的轮次还要在这里恢复 GPU / 网卡的
+                // 保护值，磁盘只在快照不可用时恢复装载白名单（I-1），等价于旧 ReadUi 的分支（S-05）。
                 _dataPage?.CommitPendingEdits();
                 // 热键页目前没有延迟提交（录制 / 清空立即写树），保留这次转发是为了契约一致：
                 // 以后加「失焦才提交」的输入时不用再想起来接这里。

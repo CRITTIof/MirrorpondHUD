@@ -18,7 +18,11 @@ internal interface ISettingsDeviceSource
     /// <summary>触发后台预热（非阻塞、单飞 + TTL）；打开设置窗时调一次。</summary>
     void BeginEnumeration();
 
-    /// <summary>本轮设备枚举是否失败（占位项 = 保存时保留原选择）。</summary>
+    /// <summary>
+    /// 本轮设备枚举是否失败（全局位）。注意它不区分设备，分区要各自决定回滚范围：
+    /// GPU / 网卡失败时保留保护值；磁盘以快照是否可用为准，快照可用时其它设备失败不影响
+    /// 磁盘勾选写回（阶段 2 M3 修复 I-1，不能用一个位把所有面板一起回滚）。
+    /// </summary>
     bool Failed { get; }
 
     /// <summary>是否还有后台枚举在跑；宿主据此决定「先摆占位项、稍后回填」。</summary>
@@ -39,6 +43,7 @@ internal interface ISettingsDeviceSource
     /// <summary>
     /// 固定磁盘候选。<c>SnapshotAvailable=false</c> 表示还没成功枚举过（后台正在跑），
     /// 界面要摆「固定磁盘正在检测…」占位项，不能显示「未检测到固定磁盘」。
+    /// 它同时也是保存保护的分界（I-1）：true 时保存按面板勾选写回，false 才恢复装载白名单。
     /// </summary>
     (IReadOnlyList<string> Items, bool SnapshotAvailable) GetFixedDriveOptions();
 
@@ -157,6 +162,22 @@ internal sealed class SettingsDeviceSnapshotPump
     /// </summary>
     public void RetryAfterLoaded() => Retry(_generation, 1);
 
+    /// <summary>
+    /// 后台快照到位后的回填：分区重填选项 / 宿主补失败状态行。回填异常不能逸出 DispatcherTimer
+    /// 回调（会变成未处理异常），也不能静默吞掉，记 Error 后保留占位项等下次装载再试。
+    /// </summary>
+    void ApplySnapshot()
+    {
+        try
+        {
+            _apply?.Invoke();
+        }
+        catch (Exception ex)
+        {
+            Log.Error("设备快照回填失败，保留当前占位项", ex);
+        }
+    }
+
     void Retry(int generation, int attempt)
     {
         if (generation != _generation || _dispatcher.HasShutdownStarted || _dispatcher.HasShutdownFinished) return;
@@ -164,7 +185,7 @@ internal sealed class SettingsDeviceSnapshotPump
         if (!SettingsDeviceCatalog.IsDeviceSnapshotPending)
         {
             // attempt == 0 是装载期刚填完快照（本来就没有 pending），无须回填。
-            if (attempt > 0) _apply?.Invoke();
+            if (attempt > 0) ApplySnapshot();
             return;
         }
 

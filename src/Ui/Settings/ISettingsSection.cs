@@ -126,6 +126,19 @@ internal interface ISettingsSectionVisibility
 }
 
 /// <summary>
+/// 可选扩展：磁盘分区向宿主报告「本次保存是否会保留装载白名单」（阶段 2 M3 修复 I-1）。
+///
+/// 为什么需要：设备枚举失败是全局位，但磁盘快照可用时磁盘勾选仍然可信、保存要照常写回；
+/// 状态行只有在磁盘确实被回滚时才提磁盘，不能把「保留 GPU / 网卡选择」扩写成连磁盘一起保留。
+/// 只有已创建的分区参与判定（未创建 = 不提交 = 不涉及回滚）。
+/// </summary>
+internal interface ISettingsDriveSaveState
+{
+    /// <summary>true = 保存前会恢复装载时的磁盘白名单（快照不可用，面板值不可信）。</summary>
+    bool PreservesDriveWhitelistOnSave { get; }
+}
+
+/// <summary>
 /// 可选扩展：分区覆盖容器（Expander）的外边距。
 ///
 /// 为什么需要（阶段 2 M3 数据源页）：迁移前「GPU 选择 / 磁盘分区 / 网卡」三个分组是嵌在
