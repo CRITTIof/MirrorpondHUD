@@ -1416,16 +1416,6 @@ P2 87 项与 P3 62 项覆盖玻璃线程、媒体状态机、文本布局、插�
 - 调研 `docs/research/browser-account-binding.md`：本机 Edge 运行期 Cookie 文件不可读、ABE 已启用、
   库街区 token 不走 Cookie；CDP/扩展/注入/书签脚本均不推荐或需额外用户操作，保持“打开登录页 + 复制”路径。
 
-### 设置页控件套件（内部重构）
-
-- 设置页控件收敛 Task 1–7 落地：颜色行统一 `CardColorPicker`（`Fixed248`）、`CardToggle` 只走全局 `CheckBox` 样式、
-  `SettingsColorRow` 删除；16 个 `Settings*` 部件 Style 与外观包 recipe 管线落地，但**不能按全部已生效宣传**：
-  当前有消费者的是颜色行 4 项、表单行/标签/提示/分隔线 4 项与 `CardToggle` 兜底读取的 `SettingsCheckBox`（9 项），
-  文本输入/下拉/数字/滑杆/分段/页容器与分区容器共 7 个 key 要等阶段 2 分区模块才生效；
-  `SettingsFormProfile` 为 110/10/13、提示主模式间距 10 + 缩进 110，旧页例外（如 8）逐行用 `hintSpacing` 覆盖。
-  新增 `tools/check-settings-controls.ps1` 棘轮（`-ReportOnly` / `-SelfTest`），基线为裸 `<CheckBox` 31、其余为 0；
-  版本号不变（内部重构，无用户可见行为变化）。
-
 ### 版本与验证
 
 - 宿主 **2.51.0**；账号卡 **1.7.0**，歌词 1.4.0，数据 1.2.0，音频 1.0.0。
@@ -1435,3 +1425,32 @@ P2 87 项与 P3 62 项覆盖玻璃线程、媒体状态机、文本布局、插�
   浅色设置页卡片编辑器；账号浏览器官网按钮沿用同一设置页控件。
 - 未真机验证：点击默认浏览器打开、真实剪贴板登录流程、布局保存文件在只读目录的 UI 文案；
   代码路径与失败分支已就绪。
+
+---
+
+## 32. v2.51.1（设置页控件套件与滚动条跟手，未推送）
+
+### 设置页控件套件
+
+- 控件收敛：新增 `SettingsControlStyles` 16 个稳定 key；`CardPalette` 增加 `ColorTextMode` 与提交归一化。
+- 颜色：`CardColorPicker` 统一颜色行（`Fixed248`、取色按钮、严格/灵活模式、`EmptyPreviewBrush`、`CommitPendingEdits`）；
+  删除宿主 `SettingsColorRow`，15 行镜像 + 8 组裸颜色行迁移；成功/警告/进度“空 = 派生”预览恢复。
+- 表单/复选框：`SettingsFormProfile`（卡片 118/8/12/3；设置页 110/10/13/10）+ `HintIndent`/逐行 `hintSpacing`；
+  `CardFormRow` 部件样式；`CardToggle` 删除 18px 自绘回退，优先 `SettingsCheckBox`，缺省退全局隐式 `CheckBox` 样式。
+- 外观包：`SettingsAppearancePack` 15 键 recipe 与 Runtime 解析/默认缓存/回退；`Theme.xaml` 新增 11 个默认样式。
+  当前 9 个 key 有真实消费者；文本输入/下拉/数字/滑杆/分段/页容器/分区容器 7 个 key 要等阶段 2 分区模块才生效。
+- 门禁：`tools/check-settings-controls.ps1` 棘轮（`-ReportOnly` / `-SelfTest`），基线裸 `<CheckBox` 31、其余 0；
+  速查表、AGENTS §4.1、设计/计划同步。
+
+### 滚动条跟手
+
+- 设置页 5 个 `ScrollViewer` 的 `IsDeferredScrollingEnabled` 由 `True` 改为 `False`：
+  拖动右侧滚动条时 ScrollBar 值实时更新，内容随拖动滚动，不再出现“拖动时滑块/内容停在原位、松手才跳”的延迟。
+
+### 版本与验证
+
+- 宿主 **2.51.1**；账号卡 1.7.0，歌词 1.4.0，数据 1.2.0，音频 1.0.0。
+- `dotnet build -c Release` 0 警告 0 错误；`--selftest --isolated` 退出 0；TestRunner 91/91；
+  `dotnet format --verify-no-changes` 通过；空 catch 27/27；控件棘轮 31/0/0。
+- 截图：设置页 5 页 exit 0；深色/三外观包沿用既有控件套件。
+- 未真机验证：本轮只改 deferred scrolling 属性，实际鼠标拖拽滚动条需人工复核。

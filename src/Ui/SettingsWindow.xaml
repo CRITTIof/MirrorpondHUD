@@ -415,7 +415,7 @@
                     <Grid Grid.Row="2">
                         <ScrollViewer x:Name="CardScroll" VerticalScrollBarVisibility="Auto"
                                       HorizontalScrollBarVisibility="Disabled" Padding="0,0,6,0"
-                                      ScrollViewer.IsDeferredScrollingEnabled="True">
+                                      ScrollViewer.IsDeferredScrollingEnabled="False">
                             <ItemsControl x:Name="CardList"
                                           AllowDrop="True"
                                           DragOver="CardListDragOver"
@@ -582,7 +582,7 @@
 
             <!-- ==================== 外观 ==================== -->
             <TabItem Header="外观" Tag="&#xE1DD;">
-                <ScrollViewer VerticalScrollBarVisibility="Auto" ScrollViewer.IsDeferredScrollingEnabled="True">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" ScrollViewer.IsDeferredScrollingEnabled="False">
                     <StackPanel Margin="18,16,18,24">
 
                         <TextBlock Text="主题" Style="{DynamicResource SectionTitle}" Margin="0,0,0,6" />
@@ -1443,7 +1443,7 @@
 
             <!-- ==================== 数据源 ==================== -->
             <TabItem Header="数据源" Tag="&#xE0AD;">
-                <ScrollViewer VerticalScrollBarVisibility="Auto" ScrollViewer.IsDeferredScrollingEnabled="True">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" ScrollViewer.IsDeferredScrollingEnabled="False">
                     <StackPanel Margin="18,16,18,24">
 
                         <TextBlock Text="刷新" Style="{DynamicResource SectionTitle}" Margin="0,0,0,6" />
@@ -1516,7 +1516,7 @@
 
             <!-- ==================== 行为 ==================== -->
             <TabItem Header="行为" Tag="&#xE29A;">
-                <ScrollViewer VerticalScrollBarVisibility="Auto" ScrollViewer.IsDeferredScrollingEnabled="True">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" ScrollViewer.IsDeferredScrollingEnabled="False">
                     <StackPanel Margin="18,16,18,24">
 
                         <TextBlock Text="窗口" Style="{DynamicResource SectionTitle}" Margin="0,0,0,6" />
@@ -1599,7 +1599,7 @@
 
             <!-- ==================== 热键 ==================== -->
             <TabItem Header="热键" Tag="&#xE284;">
-                <ScrollViewer VerticalScrollBarVisibility="Auto" ScrollViewer.IsDeferredScrollingEnabled="True">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" ScrollViewer.IsDeferredScrollingEnabled="False">
                 <StackPanel Margin="18,16,18,24">
                     <TextBlock Style="{StaticResource Hint}" TextWrapping="Wrap"
                                Text="点击输入框后按组合键；Esc 或清空可取消。卡片呼出热键在内容页设置。" />
