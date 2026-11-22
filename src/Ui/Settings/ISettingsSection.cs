@@ -34,6 +34,13 @@ internal interface ISettingsSection
     /// <summary>保存前的最终提交（文本框失焦 / 回车等延迟提交），与 <c>ICardEditorCommit</c> 同语义。</summary>
     void CommitPendingEdits();
 
+    /// <summary>
+    /// 外观令牌变化（导入主题 / 换外观包 / 切明暗）时的轻量刷新：只同步与外观相关的显示。
+    /// 不得整页重读（会覆盖用户尚未失焦的输入）、不得重跑设备枚举；多数分区走 DynamicResource
+    /// 自动跟色，用基类空实现即可。
+    /// </summary>
+    void RefreshAppearance(StyleSettings style);
+
     /// <summary>返回 null = 通过；否则给用户看的错误说明。</summary>
     string Validate(Settings settings);
 }
@@ -58,6 +65,11 @@ internal abstract class SettingsSectionBase : ISettingsSection
     }
 
     public virtual void CommitPendingEdits()
+    {
+    }
+
+    /// <summary>默认什么都不做：控件颜色走 DynamicResource / 具名样式，资源换了会自动跟色。</summary>
+    public virtual void RefreshAppearance(StyleSettings style)
     {
     }
 

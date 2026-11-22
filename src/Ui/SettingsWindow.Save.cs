@@ -70,6 +70,16 @@ public partial class SettingsWindow
 
     void SaveClick(object sender, RoutedEventArgs e) => TrySaveSettings();
 
+    /// <summary>
+    /// 保存前的分区校验：返回 false 时 <paramref name="error"/> 就是要写到状态行的文案。
+    /// 独立成方法是为了让「分区错误阻止保存」这条分支能被单测直接驱动（不需要真实设置窗）。
+    /// </summary>
+    internal static bool TryValidateSections(SettingsPageHost page, Settings settings, out string error)
+    {
+        error = page?.Validate(settings);
+        return string.IsNullOrEmpty(error);
+    }
+
     /// <summary>读取 / 校验 / 应用 / 刷新副本。返回 true 表示已成功写盘，可用于关闭前提示。</summary>
     bool TrySaveSettings()
     {
@@ -98,6 +108,14 @@ public partial class SettingsWindow
 
         // 设置窗打开期间热键可能绕过本窗口改了 live settings；保存前把运行时字段合并回来。
         MergeRuntimeFields(s);
+
+        // 已迁页的分区校验（M0 就有 SettingsPageHost.Validate，此前一直没接线）：
+        // 分区错误必须阻止保存并出现在状态行；校验抛异常由 SettingsSectionHost 转成用户可见错误串。
+        if (!TryValidateSections(_behaviorPage, s, out string sectionError))
+        {
+            StatusText.Text = sectionError;
+            return false;
+        }
 
         string hotkeyError = ValidateSettings(s);
         if (hotkeyError is not null)

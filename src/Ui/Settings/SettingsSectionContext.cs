@@ -21,8 +21,18 @@ internal sealed class SettingsSectionContext
     /// <summary>当前外观令牌；模块需要派生颜色或字体时读它。</summary>
     public StyleSettings Style { get; set; }
 
-    /// <summary>标脏 + 刷新预览 / 主题名；沿用宿主现有的 MarkDirty/UiChanged。</summary>
+    /// <summary>
+    /// 只标脏（标题星号 + 关闭前提示），不清主题名 / 外观包身份、不重建预览。
+    /// 行为、数据源这类与外观身份无关的字段一律走这里：旧页这些控件从不触发 <c>UiChanged</c>，
+    /// 若接到它会把用户的 <c>Style.ThemeName</c> / <c>Style.AppearanceId</c> 清空并随保存落盘（阶段 2 修复 C-1）。
+    /// </summary>
     public Action Changed { get; init; }
+
+    /// <summary>
+    /// 外观字段改动才走这里：语义等于宿主 <c>UiChanged</c>（标脏 + 清主题身份 + 重建主题预览）。
+    /// 与 <see cref="Changed"/> 分开是硬约束——把非外观字段接到这里会静默清掉用户的主题 / 外观包身份。
+    /// </summary>
+    public Action AppearanceChanged { get; init; }
 
     /// <summary>状态行文案；模块不要把错误吞进日志。</summary>
     public Action<string> SetStatus { get; init; }

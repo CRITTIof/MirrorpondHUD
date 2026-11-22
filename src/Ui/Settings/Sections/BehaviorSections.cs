@@ -120,7 +120,7 @@ internal sealed class BehaviorWindowSection : SettingsSectionBase, ISettingsAnch
         _fixedWidthSlider = SettingsSectionControls.HostSlider(260, 0, 4000);
         _fixedWidthValue = SettingsSectionControls.HostText(58, new Thickness(10, 0, 0, 0));
         _fixedWidthValue.TextAlignment = TextAlignment.Right;
-        _fixedWidthSlider.ValueChanged += OnFixedWidthSliderChanged;
+        // 滑块只有一个 ValueChanged 出口（BindFixedWidthValue 内挂），避免两次写树 / 两次标脏。
         BindFixedWidthValue();
 
         var row = new StackPanel { Orientation = Orientation.Horizontal };
@@ -136,23 +136,18 @@ internal sealed class BehaviorWindowSection : SettingsSectionBase, ISettingsAnch
         widthHint.Margin = new Thickness(110, 2, 0, 0);
     }
 
-    /// <summary>滑块旁的数字框：可点击直接输入，回车/失焦生效（复刻宿主 BindNumberBox 的口径）。</summary>
+    /// <summary>
+    /// 滑块旁的数字框：可点击直接输入，回车/失焦生效（复刻宿主 BindNumberBox 的口径）。
+    /// 滑块与数字框共用 <see cref="OnFixedWidthSliderChanged"/> 一个出口：过去滑块同时挂两个
+    /// ValueChanged（一个同步文本、一个写树），拖动一次会写两遍设置树并标脏两次（阶段 2 修复 M-3）。
+    /// </summary>
     void BindFixedWidthValue()
     {
-        bool updating = false;
-
-        _fixedWidthSlider.ValueChanged += (sender, e) =>
-        {
-            if (updating) return;
-            if (_fixedWidthValue.IsKeyboardFocusWithin) return;
-            updating = true;
-            _fixedWidthValue.Text = _fixedWidthSlider.Value.ToString("0", CultureInfo.InvariantCulture);
-            updating = false;
-        };
+        _fixedWidthSlider.ValueChanged += OnFixedWidthSliderChanged;
 
         void Commit()
         {
-            if (updating) return;
+            if (_syncing) return;
             if (!double.TryParse((_fixedWidthValue.Text ?? "").Trim(), NumberStyles.Float,
                     CultureInfo.CurrentCulture, out double value))
             {
@@ -161,10 +156,16 @@ internal sealed class BehaviorWindowSection : SettingsSectionBase, ISettingsAnch
             }
 
             value = Math.Max(_fixedWidthSlider.Minimum, Math.Min(_fixedWidthSlider.Maximum, value));
-            updating = true;
-            _fixedWidthSlider.Value = value;
-            _fixedWidthValue.Text = _fixedWidthSlider.Value.ToString("0", CultureInfo.InvariantCulture);
-            updating = false;
+            _syncing = true;
+            try
+            {
+                _fixedWidthSlider.Value = value;
+                _fixedWidthValue.Text = _fixedWidthSlider.Value.ToString("0", CultureInfo.InvariantCulture);
+            }
+            finally
+            {
+                _syncing = false;
+            }
             WriteFixedWidth();
         }
 
@@ -189,13 +190,12 @@ internal sealed class BehaviorWindowSection : SettingsSectionBase, ISettingsAnch
         {
             if (!_fixedWidthValue.IsKeyboardFocusWithin)
                 _fixedWidthValue.Text = _fixedWidthSlider.Value.ToString("0", CultureInfo.InvariantCulture);
+            WriteFixedWidth();
         }
         finally
         {
             _syncing = false;
         }
-
-        WriteFixedWidth();
     }
 
     void WriteFixedWidth()
@@ -283,6 +283,14 @@ internal sealed class BehaviorWindowSection : SettingsSectionBase, ISettingsAnch
             // 与旧 BindNumberBox 的非法输入处理一致。
             _fixedWidthValue.Text = _fixedWidthSlider.Value.ToString("0", CultureInfo.InvariantCulture);
         }
+    }
+
+    /// <summary>
+    /// 外观令牌变化与本分区无关：窗口几何 / 固定宽度 / 锚点都不参与外观预览，
+    /// 这里刻意保持空实现，绝不走 <c>Reload</c>（那会覆盖用户尚未失焦的 X/Y 输入）。
+    /// </summary>
+    public override void RefreshAppearance(StyleSettings style)
+    {
     }
 
     /// <summary>
@@ -522,6 +530,7 @@ internal sealed class BehaviorDiagnosticsSection : SettingsSectionBase
 /// </summary>
 internal sealed class BehaviorFilesSection : SettingsSectionBase
 {
+    SettingsSectionContext _context;
     TextBlock _pathText;
 
     public override string Id => "behavior.files";
@@ -532,6 +541,7 @@ internal sealed class BehaviorFilesSection : SettingsSectionBase
 
     public override FrameworkElement CreateView(SettingsSectionContext context)
     {
+        _context = context;
         var form = new CardSettingsForm { Profile = SettingsFormProfile.SettingsPage };
 
         var pathRow = new StackPanel { Orientation = Orientation.Horizontal };
@@ -561,7 +571,8 @@ internal sealed class BehaviorFilesSection : SettingsSectionBase
         _pathText.Text = ConfigStore.Path;
     }
 
-    static void OpenWithExplorer(string arguments, string path)
+    /// <summary>打开资源管理器；失败要同时进日志与状态行，否则按钮看起来像「点了没反应」。</summary>
+    void OpenWithExplorer(string arguments, string path)
     {
         try
         {
@@ -576,6 +587,7 @@ internal sealed class BehaviorFilesSection : SettingsSectionBase
         catch (Exception ex)
         {
             Log.Warn($"打开资源管理器失败: {ex.Message}");
+            _context?.SetStatus?.Invoke($"打开资源管理器失败：{ex.Message}");
         }
     }
 }

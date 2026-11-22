@@ -1447,6 +1447,10 @@ P2 87 项与 P3 62 项覆盖玻璃线程、媒体状态机、文本布局、插�
 - 设置页 5 个 `ScrollViewer` 的 `IsDeferredScrollingEnabled` 由 `True` 改为 `False`：
   拖动右侧滚动条时 ScrollBar 值实时更新，内容随拖动滚动，不再出现“拖动时滑块/内容停在原位、松手才跳”的延迟。
 
+### 设置页分区模块（阶段 2）
+
+- M0/M1 + fix round 1：`SettingsSectionCatalog` / `SettingsPageHost` / `SettingsSectionHost` 落地并迁完行为页 4 分区；修复行为字段改动误清 `Style.ThemeName` / `Style.AppearanceId`、外观刷新整页 `Reload` 覆盖未提交输入、保存前分区 `Validate` 未接线。
+
 ### 版本与验证
 
 - 宿主 **2.51.1**；账号卡 1.7.0，歌词 1.4.0，数据 1.2.0，音频 1.0.0。

@@ -52,15 +52,40 @@ internal sealed class SettingsPageHost : UserControl
 
         if (legacyContent is not null) _panel.Children.Add(legacyContent);
 
+        // 分区工厂失败不能把整个设置窗构造拖死：记日志 + 页内占位，其余分区照常创建
+        // （与 SettingsSectionHost 的「单分区失败给占位」同一纪律；这里失败在工厂 / 容器层）。
+        var failures = new List<FrameworkElement>();
         foreach (Func<SettingsSectionContext, ISettingsSection> factory in definition.Sections)
         {
-            ISettingsSection section = factory(context);
+            ISettingsSection section;
+            try
+            {
+                section = factory(context);
+            }
+            catch (Exception ex)
+            {
+                Log.Error($"设置页「{definition.Id}」有分区工厂失败，已跳过", ex);
+                _context.SetStatus?.Invoke($"设置页「{definition.Title}」有一个分区加载失败，详情见日志");
+                failures.Add(FailureText("设置分区加载失败，详情见日志"));
+                continue;
+            }
+
             if (section is null)
             {
                 Log.Warn($"设置页「{definition.Id}」有一个分区工厂返回了 null，已跳过");
                 continue;
             }
-            _sections.Add(new SettingsSectionHost(section, context));
+
+            try
+            {
+                _sections.Add(new SettingsSectionHost(section, context));
+            }
+            catch (Exception ex)
+            {
+                Log.Error($"设置页「{definition.Id}」分区「{section.Id}」容器创建失败，已跳过", ex);
+                _context.SetStatus?.Invoke($"设置分区「{section.Title}」加载失败，详情见日志");
+                failures.Add(FailureText($"分区「{section.Title}」加载失败，详情见日志"));
+            }
         }
 
         // 稳定排序（LINQ OrderBy 稳定）：相同 Order 时保持目录注册顺序。
@@ -68,6 +93,8 @@ internal sealed class SettingsPageHost : UserControl
         _sections.Clear();
         _sections.AddRange(ordered);
         foreach (SettingsSectionHost host in _sections) _panel.Children.Add(host);
+        // 失败占位排在模块分区之后：不参与 Order 排序，也不冒充可交互分区。
+        foreach (FrameworkElement failure in failures) _panel.Children.Add(failure);
 
         // legacy 子树的样式只能等挂进窗口后才能解析（构造时还没有父级资源）。
         Loaded += (sender, e) => EnsureLegacyWrapped();
@@ -92,6 +119,17 @@ internal sealed class SettingsPageHost : UserControl
     public void CommitPendingEdits()
     {
         foreach (SettingsSectionHost host in _sections) host.CommitPendingEdits();
+    }
+
+    /// <summary>
+    /// 外观令牌变化的页级刷新：只转发给已创建分区，不整页 <see cref="Reload"/>。
+    /// 旧实现走 Reload 会把用户尚未失焦的 X/Y、固定宽度输入用旧值覆盖，并重跑显示器枚举
+    /// （阶段 2 修复 I-2：外观刷新只允许动外观，不许碰行为输入）。
+    /// </summary>
+    public void RefreshAppearance(StyleSettings style)
+    {
+        if (style is not null) _context.Style = style;
+        foreach (SettingsSectionHost host in _sections) host.RefreshAppearance(style);
     }
 
     /// <summary>保存前校验；返回第一个错误，null = 全部通过。</summary>
@@ -149,4 +187,12 @@ internal sealed class SettingsPageHost : UserControl
 
         SettingsLegacySections.Wrap(_legacyContent, titleStyle, sectionStyle);
     }
+
+    /// <summary>工厂 / 容器失败时的页内占位：用户看得到，且与 <see cref="SettingsSectionHost"/> 的占位同文案口径。</summary>
+    static TextBlock FailureText(string text) => new()
+    {
+        Text = text,
+        TextWrapping = TextWrapping.Wrap,
+        Margin = new Thickness(0, 0, 0, 8),
+    };
 }

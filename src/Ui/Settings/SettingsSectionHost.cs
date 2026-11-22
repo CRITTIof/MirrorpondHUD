@@ -71,6 +71,23 @@ internal sealed class SettingsSectionHost : Expander
         }
     }
 
+    /// <summary>外观令牌变化的轻量刷新；未创建时只同步上下文，等首次展开自然读取新值。</summary>
+    public void RefreshAppearance(StyleSettings style)
+    {
+        if (style is not null) _context.Style = style;
+        if (!_created || style is null) return;
+        try
+        {
+            _section.RefreshAppearance(style);
+        }
+        catch (Exception ex)
+        {
+            // 与 Reload 同一口径：单分区刷新失败只记日志 + 状态行，其余分区照常。
+            Log.Error($"设置分区「{_section.Id}」外观刷新失败", ex);
+            _context.SetStatus?.Invoke($"设置分区「{_section.Title}」外观刷新失败：{ex.Message}");
+        }
+    }
+
     /// <summary>保存前提交；未创建时不调用（用户没打开过，设置树保持原值）。</summary>
     public void CommitPendingEdits()
     {

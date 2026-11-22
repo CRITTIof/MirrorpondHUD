@@ -80,13 +80,22 @@ public partial class SettingsWindow
         BehaviorPageContent.Content = _behaviorPage;
     }
 
-    /// <summary>分区上下文：宿主只交出数据与回调，模块拿不到 SettingsWindow 本身。</summary>
+    /// <summary>
+    /// 分区上下文：宿主只交出数据与回调，模块拿不到 SettingsWindow 本身。
+    ///
+    /// 两个改动回调刻意分开（阶段 2 修复 C-1）：
+    /// · <c>Changed</c> 只标脏，不清主题名 / 外观包身份、不重建预览；
+    /// · <c>AppearanceChanged</c> 才走 <see cref="UiChanged"/>（清主题身份 + 重建预览）。
+    /// 行为页的开关 / 显示器 / X / Y / 固定宽度在旧页从不触发 UiChanged，把它们接到 UiChanged
+    /// 会在保存时静默清掉 <c>Style.ThemeName</c> / <c>Style.AppearanceId</c>。
+    /// </summary>
     SettingsSectionContext CreateSectionContext() => new()
     {
         Settings = _working,
         Dark = _settingsDark,
         Style = _working.Style,
-        Changed = UiChanged,
+        Changed = MarkDirty,
+        AppearanceChanged = UiChanged,
         SetStatus = text => StatusText.Text = text,
         OnPosition = (x, y, monitor) =>
         {

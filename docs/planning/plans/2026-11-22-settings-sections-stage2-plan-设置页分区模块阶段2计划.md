@@ -47,6 +47,7 @@
 
 - 11 个分区；按 `appearance.theme/palette/cards/text/cli/background/decoration/contour/motion/endfield/advanced` 拆；复杂预览保留自定义控件。
 - 每迁一个分区跑 endfield/arknights/wuling 三包截图；`SettingsColorPicker` 行保持 Fixed248。
+- **前置（阶段 2 fix round 1 记录）**：当前 `SettingsPageHost` 的混排模型是「legacy 全部在前、模块按 `Order` 接在其后」，不支持按 `Order` 插进 legacy 中间。外观页要按分区顺序从上到下混排迁移，M4 开工前必须先支持 legacy 段按 `Order` 插入，或改为自下而上迁移；不要靠重排 `Order` / 整体重写 XAML 绕过。
 
 ### M5 内容页外壳
 
