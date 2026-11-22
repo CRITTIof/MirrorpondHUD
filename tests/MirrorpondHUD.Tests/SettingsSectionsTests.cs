@@ -682,12 +682,13 @@ public sealed class SettingsSectionsTests
         Assert.Equal(Visibility.Visible, group.Visibility);
         Assert.True(group.IsEnabled);
 
-        // 页面尾部顺序：卡片分组在前、底部提示在后（都在扁平 body 内）。
+        // 页面尾部顺序：cards body 只放卡片分组；底部提示在 global body 里（旧页位置）。
         var body = Assert.IsType<StackPanel>(cards.Content);
-        Assert.Equal(2, body.Children.Count);
+        Assert.Single(body.Children);
         var cardPanel = Assert.IsType<StackPanel>(body.Children[0]);
-        var hint = Assert.IsType<TextBlock>(body.Children[1]);
-        Assert.Contains("留空 = 不启用该热键", hint.Text);
+        var globalBody = Assert.IsType<StackPanel>(global.Content);
+        Assert.Contains(globalBody.Children.OfType<TextBlock>(),
+            text => text.Text.Contains("留空 = 不启用该热键", StringComparison.Ordinal));
         Assert.Contains(cardPanel.Children.OfType<TextBlock>(), text => text.Text == "卡片定义的热键");
         Assert.Contains(cardPanel.Children.OfType<Expander>(), expander => expander.Header as string == "假卡卡片");
     });

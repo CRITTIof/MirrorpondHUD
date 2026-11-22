@@ -208,8 +208,22 @@ internal sealed class HotkeysGlobalSection : HotkeysSectionBase
         _toggleLockBox = AddGlobalRow(grid, 2, "锁定 / 解锁",
             value => WriteGlobal(hotkeys => hotkeys.ToggleLock = value));
 
+        // 迁移前底部提示在「全局」body 最末；卡片面板被搬到同级后，提示仍留在全局组内。
+        // 折叠「全局」会同时隐藏提示与三行输入，卡片组保持可见（I-1 的旧行为）。
+        var body = new StackPanel { Orientation = Orientation.Vertical };
+        body.Children.Add(grid);
+        var hint = new TextBlock
+        {
+            Text = "留空 = 不启用该热键。热键被其它程序占用时不会生效并记入日志；"
+                 + "只填单个按键（不带修饰键）时，程序会再尝试一次 Ctrl+Alt+原键。",
+            Margin = new Thickness(0, 16, 0, 0),
+            TextWrapping = TextWrapping.Wrap,
+        };
+        ApplyStyleKey(hint, "Hint");
+        body.Children.Add(hint);
+
         Reload(context.Settings);
-        return grid;
+        return body;
     }
 
     /// <summary>
@@ -293,10 +307,9 @@ internal sealed class HotkeysGlobalSection : HotkeysSectionBase
 /// 折叠「全局」会连卡片热键一起消失（I-1）。扁平分区没有 Expander 外壳，页宿主把 body
 /// 直接平铺在「全局」Expander 之后，折叠行为恢复旧页语义。
 ///
-/// 为什么 body 里还有一条底部提示：迁移前它在「全局」组内容最末；卡片面板恢复为同级后，
-/// 提示跟着卡片组走（brief 顺序：卡片分组 → 底部提示）。提示的 4px 上边距是像素例外：
-/// 旧位置 = 三行 Grid 下 16px；新位置 =「全局」Expander 下边距 12px + 4px，视觉落点一致，
-/// 没有卡片时整页截图才能与迁移前逐字节一致（有卡片时顺序按新 brief 变化，见 M2 修复报告）。
+/// 底部提示已放回「全局」body（迁移前它就在全局组内容最末）；cards body 只放卡片组，
+/// 卡片组之间的 8px 间距由 `_cardPanel.Margin` 给。折叠「全局」时提示与三行输入一起隐藏，
+/// 卡片组仍可见，与旧页一致。
 /// </summary>
 internal sealed class HotkeysCardsSection : HotkeysSectionBase
 {
@@ -321,18 +334,6 @@ internal sealed class HotkeysCardsSection : HotkeysSectionBase
         var body = new StackPanel { Orientation = Orientation.Vertical };
         _cardPanel = new StackPanel { Orientation = Orientation.Vertical };
         body.Children.Add(_cardPanel);
-
-        // 4px 不是随手写的：旧提示在「全局」body 内距 Grid 16px；扁平 body 顶在 Expander
-        // 12px 下边距之后，12 + 4 = 16，空面板时提示的 y 坐标与迁移前一致（截图验收）。
-        var hint = new TextBlock
-        {
-            Text = "留空 = 不启用该热键。热键被其它程序占用时不会生效并记入日志；"
-                 + "只填单个按键（不带修饰键）时，程序会再尝试一次 Ctrl+Alt+原键。",
-            Margin = new Thickness(0, 4, 0, 0),
-            TextWrapping = TextWrapping.Wrap,
-        };
-        ApplyStyleKey(hint, "Hint");
-        body.Children.Add(hint);
 
         RebuildCardPanel(context.Settings, CardRegistry.Modules);
         return body;
