@@ -18,6 +18,7 @@ internal sealed class SettingsSectionLifecycle
     readonly SettingsSectionContext _context;
     readonly Action<FrameworkElement> _setView;
     bool _created;
+    UIElement _visibilityHost;
 
     public SettingsSectionLifecycle(ISettingsSection section, SettingsSectionContext context,
                                     Action<FrameworkElement> setView)
@@ -58,6 +59,30 @@ internal sealed class SettingsSectionLifecycle
         }
 
         _setView(view);
+        // 主体建好之后分区才拿得到上下文；这里再求一次可见性，避免「启动时父开关关着、
+        // 分区在创建前按 true 兜底」把整段错误地显示出来。
+        ApplyVisibility();
+    }
+
+    /// <summary>
+    /// 可选可见性契约（数据源页 GPU / 磁盘 / 网卡分区）：把 <see cref="ISettingsSectionVisibility.IsVisible"/>
+    /// 映射到容器自身的 <see cref="UIElement.Visibility"/>，并在分区报告变化时重新求值。
+    /// 容器与分区同生共死，事件订阅不需要注销。
+    /// </summary>
+    public void AttachVisibility(UIElement host)
+    {
+        if (host is null || _section is not ISettingsSectionVisibility visibility) return;
+        _visibilityHost = host;
+        visibility.VisibilityChanged += OnVisibilityChanged;
+        ApplyVisibility();
+    }
+
+    void OnVisibilityChanged(object sender, EventArgs e) => ApplyVisibility();
+
+    void ApplyVisibility()
+    {
+        if (_visibilityHost is null || _section is not ISettingsSectionVisibility visibility) return;
+        _visibilityHost.Visibility = visibility.IsVisible ? Visibility.Visible : Visibility.Collapsed;
     }
 
     /// <summary>设置被替换后的刷新；未创建时只更新上下文，等首次展开自然读取新值。</summary>

@@ -35,12 +35,18 @@ internal sealed class SettingsSectionHost : Expander, ISettingsSectionHost
         // 保持 null，由 WPF 默认 Expander 外观兜底，不把测试环境变成运行时失败。
         if (TryFindResource(SettingsControlStyles.Section) is Style style) Style = style;
 
+        // 可选外边距覆盖（数据源页复刻迁移前「设备数据」嵌套分组的组间距，见契约注释）。
+        if (section is ISettingsSectionHostMargin margin && margin.HostMargin is Thickness hostMargin)
+            Margin = hostMargin;
+
         Expanded += OnExpanded;
         Collapsed += OnCollapsed;
 
         // 本地赋值而不是只依赖样式的 IsExpanded setter：样式缺失/被外观包替换时首帧也必须展开。
         IsExpanded = expanded;
         if (expanded) _lifecycle.EnsureBody();
+        // 可选可见性契约（数据源页 GPU/磁盘/网卡）：主体可能已在上面同步创建，这里兜住首次求值。
+        _lifecycle.AttachVisibility(this);
     }
 
     /// <summary>当前分区模块（页宿主按它识别可选扩展接口）。</summary>

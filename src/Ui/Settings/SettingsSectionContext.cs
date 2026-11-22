@@ -42,4 +42,37 @@ internal sealed class SettingsSectionContext
 
     /// <summary>设备快照读取；首次展开直接用当前快照，不在展开时重新枚举。</summary>
     public ISettingsDeviceSource Devices { get; init; }
+
+    /// <summary>
+    /// 数据源页「清空记录」按钮：把宿主持有的按键记录清掉（旧页由 <c>SettingsWindow._onClearKeys</c>
+    /// 转给控制器）。找不到宿主实现时为 null，模块据此禁用按钮而不是假装清空成功。
+    /// </summary>
+    public Action ClearKeys { get; init; }
+
+    /// <summary>
+    /// 通知宿主安排一次后台设备快照回填（网卡「刷新」按钮用）。真正的 PDH 重查由
+    /// <see cref="ISettingsDeviceSource.RequestAdapterRefresh"/> 触发；这里只让宿主把
+    /// 「稍后重新填选项、但不覆盖用户当前选择」的轮询挂上，模块不自己开定时器。
+    /// </summary>
+    public Action ScheduleDeviceSnapshot { get; init; }
+
+    /// <summary>
+    /// 页内可见性联动枢纽：数据源页「设备数据」开关一变，GPU / 磁盘 / 网卡三个分区的整段显隐
+    /// 就要重算。分区之间没有直接引用（目录按工厂各自创建），所以由上下文挂一个页面级轻量事件；
+    /// 生命周期与窗口一致，不做注销也不会泄漏。
+    /// </summary>
+    public SettingsSectionVisibilityHub VisibilityHub { get; init; } = new();
+}
+
+/// <summary>
+/// 页内可见性联动的最小实现（见 <see cref="SettingsSectionContext.VisibilityHub"/>）。
+/// 只做「有人改了父开关 → 订阅者重新求值」，不持有任何控件，测试里可以直接手工 <see cref="Notify"/>。
+/// </summary>
+internal sealed class SettingsSectionVisibilityHub
+{
+    /// <summary>任意父条件变化；订阅者自己决定是否真的切换状态。</summary>
+    public event EventHandler Changed;
+
+    /// <summary>条件已变化，通知所有订阅者重新求值。</summary>
+    public void Notify() => Changed?.Invoke(this, EventArgs.Empty);
 }

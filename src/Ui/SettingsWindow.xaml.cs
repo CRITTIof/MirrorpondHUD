@@ -26,7 +26,7 @@ namespace MirrorpondHUD.Ui;
 /// <item><c>SettingsWindow.Cards.cs</c>：「内容」页卡片列表与呼出热键。</item>
 /// <item><c>SettingsWindow.Appearance.cs</c>：「外观」页字体 / 排版 / CLI / 背景图片 / 数字框。</item>
 /// <item><c>SettingsWindow.Theme.cs</c>：「外观」页主题列表、导入导出（P2-7）、预览与色板。</item>
-/// <item><c>SettingsWindow.Sources.cs</c>：「数据源」页下拉框填充（枚举在 SettingsDeviceCatalog）。</item>
+/// <item><c>SettingsWindow.Sources.cs</c>：数据源页的设备快照接线（开始枚举 / 延后回填 / 失败状态行）。</item>
 /// <item><c>SettingsWindow.Behavior.cs</c>：「行为」页的位置 / 清除按键 / 打开目录等事件。</item>
 /// <item><c>SettingsWindow.Hotkeys.cs</c>：「内容」页卡片的呼出热键清空（热键页已迁成分区模块）。</item>
 /// </list>
@@ -475,16 +475,6 @@ public partial class SettingsWindow : Window
         OverallMotionCheck.Checked += (s, e) => UiChanged();
         OverallMotionCheck.Unchecked += (s, e) => UiChanged();
         CardSlideCombo.SelectionChanged += (s, e) => UiChanged();
-        GpuCheck.Checked += (s, e) => { UiChanged(); UpdateContextUiState(); };
-        GpuCheck.Unchecked += (s, e) => { UiChanged(); UpdateContextUiState(); };
-        DiskCheck.Checked += (s, e) => { UiChanged(); UpdateContextUiState(); };
-        DiskCheck.Unchecked += (s, e) => { UiChanged(); UpdateContextUiState(); };
-        NetCheck.Checked += (s, e) => { UiChanged(); UpdateContextUiState(); };
-        NetCheck.Unchecked += (s, e) => { UiChanged(); UpdateContextUiState(); };
-        KeysCheck.Checked += (s, e) => { UiChanged(); UpdateContextUiState(); };
-        KeysCheck.Unchecked += (s, e) => { UiChanged(); UpdateContextUiState(); };
-        NvidiaCheck.Checked += (s, e) => { UiChanged(); UpdateContextUiState(); };
-        NvidiaCheck.Unchecked += (s, e) => { UiChanged(); UpdateContextUiState(); };
         MonoReadoutsCheck.Checked += (s, e) => UiChanged();
         MonoReadoutsCheck.Unchecked += (s, e) => UiChanged();
         DecorationCombo.SelectionChanged += (s, e) => { UiChanged(); UpdateDecorationUiState(); };

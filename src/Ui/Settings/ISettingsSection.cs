@@ -1,3 +1,4 @@
+using System;
 using System.Windows;
 using MirrorpondHUD.Core;
 
@@ -99,9 +100,43 @@ internal interface ISettingsAnchorSync
 
 /// <summary>
 /// 可选扩展：后台设备快照到位后只重填下拉选项、不重读用户输入。
-/// 行为页的显示器列表来自共享快照；设置窗首帧可能先摆占位项，稍后需要无副作用地补一次。
+/// 行为页的显示器列表与数据源页的 GPU / 磁盘 / 网卡都来自共享快照；设置窗首帧可能先摆占位项，
+/// 稍后需要无副作用地补一次。
 /// </summary>
 internal interface ISettingsDeviceOptionsReceiver
 {
     void RefreshDeviceOptions();
+}
+
+/// <summary>
+/// 可选扩展：分区自己声明是否可见，容器据此整段收起（数据源页的 GPU / 磁盘 / 网卡分区
+/// 只在「设备数据」里对应开关打开时显示）。
+///
+/// 为什么让分区自己算而不是宿主替它算：可见性条件属于分区的业务语义（GPU 分区看 ShowGpu），
+/// 宿主只负责把 <c>IsVisible</c> 映射到自身 <c>Visibility</c>，不需要认识 <c>Data.Show*</c> 字段；
+/// 以后任何页有同类联动都能直接用这个契约。
+/// </summary>
+internal interface ISettingsSectionVisibility
+{
+    /// <summary>当前是否应显示；宿主在创建、Reload 与 <see cref="VisibilityChanged"/> 时重新求值。</summary>
+    bool IsVisible { get; }
+
+    /// <summary>可见性条件变化（父开关切换 / Reload 换树）时触发；宿主据此重算自身 Visibility。</summary>
+    event EventHandler VisibilityChanged;
+}
+
+/// <summary>
+/// 可选扩展：分区覆盖容器（Expander）的外边距。
+///
+/// 为什么需要（阶段 2 M3 数据源页）：迁移前「GPU 选择 / 磁盘分区 / 网卡」三个分组是嵌在
+/// 「设备数据」折叠组里的（旧 <c>SectionTitle</c> 自动包裹把嵌套 StackPanel 一起收了进去），
+/// 所以「设备数据」的 12px 下间距落在整个设备组之后，而不是落在 GPU 分区之前。
+/// 迁成 7 个同级分区后，要复刻这个像素位置只能把那段间距挪到「键盘输入」的上边距：
+/// 「设备数据」下边距 0 + 「键盘输入」上边距 12，与旧页在任意设备开关组合下都保持同样距离。
+/// 这是纯几何覆盖，不改变分区的创建 / 提交 / 校验语义。
+/// </summary>
+internal interface ISettingsSectionHostMargin
+{
+    /// <summary>容器外边距；null = 沿用 <c>SettingsSection</c> 样式的默认值。</summary>
+    Thickness? HostMargin { get; }
 }

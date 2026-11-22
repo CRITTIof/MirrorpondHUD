@@ -1443,75 +1443,12 @@
 
             <!-- ==================== 数据源 ==================== -->
             <TabItem Header="数据源" Tag="&#xE0AD;">
-                <ScrollViewer VerticalScrollBarVisibility="Auto" ScrollViewer.IsDeferredScrollingEnabled="False">
-                    <StackPanel Margin="18,16,18,24">
-
-                        <TextBlock Text="刷新" Style="{DynamicResource SectionTitle}" Margin="0,0,0,6" />
-                        <StackPanel Orientation="Horizontal">
-                            <TextBlock Text="采样间隔" VerticalAlignment="Center" />
-                            <ComboBox x:Name="RefreshCombo" Width="140" Margin="8,0,0,0" />
-                            <TextBlock Text="间隔越短越流畅，CPU 占用略高" Style="{StaticResource Hint}"
-                                       VerticalAlignment="Center" Margin="12,0,0,0" />
-                        </StackPanel>
-
-                        <TextBlock Text="设备数据" Style="{DynamicResource SectionTitle}" Margin="0,16,0,6" />
-                        <WrapPanel Margin="0,0,0,4">
-                            <CheckBox x:Name="CpuCheck" Content="CPU" Margin="0,0,24,10" />
-                            <CheckBox x:Name="GpuCheck" Content="GPU" Margin="0,0,24,10" />
-                            <CheckBox x:Name="MemCheck" Content="内存" Margin="0,0,24,10" />
-                            <CheckBox x:Name="DiskCheck" Content="磁盘" Margin="0,0,24,10" />
-                            <CheckBox x:Name="NetCheck" Content="网络" Margin="0,0,24,10" />
-                        </WrapPanel>
-
-                        <StackPanel x:Name="GpuOptionsPanel">
-                            <TextBlock Text="GPU 选择" Style="{DynamicResource SectionTitle}" Margin="0,10,0,6" />
-                            <ComboBox x:Name="GpuCombo" Width="260" HorizontalAlignment="Left" />
-                        </StackPanel>
-
-                        <StackPanel x:Name="DrivesOptionsPanel">
-                            <TextBlock Text="磁盘分区" Style="{DynamicResource SectionTitle}" Margin="0,14,0,6" />
-                        <TextBlock Style="{StaticResource Hint}" Margin="0,0,0,6" Text="用于统计剩余空间。" />
-                            <WrapPanel x:Name="DrivesPanel" />
-                        </StackPanel>
-
-                        <StackPanel x:Name="NetworkOptionsPanel">
-                            <TextBlock Text="网卡" Style="{DynamicResource SectionTitle}" Margin="0,14,0,6" />
-                            <StackPanel Orientation="Horizontal">
-                                <ComboBox x:Name="AdapterCombo" Width="380" />
-                                <Button Content="刷新" Margin="8,0,0,0" Click="RefreshAdaptersClick" />
-                            </StackPanel>
-                        </StackPanel>
-
-                        <TextBlock Text="键盘输入" Style="{DynamicResource SectionTitle}" Margin="0,14,0,6" />
-                        <CheckBox x:Name="KeysCheck" Content="记录按键" Margin="0,0,0,10" />
-                        <StackPanel x:Name="KeyboardOptionsPanel" Visibility="Collapsed">
-                            <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
-                                <TextBlock Text="显示最近" VerticalAlignment="Center" />
-                                <TextBox x:Name="KeyCountBox" Width="60" Margin="8,0,8,0" />
-                                <TextBlock Text="个按键      连续重复超过" VerticalAlignment="Center" />
-                                <TextBox x:Name="RepeatBox" Width="60" Margin="8,0,8,0" />
-                                <TextBlock Text="次折叠为 字符×次数" VerticalAlignment="Center" />
-                                <Button Content="清空记录" Margin="16,0,0,0" Click="ClearKeysClick" />
-                            </StackPanel>
-                            <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
-                                <TextBlock Text="最多显示" VerticalAlignment="Center" />
-                                <TextBox x:Name="MaxKeyCharsBox" Width="60" Margin="8,0,8,0" />
-                                <TextBlock Text="个字符" VerticalAlignment="Center" />
-                                <TextBlock Text="空格和分隔符也计入，默认 18" Style="{StaticResource Hint}"
-                                           VerticalAlignment="Center" Margin="8,0,0,0" />
-                            </StackPanel>
-                        </StackPanel>
-
-                        <TextBlock Text="NVIDIA 显卡" Style="{DynamicResource SectionTitle}" Margin="0,14,0,6" />
-                        <TextBlock Style="{StaticResource Hint}" Margin="0,0,0,6" Text="温度、显存与功耗。" />
-                        <CheckBox x:Name="NvidiaCheck" Content="启用 nvidia-smi 数据" Margin="0,0,0,10" />
-                        <StackPanel x:Name="NvidiaOptionsPanel" Orientation="Horizontal" Visibility="Collapsed">
-                            <TextBlock Text="采样间隔" VerticalAlignment="Center" />
-                            <ComboBox x:Name="NvidiaIntervalCombo" Width="120" Margin="8,0,0,0" />
-                        </StackPanel>
-
-                    </StackPanel>
-                </ScrollViewer>
+                <!-- 2.51.1 阶段 2(3/6)：数据源页改由 SettingsPageHost 承载 7 个模块分区
+                     （刷新 / 设备数据 / GPU 选择 / 磁盘分区 / 网卡 / 键盘输入 / NVIDIA 显卡）。
+                     页宿主自己就是 ScrollViewer + StackPanel，这里只留一个容器；
+                     旧的 SectionTitle / 裸控件片段已迁到 src/Ui/Settings/Sections/DataSections.cs。 -->
+                <ContentControl x:Name="DataPageContent"
+                                HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" />
             </TabItem>
 
             <!-- ==================== 行为 ==================== -->

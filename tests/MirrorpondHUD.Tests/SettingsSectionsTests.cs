@@ -792,6 +792,384 @@ public sealed class SettingsSectionsTests
         Assert.Equal("", settings.Hotkeys.ToggleOverlay);
     });
 
+    // ==================== M3：数据源页（7 个分区 / 条件可见 / 失败保存保护） ====================
+
+    [Fact]
+    public void CatalogRegistersDataPageWithSevenSections()
+    {
+        SettingsPageDefinition page = SettingsSectionCatalog.Find(SettingsSectionCatalog.DataPageId);
+        Assert.NotNull(page);
+        Assert.Equal("data", page.Id);
+        Assert.Equal("数据源", page.Title);
+        Assert.Equal("\uE0AD", page.IconGlyph);
+
+        List<ISettingsSection> sections = page.Sections.Select(factory => factory(CreateContext())).ToList();
+        Assert.Equal(
+            new[] { "data.refresh", "data.devices", "data.gpu", "data.drives", "data.network",
+                    "data.keyboard", "data.nvidia" },
+            sections.Select(section => section.Id).ToArray());
+        Assert.Equal(
+            new[] { "刷新", "设备数据", "GPU 选择", "磁盘分区", "网卡", "键盘输入", "NVIDIA 显卡" },
+            sections.Select(section => section.Title).ToArray());
+        Assert.Equal(new[] { 10, 20, 30, 40, 50, 60, 70 }, sections.Select(section => section.Order).ToArray());
+
+        // 显式注册：目录里能按 Id 查回，且三页互不串号。
+        Assert.Contains(page, SettingsSectionCatalog.Pages);
+        Assert.NotSame(SettingsSectionCatalog.Find(SettingsSectionCatalog.BehaviorPageId), page);
+        Assert.NotSame(SettingsSectionCatalog.Find(SettingsSectionCatalog.HotkeysPageId), page);
+
+        // GPU / 磁盘 / 网卡实现可见性契约，键盘 / NVIDIA 只隐藏自己的子选项。
+        Assert.IsAssignableFrom<ISettingsSectionVisibility>(sections[2]);
+        Assert.IsAssignableFrom<ISettingsSectionVisibility>(sections[3]);
+        Assert.IsAssignableFrom<ISettingsSectionVisibility>(sections[4]);
+        Assert.False(sections[5] is ISettingsSectionVisibility);
+        Assert.False(sections[6] is ISettingsSectionVisibility);
+    }
+
+    [Fact]
+    public void DataSectionsWriteBackAndReloadAllSevenPanels() => RunSta(() =>
+    {
+        var settings = new Settings();
+        var devices = new StubDeviceSource { GpuCount = 3 };
+        devices.Adapters.Add("网卡 B");
+        int changed = 0;
+        int clearCalls = 0;
+        var statuses = new List<string>();
+        var page = new SettingsPageHost(
+            SettingsSectionCatalog.Find(SettingsSectionCatalog.DataPageId),
+            CreateContext(settings, () => changed++, status: statuses.Add, devices: devices,
+                clearKeys: () => clearCalls++));
+
+        List<ComboBox> combos = FindAll<ComboBox>(page).ToList();
+        Assert.Equal(4, combos.Count);
+        ComboBox refresh = combos.Single(combo => Math.Abs(combo.Width - 140) < 0.1);
+        ComboBox gpu = combos.Single(combo => Math.Abs(combo.Width - 260) < 0.1);
+        ComboBox adapter = combos.Single(combo => Math.Abs(combo.Width - 380) < 0.1);
+        ComboBox nvidia = combos.Single(combo => Math.Abs(combo.Width - 120) < 0.1);
+
+        // 采样间隔：下拉下标 → RefreshOptions 规范值（默认 500 = 下标 2）。
+        Assert.Equal(2, refresh.SelectedIndex);
+        refresh.SelectedIndex = 3;
+        Assert.Equal(800, settings.Behavior.RefreshMs);
+        Assert.True(changed > 0);
+
+        // GPU：第 0 项汇总 = GpuIndex -1；选 GPU 1 写回 1（与旧 ReadUi 的下标 - 1 同口径）。
+        Assert.Equal(0, gpu.SelectedIndex);
+        Assert.Equal(-1, settings.Data.GpuIndex);
+        gpu.SelectedIndex = 2;
+        Assert.Equal(1, settings.Data.GpuIndex);
+
+        // 网卡：第 0 项自动（空串），指定网卡写真实实例名。
+        Assert.Equal(0, adapter.SelectedIndex);
+        adapter.SelectedIndex = 2;
+        Assert.Equal("网卡 B", settings.Data.NetworkAdapter);
+        adapter.SelectedIndex = 0;
+        Assert.Equal("", settings.Data.NetworkAdapter);
+
+        // 磁盘：默认全部勾选 = 空列表（全部固定磁盘）；取消一项写白名单。
+        List<CardToggle> drives = FindAll<CardToggle>(page)
+            .Where(toggle => toggle.Tag is string).ToList();
+        Assert.Equal(new[] { "C:", "D:" }, drives.Select(toggle => (string)toggle.Tag).ToArray());
+        Assert.All(drives, toggle => Assert.True(toggle.IsChecked));
+        Assert.Empty(settings.Data.DiskDrives);
+
+        drives[0].IsChecked = false;
+        Assert.Equal(new[] { "D:" }, settings.Data.DiskDrives);
+        drives[0].IsChecked = true;
+        Assert.Empty(settings.Data.DiskDrives);
+
+        // 键盘：开关写回；数字框是延迟提交，非法输入保留原值并回填。
+        List<CardToggle> toggles = FindAll<CardToggle>(page).ToList();
+        CardToggle keys = toggles.Single(toggle => toggle.Text == "记录按键");
+        keys.IsChecked = false;
+        Assert.False(settings.Data.ShowKeyboard);
+        keys.IsChecked = true;
+        Assert.True(settings.Data.ShowKeyboard);
+
+        List<TextBox> boxes = FindAll<TextBox>(page).Where(box => Math.Abs(box.Width - 60) < 0.1).ToList();
+        Assert.Equal(3, boxes.Count);
+        boxes[0].Text = "20";
+        boxes[1].Text = "5";
+        boxes[2].Text = "30";
+        page.CommitPendingEdits();
+        Assert.Equal(20, settings.Data.KeyHistoryCount);
+        Assert.Equal(5, settings.Data.RepeatThreshold);
+        Assert.Equal(30, settings.Data.MaxKeyChars);
+
+        boxes[2].Text = "abc";
+        page.CommitPendingEdits();
+        Assert.Equal(30, settings.Data.MaxKeyChars);          // 半截输入不写入
+        Assert.Equal("30", boxes[2].Text);                    // 回填实际生效值
+
+        Button clear = FindAll<Button>(page).Single(button => button.Content as string == "清空记录");
+        clear.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent, clear));
+        Assert.Equal(1, clearCalls);
+        Assert.Contains("按键记录已清空", statuses);
+
+        // NVIDIA：开关 + 采样间隔（默认 2000 = 下标 1）。
+        CardToggle nvidiaToggle = toggles.Single(toggle => toggle.Text == "启用 nvidia-smi 数据");
+        nvidiaToggle.IsChecked = false;
+        Assert.False(settings.Data.ShowNvidia);
+        Assert.Equal(1, nvidia.SelectedIndex);
+        nvidia.SelectedIndex = 0;
+        Assert.Equal(1000, settings.Data.NvidiaIntervalMs);
+
+        // Reload（保存换副本 / 恢复默认 / 导入主题）：控件跟随新树，写回也落到新树。
+        var next = new Settings();
+        next.Behavior.RefreshMs = 2000;
+        next.Data.GpuIndex = 2;
+        next.Data.NetworkAdapter = "网卡 A";
+        next.Data.DiskDrives = new List<string> { "C:" };
+        next.Data.ShowKeyboard = false;
+        next.Data.KeyHistoryCount = 9;
+        next.Data.RepeatThreshold = 4;
+        next.Data.MaxKeyChars = 22;
+        next.Data.ShowNvidia = false;
+        next.Data.NvidiaIntervalMs = 3000;
+
+        page.Reload(next);
+        Assert.Equal(5, refresh.SelectedIndex);
+        Assert.Equal(3, gpu.SelectedIndex);
+        Assert.Equal(1, adapter.SelectedIndex);
+        Assert.False(keys.IsChecked);
+        Assert.Equal("9", boxes[0].Text);
+        Assert.Equal("4", boxes[1].Text);
+        Assert.Equal("22", boxes[2].Text);
+        Assert.False(nvidiaToggle.IsChecked);
+        Assert.Equal(2, nvidia.SelectedIndex);
+
+        // 磁盘白名单只剩 C:：C 勾选、D 未勾选（新出现的磁盘才按「全选」规则）。
+        drives = FindAll<CardToggle>(page).Where(toggle => toggle.Tag is string).ToList();
+        Assert.True(drives[0].IsChecked);
+        Assert.False(drives[1].IsChecked);
+        drives[1].IsChecked = true;                       // 勾满 = 空列表（全部固定磁盘）
+        Assert.Empty(next.Data.DiskDrives);
+        drives[0].IsChecked = false;                      // 只剩 D: 的白名单
+        Assert.Equal(new[] { "D:" }, next.Data.DiskDrives);
+
+        // 上下文已重绑到新树：旧树保持 Reload 前的值。
+        Assert.Equal(1, settings.Data.GpuIndex);
+        Assert.Empty(settings.Data.DiskDrives);
+        Assert.True(settings.Data.ShowKeyboard);
+        Assert.False(next.Data.ShowKeyboard);
+
+        // 换机器 / 拔显卡 / 拔网卡后的越界值：下拉只能显示汇总 / 自动，保存时与旧 ReadUi
+        // 一样归一化，不让设置树长期停留在一个界面上不存在的选择。
+        var stale = new Settings();
+        stale.Data.GpuIndex = 5;
+        stale.Data.NetworkAdapter = "已拔掉的网卡";
+        stale.Behavior.RefreshMs = 750;
+        page.Reload(stale);
+        Assert.Equal(0, gpu.SelectedIndex);
+        page.CommitPendingEdits();
+        Assert.Equal(-1, stale.Data.GpuIndex);
+        Assert.Equal("", stale.Data.NetworkAdapter);
+        Assert.Equal(500, stale.Behavior.RefreshMs);   // 旧 GetRefreshOptions 的兜底档位
+    });
+
+    [Fact]
+    public void DataConditionalVisibilityFollowsDeviceToggles() => RunSta(() =>
+    {
+        var settings = new Settings();
+        var page = new SettingsPageHost(
+            SettingsSectionCatalog.Find(SettingsSectionCatalog.DataPageId),
+            CreateContext(settings));
+
+        var gpuHost = Assert.IsType<SettingsSectionHost>(DataSectionHost(page, "data.gpu"));
+        var drivesHost = Assert.IsType<SettingsSectionHost>(DataSectionHost(page, "data.drives"));
+        var networkHost = Assert.IsType<SettingsSectionHost>(DataSectionHost(page, "data.network"));
+        Assert.Equal(Visibility.Visible, gpuHost.Visibility);
+        Assert.Equal(Visibility.Visible, drivesHost.Visibility);
+        Assert.Equal(Visibility.Visible, networkHost.Visibility);
+
+        List<CardToggle> toggles = FindAll<CardToggle>(page).ToList();
+        CardToggle gpu = toggles.Single(toggle => toggle.Text == "GPU");
+        CardToggle disk = toggles.Single(toggle => toggle.Text == "磁盘");
+        CardToggle network = toggles.Single(toggle => toggle.Text == "网络");
+
+        // GPU / 磁盘 / 网卡分区只在对应开关打开时显示（整段收起，不是灰掉）。
+        gpu.IsChecked = false;
+        Assert.False(settings.Data.ShowGpu);
+        Assert.Equal(Visibility.Collapsed, gpuHost.Visibility);
+        Assert.Equal(Visibility.Visible, drivesHost.Visibility);
+
+        disk.IsChecked = false;
+        network.IsChecked = false;
+        Assert.Equal(Visibility.Collapsed, drivesHost.Visibility);
+        Assert.Equal(Visibility.Collapsed, networkHost.Visibility);
+
+        gpu.IsChecked = true;
+        disk.IsChecked = true;
+        network.IsChecked = true;
+        Assert.Equal(Visibility.Visible, gpuHost.Visibility);
+        Assert.Equal(Visibility.Visible, drivesHost.Visibility);
+        Assert.Equal(Visibility.Visible, networkHost.Visibility);
+
+        // 键盘 / NVIDIA 的子选项在开关下显示（分区本身始终可见）。
+        CardToggle keys = toggles.Single(toggle => toggle.Text == "记录按键");
+        Button clearKeys = FindAll<Button>(page).Single(button => button.Content as string == "清空记录");
+        StackPanel keyboardRow = FindAll<StackPanel>(page)
+            .Single(panel => panel.Children.Contains(clearKeys));
+        StackPanel keyboardOptions = Assert.IsType<StackPanel>(LogicalTreeHelper.GetParent(keyboardRow));
+        Assert.Equal(Visibility.Visible, keyboardOptions.Visibility);
+        keys.IsChecked = false;
+        Assert.Equal(Visibility.Collapsed, keyboardOptions.Visibility);
+        Assert.Equal(Visibility.Visible, ((FrameworkElement)DataSectionHost(page, "data.keyboard")).Visibility);
+
+        CardToggle nvidia = toggles.Single(toggle => toggle.Text == "启用 nvidia-smi 数据");
+        StackPanel nvidiaOptions = FindAll<StackPanel>(page)
+            .Single(panel => panel.Children.OfType<ComboBox>().Any(combo => Math.Abs(combo.Width - 120) < 0.1));
+        Assert.Equal(Visibility.Visible, nvidiaOptions.Visibility);
+        nvidia.IsChecked = false;
+        Assert.Equal(Visibility.Collapsed, nvidiaOptions.Visibility);
+        Assert.Equal(Visibility.Visible, ((FrameworkElement)DataSectionHost(page, "data.nvidia")).Visibility);
+
+        // Reload（恢复默认 / 导入主题）必须重算可见性，不能停在旧开关的状态。
+        var next = new Settings();
+        next.Data.ShowGpu = false;
+        next.Data.ShowDisk = false;
+        next.Data.ShowNetwork = false;
+        next.Data.ShowKeyboard = false;
+        next.Data.ShowNvidia = false;
+        page.Reload(next);
+
+        Assert.Equal(Visibility.Collapsed, gpuHost.Visibility);
+        Assert.Equal(Visibility.Collapsed, drivesHost.Visibility);
+        Assert.Equal(Visibility.Collapsed, networkHost.Visibility);
+        Assert.Equal(Visibility.Collapsed, keyboardOptions.Visibility);
+        Assert.Equal(Visibility.Collapsed, nvidiaOptions.Visibility);
+
+        next.Data.ShowGpu = true;
+        page.Reload(next);
+        Assert.Equal(Visibility.Visible, gpuHost.Visibility);
+    });
+
+    [Fact]
+    public void DataDeviceFailureKeepsOriginalSelectionsOnSave() => RunSta(() =>
+    {
+        var settings = new Settings();
+        settings.Data.GpuIndex = 2;
+        settings.Data.NetworkAdapter = "网卡 A";
+        settings.Data.DiskDrives = new List<string> { "C:" };
+
+        var devices = new StubDeviceSource { GpuCount = 3, Failed = true };
+        devices.Adapters.Add("网卡 B");
+        int statuses = 0;
+        var page = new SettingsPageHost(
+            SettingsSectionCatalog.Find(SettingsSectionCatalog.DataPageId),
+            CreateContext(settings, status: _ => statuses++, devices: devices));
+
+        // 失败轮的占位项：GPU 下拉按设置值补齐（下标 3 = GpuIndex 2），网卡只保留原值与自动。
+        ComboBox gpu = FindAll<ComboBox>(page).Single(combo => Math.Abs(combo.Width - 260) < 0.1);
+        Assert.Equal(3, gpu.SelectedIndex);
+        Assert.Contains("正在检测", gpu.SelectedItem as string);
+
+        ComboBox adapter = FindAll<ComboBox>(page).Single(combo => Math.Abs(combo.Width - 380) < 0.1);
+        Assert.Equal(1, adapter.SelectedIndex);
+        Assert.Equal("网卡 A", adapter.SelectedItem as string);
+
+        // 磁盘快照本身可用，但本轮枚举失败：面板显示真实磁盘 + 装载白名单。
+        List<CardToggle> drives = FindAll<CardToggle>(page).Where(toggle => toggle.Tag is string).ToList();
+        Assert.True(drives[0].IsChecked);
+        Assert.False(drives[1].IsChecked);
+
+        // 用户点击占位项 / 其它网卡 / 新磁盘：失败轮一律不写回（不把占位当选择）。
+        gpu.SelectedIndex = 1;
+        adapter.SelectedIndex = 0;
+        drives[1].IsChecked = true;
+        Assert.Equal(2, settings.Data.GpuIndex);
+        Assert.Equal("网卡 A", settings.Data.NetworkAdapter);
+        Assert.Equal(new[] { "C:" }, settings.Data.DiskDrives);
+
+        // 保存前页级 Commit 再恢复一次装载值（旧 ReadUi 的 _devicesUnreliable 分支）。
+        page.CommitPendingEdits();
+        Assert.Equal(2, settings.Data.GpuIndex);
+        Assert.Equal("网卡 A", settings.Data.NetworkAdapter);
+        Assert.Equal(new[] { "C:" }, settings.Data.DiskDrives);
+        Assert.Equal(0, statuses);   // 失败状态行由宿主负责，分区不重复刷
+
+        // 保存链路克隆出来的树仍带原值，不会被占位覆盖。
+        Assert.True(SettingsWindow.TryClone(settings, out Settings saved, out string cloneError), cloneError);
+        Assert.Equal(2, saved.Data.GpuIndex);
+        Assert.Equal("网卡 A", saved.Data.NetworkAdapter);
+        Assert.Equal(new[] { "C:" }, saved.Data.DiskDrives);
+    });
+
+    [Fact]
+    public void DataColdDriveSnapshotShowsPlaceholderAndKeepsWhitelist() => RunSta(() =>
+    {
+        var settings = new Settings();
+        settings.Data.DiskDrives = new List<string> { "D:" };
+        var devices = new StubDeviceSource { DriveSnapshotAvailable = false };
+        var page = new SettingsPageHost(
+            SettingsSectionCatalog.Find(SettingsSectionCatalog.DataPageId),
+            CreateContext(settings, devices: devices));
+
+        // 冷缓存：白名单原样摆出来（禁用、勾选），再加一条「正在检测」占位；绝不显示「未检测到」。
+        List<CardToggle> toggles = FindAll<CardToggle>(page).ToList();
+        CardToggle detecting = toggles.Single(toggle => toggle.Text == "固定磁盘正在检测…");
+        Assert.False(detecting.IsEnabled);
+        Assert.False(detecting.IsChecked);
+        CardToggle whitelisted = toggles.Single(toggle => toggle.Tag as string == "D:");
+        Assert.True(whitelisted.IsChecked);
+        Assert.False(whitelisted.IsEnabled);
+        Assert.DoesNotContain(toggles, toggle => toggle.Text == "未检测到固定磁盘");
+
+        // 占位期间保存：白名单原样保留，不会被「全选 = 空列表」或占位项冲掉。
+        page.CommitPendingEdits();
+        Assert.Equal(new[] { "D:" }, settings.Data.DiskDrives);
+
+        // 后台快照到位：只重填选项（面板现有勾选优先），不把占位写进设置树。
+        devices.DriveSnapshotAvailable = true;
+        page.RefreshDeviceOptions();
+        List<CardToggle> drives = FindAll<CardToggle>(page).Where(toggle => toggle.Tag is string).ToList();
+        Assert.Equal(new[] { "C:", "D:" }, drives.Select(toggle => (string)toggle.Tag).ToArray());
+        Assert.False(drives[0].IsChecked);
+        Assert.True(drives[1].IsChecked);
+        Assert.Equal(new[] { "D:" }, settings.Data.DiskDrives);
+
+        // 回填后用户勾满 = 空列表（全部固定磁盘），取消一项 = 白名单。
+        drives[0].IsChecked = true;
+        Assert.Empty(settings.Data.DiskDrives);
+        drives[0].IsChecked = false;
+        Assert.Equal(new[] { "D:" }, settings.Data.DiskDrives);
+    });
+
+    [Fact]
+    public void DataNetworkRefreshButtonRequestsBackgroundRequery() => RunSta(() =>
+    {
+        var settings = new Settings();
+        var devices = new StubDeviceSource();
+        devices.Adapters.Add("网卡 B");
+        settings.Data.NetworkAdapter = "网卡 B";
+        var page = new SettingsPageHost(
+            SettingsSectionCatalog.Find(SettingsSectionCatalog.DataPageId),
+            CreateContext(settings, devices: devices));
+
+        ComboBox adapter = FindAll<ComboBox>(page).Single(combo => Math.Abs(combo.Width - 380) < 0.1);
+        Assert.Equal(2, adapter.SelectedIndex);
+
+        Button refresh = FindAll<Button>(page).Single(button => button.Content as string == "刷新");
+        refresh.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent, refresh));
+
+        // 刷新走后台重查：点击只触发请求 + 按旧快照回填，不在 UI 线程等 PDH。
+        Assert.Equal(1, devices.AdapterRefreshes);
+        Assert.Equal(2, adapter.SelectedIndex);
+        Assert.Equal("网卡 B", settings.Data.NetworkAdapter);
+    });
+
+    static ISettingsSectionHost DataSectionHost(SettingsPageHost page, string id) =>
+        page.Sections.Single(host => host.Section.Id == id);
+
+    static bool PanelHasChild<T>(Panel panel, Func<T, bool> predicate) where T : DependencyObject
+    {
+        foreach (object child in panel.Children)
+        {
+            if (child is T match && predicate(match)) return true;
+        }
+        return false;
+    }
+
     /// <summary>
     /// 合成按键事件只需要一个非空输入源，不需要真实窗口。
     /// <see cref="PresentationSource"/> 是抽象类，这里给最小实现，避免测试进程创建 HwndSource。
@@ -845,7 +1223,7 @@ public sealed class SettingsSectionsTests
 
     static SettingsSectionContext CreateContext(Settings settings = null, Action changed = null,
                                                 Action appearanceChanged = null, Action<string> status = null,
-                                                ISettingsDeviceSource devices = null) => new()
+                                                ISettingsDeviceSource devices = null, Action clearKeys = null) => new()
     {
         Settings = settings ?? new Settings(),
         Dark = true,
@@ -854,34 +1232,116 @@ public sealed class SettingsSectionsTests
         AppearanceChanged = appearanceChanged ?? (() => { }),
         SetStatus = status ?? (_ => { }),
         OnPosition = (_, _, _) => { },
+        ClearKeys = clearKeys,
         Devices = devices ?? new StubDeviceSource(),
     };
 
     sealed class StubDeviceSource : ISettingsDeviceSource
     {
-        readonly int _count;
+        readonly int _monitorCount;
 
         public StubDeviceSource(int count = 1)
         {
-            _count = Math.Max(1, count);
+            _monitorCount = Math.Max(1, count);
         }
 
         /// <summary>枚举次数：外观刷新 / 未创建刷新都不许增加它。</summary>
         public int GetCalls { get; private set; }
 
+        /// <summary>GPU 张数（<c>Failed</c> 时按占位项补齐，与真实 catalog 同语义）。</summary>
+        public int GpuCount { get; set; } = 1;
+
+        /// <summary>真实网卡名；第 0 项永远是「自动选择」。</summary>
+        public List<string> Adapters { get; } = new() { "网卡 A" };
+
+        /// <summary>固定磁盘名；<see cref="DriveSnapshotAvailable"/> 为 false 时不可见（冷缓存）。</summary>
+        public List<string> Drives { get; } = new() { "C:", "D:" };
+
+        /// <summary>固定磁盘快照是否已到位；false = 后台还在枚举（界面摆「正在检测」占位）。</summary>
+        public bool DriveSnapshotAvailable { get; set; } = true;
+
+        /// <summary>本轮设备枚举是否失败；失败时模块不写回、保存前恢复装载值。</summary>
+        public bool Failed { get; set; }
+
+        /// <summary>网卡「刷新」按钮调用次数。</summary>
+        public int AdapterRefreshes { get; private set; }
+
         public void BeginEnumeration()
         {
         }
 
-        public bool Failed => false;
+        public bool IsSnapshotPending => false;
 
         public (IReadOnlyList<string> Items, int SelectedIndex) GetMonitorOptions(int current)
         {
             GetCalls++;
             var items = new List<string>();
-            for (int i = 0; i < _count; i++) items.Add($"显示器 {i + 1}");
+            for (int i = 0; i < _monitorCount; i++) items.Add($"显示器 {i + 1}");
             return (items, Math.Max(0, Math.Min(current, items.Count - 1)));
         }
+
+        public (IReadOnlyList<string> Items, int SelectedIndex) GetGpuOptions(int current)
+        {
+            GetCalls++;
+            var items = new List<string> { "汇总（所有 GPU）" };
+            if (Failed || GpuCount <= 0)
+            {
+                // 失败 / 0 张：按设置值补齐占位项，下标与真实列表同语义（GpuIndex = 下标 - 1）。
+                int last = Math.Max(0, current);
+                for (int i = 0; i <= last; i++) items.Add($"GPU {i}（独立统计，正在检测）");
+                return (items, current < 0 ? 0 : current + 1);
+            }
+
+            for (int i = 0; i < GpuCount; i++) items.Add($"GPU {i}（独立统计）");
+            int index = current + 1;
+            if (index < 0 || index >= items.Count) index = 0;
+            return (items, index);
+        }
+
+        public (IReadOnlyList<string> Items, int SelectedIndex) GetAdapterOptions(string current)
+        {
+            GetCalls++;
+            var items = new List<string> { "自动选择（流量最大的网卡）" };
+            if (Failed)
+            {
+                int index = 0;
+                if (!string.IsNullOrEmpty(current))
+                {
+                    items.Add(current);
+                    index = 1;
+                }
+                return (items, index);
+            }
+
+            items.AddRange(Adapters);
+            int found = string.IsNullOrEmpty(current) ? 0 : items.IndexOf(current);
+            return (items, found >= 0 ? found : 0);
+        }
+
+        public (IReadOnlyList<string> Items, bool SnapshotAvailable) GetFixedDriveOptions()
+        {
+            GetCalls++;
+            if (!DriveSnapshotAvailable) return (Array.Empty<string>(), false);
+            return (Drives, true);
+        }
+
+        public (IReadOnlyList<string> Items, int SelectedIndex) GetRefreshOptions(int current)
+        {
+            List<string> items = SettingsDeviceCatalog.GetRefreshOptions(current, out int index);
+            return (items, index);
+        }
+
+        public (IReadOnlyList<string> Items, int SelectedIndex) GetNvidiaOptions(int current)
+        {
+            List<string> items = SettingsDeviceCatalog.GetNvidiaOptions(current, out int index);
+            return (items, index);
+        }
+
+        public IReadOnlyList<int> RefreshOptions => SettingsDeviceCatalog.RefreshOptions;
+
+        public IReadOnlyList<int> NvidiaOptions => SettingsDeviceCatalog.NvidiaOptions;
+
+        public void RequestAdapterRefresh() => AdapterRefreshes++;
     }
 
     sealed class RecordingSection : SettingsSectionBase

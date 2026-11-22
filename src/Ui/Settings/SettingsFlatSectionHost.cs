@@ -40,6 +40,8 @@ internal sealed class SettingsFlatSectionHost : ContentControl, ISettingsSection
 
         // 没有折叠状态可等：页宿主一构造就实化，生命周期从这一刻开始与普通分区一致。
         _lifecycle.EnsureBody();
+        // 扁平分区同样支持可选可见性契约（当前数据源页都是普通分区，这里保持两种容器一致）。
+        _lifecycle.AttachVisibility(this);
     }
 
     public ISettingsSection Section => _lifecycle.Section;

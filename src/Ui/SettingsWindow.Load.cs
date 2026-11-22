@@ -43,10 +43,15 @@ public partial class SettingsWindow
             // 2.45.3：设置树里的「减少动效」一票否决设置窗动效（与卡片动效同源，分组 / 切页都不播）。
             SettingsMotion.SyncReduceMotion(_working.Behavior is not null && _working.Behavior.ReduceMotion);
             UpdateSettingsTheme(_working);
+            // 数据源页的设备枚举必须先于分区 Reload：分区按本轮快照状态填充占位项 / 真实列表。
+            BeginDataDeviceEnumeration();
             // 已创建的分区跟随新的工作副本 / 外观令牌；首次构造时页宿主还没创建，由 CreateSettingsPageHosts 读取。
             SyncSectionAppearance();
             _behaviorPage?.Reload(_working);
+            _dataPage?.Reload(_working);
             _hotkeysPage?.Reload(_working);
+            // 分区重新读过快照：安排后台回填并补失败提示（旧 LoadUi 的 Fill* + 失败位就是这一步）。
+            RestartDataDeviceSnapshots();
             CaptureRuntimeBaseline();
 
             ThemeCombo.SelectedIndex = ThemeIndexOf(_working.Style.ThemeName);
@@ -145,32 +150,6 @@ public partial class SettingsWindow
             ImageOpacitySlider.Value = s.Style.ImageOpacity;
             StretchCombo.SelectedIndex = StretchIndex(s.Style.ImageStretch);
 
-            CpuCheck.IsChecked = s.Data.ShowCpu;
-            GpuCheck.IsChecked = s.Data.ShowGpu;
-            MemCheck.IsChecked = s.Data.ShowMemory;
-            DiskCheck.IsChecked = s.Data.ShowDisk;
-            NetCheck.IsChecked = s.Data.ShowNetwork;
-            KeysCheck.IsChecked = s.Data.ShowKeyboard;
-            KeyCountBox.Text = s.Data.KeyHistoryCount.ToString(CultureInfo.InvariantCulture);
-            RepeatBox.Text = s.Data.RepeatThreshold.ToString(CultureInfo.InvariantCulture);
-            NvidiaCheck.IsChecked = s.Data.ShowNvidia;
-
-            int deviceGpuIndex = s.Data.GpuIndex;
-            string deviceAdapter = s.Data.NetworkAdapter;
-            long perfDevices = SettingsPerf.Begin(SettingsPerf.Stages.Devices);
-            SettingsDeviceCatalog.BeginDeviceEnumeration();
-            FillGpuCombo(deviceGpuIndex);
-            FillRefreshCombo(s.Behavior.RefreshMs);
-            FillNvidiaCombo(s.Data.NvidiaIntervalMs);
-            FillAdapterCombo(deviceAdapter);
-            FillDrives(s.Data.DiskDrives);
-            _deviceGpuIndex = deviceGpuIndex;
-            _deviceAdapter = deviceAdapter;
-            _devicesUnreliable = SettingsDeviceCatalog.DeviceEnumerationFailed;
-            if (_devicesUnreliable)
-                StatusText.Text = "设备列表暂不可用：本次保存会保留原来的 GPU / 网卡选择。";
-            SettingsPerf.End(SettingsPerf.Stages.Devices, perfDevices);
-
             IntroCheck.IsChecked = s.Behavior.IntroEnabled;
             ReduceMotionCheck.IsChecked = s.Behavior.ReduceMotion;
             OverallMotionCheck.IsChecked = s.Behavior.OverallMotion;
@@ -179,7 +158,6 @@ public partial class SettingsWindow
             TypeSpeedBox.Text = s.Behavior.TypeSpeedMs.ToString(CultureInfo.InvariantCulture);
             CursorStyleCombo.SelectedIndex = CursorIndex(s.Behavior.CursorStyle);
             CursorBlinkCheck.IsChecked = s.Behavior.CursorBlink;
-            MaxKeyCharsBox.Text = s.Data.MaxKeyChars.ToString(CultureInfo.InvariantCulture);
 
             // 颜色合法性已由 CardColorPicker 自己标红；这里只做镜像行回填（含程序化赋值后的同步）。
             LoadColorFields();
@@ -232,11 +210,6 @@ public partial class SettingsWindow
         SettingsPerf.End(SettingsPerf.Stages.LoadUi, perfLoadUi);
         return true;
     }
-
-    // S-05：枚举失败时用于回写的原值（LoadUi 记录、ReadUi 使用）。
-    int _deviceGpuIndex;
-    string _deviceAdapter;
-    bool _devicesUnreliable;
 
     // ==================== 下拉框取值辅助（LoadUi / ReadUi 使用） ====================
 
@@ -354,8 +327,11 @@ public partial class SettingsWindow
     }
 
     /// <summary>
-    /// 外观 / 行为 / 数据源里所有“子设置只在父选项打开时才有意义”的显隐。
+    /// 外观 / 行为里所有“子设置只在父选项打开时才有意义”的显隐。
     /// 统一放在一处，避免每个事件各写一套、漏掉某个入口（LoadUi / 主题应用 / 手动切换）。
+    ///
+    /// 数据源页的显隐已随 7 个分区迁走（GPU / 磁盘 / 网卡整段由 <c>ISettingsSectionVisibility</c>
+    /// 控制，键盘 / NVIDIA 的子选项由分区自己维护），这里不再操作已迁控件。
     ///
     /// 注意：这里只控制显示与可用性，不改值。隐藏项仍会被 ReadUi 读回原值，
     /// 所以关掉父选项再打开，用户之前的子设置不会丢。
@@ -396,22 +372,6 @@ public partial class SettingsWindow
                 ? System.Windows.Visibility.Collapsed : System.Windows.Visibility.Visible;
         if (IntroOptionsPanel is not null)
             IntroOptionsPanel.Visibility = !particleText && IntroCheck is not null && IntroCheck.IsChecked == true
-                ? System.Windows.Visibility.Visible : System.Windows.Visibility.Collapsed;
-
-        if (GpuOptionsPanel is not null)
-            GpuOptionsPanel.Visibility = GpuCheck is not null && GpuCheck.IsChecked == true
-                ? System.Windows.Visibility.Visible : System.Windows.Visibility.Collapsed;
-        if (DrivesOptionsPanel is not null)
-            DrivesOptionsPanel.Visibility = DiskCheck is not null && DiskCheck.IsChecked == true
-                ? System.Windows.Visibility.Visible : System.Windows.Visibility.Collapsed;
-        if (NetworkOptionsPanel is not null)
-            NetworkOptionsPanel.Visibility = NetCheck is not null && NetCheck.IsChecked == true
-                ? System.Windows.Visibility.Visible : System.Windows.Visibility.Collapsed;
-        if (KeyboardOptionsPanel is not null)
-            KeyboardOptionsPanel.Visibility = KeysCheck is not null && KeysCheck.IsChecked == true
-                ? System.Windows.Visibility.Visible : System.Windows.Visibility.Collapsed;
-        if (NvidiaOptionsPanel is not null)
-            NvidiaOptionsPanel.Visibility = NvidiaCheck is not null && NvidiaCheck.IsChecked == true
                 ? System.Windows.Visibility.Visible : System.Windows.Visibility.Collapsed;
 
         // 减少动效 / 动效档位关闭时，循环效果不会运行：灰掉而不是隐藏，
@@ -526,6 +486,9 @@ public partial class SettingsWindow
                 foreach (CardEditor editor in _editors) editor.CommitPendingEdits();
                 // 行为页的 X / Y 与固定宽度数字框是延迟提交：保存前补一次，避免半截输入被丢掉。
                 _behaviorPage?.CommitPendingEdits();
+                // 数据源页：数字框是延迟提交；设备枚举失败的轮次还要在这里恢复装载时的 GPU / 网卡 / 磁盘，
+                // 等价于旧 ReadUi 的「失败就把原值写回」（S-05 失败保存保护）。
+                _dataPage?.CommitPendingEdits();
                 // 热键页目前没有延迟提交（录制 / 清空立即写树），保留这次转发是为了契约一致：
                 // 以后加「失焦才提交」的输入时不用再想起来接这里。
                 _hotkeysPage?.CommitPendingEdits();
@@ -594,44 +557,6 @@ public partial class SettingsWindow
             s.Style.BackgroundImage = (ImagePathBox.Text ?? "").Trim();
             s.Style.ImageOpacity = ImageOpacitySlider.Value;
             s.Style.ImageStretch = StretchTag();
-
-            s.Data.ShowCpu = CpuCheck.IsChecked == true;
-            s.Data.ShowGpu = GpuCheck.IsChecked == true;
-            s.Data.ShowMemory = MemCheck.IsChecked == true;
-            s.Data.ShowDisk = DiskCheck.IsChecked == true;
-            s.Data.ShowNetwork = NetCheck.IsChecked == true;
-            s.Data.ShowKeyboard = KeysCheck.IsChecked == true;
-            s.Data.KeyHistoryCount = Math.Max(1, ParseInt(KeyCountBox.Text, s.Data.KeyHistoryCount));
-            s.Data.MaxKeyChars = Math.Max(4, ParseInt(MaxKeyCharsBox.Text, s.Data.MaxKeyChars));
-            s.Data.RepeatThreshold = Math.Max(1, ParseInt(RepeatBox.Text, s.Data.RepeatThreshold));
-            s.Data.ShowNvidia = NvidiaCheck.IsChecked == true;
-            s.Data.GpuIndex = _devicesUnreliable
-                ? _deviceGpuIndex
-                : Math.Max(0, GpuCombo.SelectedIndex) - 1;
-
-            if (NvidiaIntervalCombo.SelectedIndex >= 0 &&
-                NvidiaIntervalCombo.SelectedIndex < SettingsDeviceCatalog.NvidiaOptions.Length)
-                s.Data.NvidiaIntervalMs = SettingsDeviceCatalog.NvidiaOptions[NvidiaIntervalCombo.SelectedIndex];
-
-            s.Data.NetworkAdapter = _devicesUnreliable
-                ? _deviceAdapter
-                : (AdapterCombo.SelectedIndex <= 0
-                    ? ""
-                    : (AdapterCombo.SelectedItem as string ?? ""));
-
-            var selectedDrives = new List<string>();
-            var allDrives = new List<string>();
-            foreach (object child in DrivesPanel.Children)
-            {
-                var box = child as CheckBox;
-                if (box is null) continue;
-                allDrives.Add((string)box.Tag);
-                if (box.IsChecked == true) selectedDrives.Add((string)box.Tag);
-            }
-            s.Data.DiskDrives = selectedDrives.Count == allDrives.Count ? new List<string>() : selectedDrives;
-
-            if (RefreshCombo.SelectedIndex >= 0 && RefreshCombo.SelectedIndex < SettingsDeviceCatalog.RefreshOptions.Length)
-                s.Behavior.RefreshMs = SettingsDeviceCatalog.RefreshOptions[RefreshCombo.SelectedIndex];
 
             s.Behavior.IntroEnabled = IntroCheck.IsChecked == true;
             s.Behavior.ReduceMotion = ReduceMotionCheck.IsChecked == true;

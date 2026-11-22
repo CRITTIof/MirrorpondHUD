@@ -10,7 +10,7 @@ namespace MirrorpondHUD.Ui;
 /// 设置页分区容器接线（2.51.1 阶段 2）。
 ///
 /// 两套折叠逻辑共存：
-/// · legacy 页（内容 / 外观 / 数据源）继续由 <see cref="SettingsLegacySections"/> 把
+/// · legacy 页（内容 / 外观）继续由 <see cref="SettingsLegacySections"/> 把
 ///   <c>SectionTitle</c> + 后续控件自动包成 Expander；
 /// · 已迁页的分区自己就是分区容器——普通分区 <see cref="SettingsSectionHost"/>（Expander），
 ///   扁平分区 <see cref="SettingsFlatSectionHost"/>（无外壳，body 直接平铺），页宿主不会再包它。
@@ -22,15 +22,19 @@ public partial class SettingsWindow
     /// <summary>行为页宿主；构造完成后才有值（模块的 CreateView 要读 LoadUi 克隆出的 _working）。</summary>
     SettingsPageHost _behaviorPage;
 
+    /// <summary>数据源页宿主；设备快照回填 / 失败保护都由它下面的分区模块承担。</summary>
+    SettingsPageHost _dataPage;
+
     /// <summary>热键页宿主；同上，构造时模块直接读 _working。</summary>
     SettingsPageHost _hotkeysPage;
 
     /// <summary>
-    /// 已迁移页宿主（保存前校验遍历用）。顺序固定为行为 → 热键，与标签页顺序一致；
-    /// 未迁页还是 legacy XAML，不在这里，自然不参与分区校验。
+    /// 已迁移页宿主（保存前校验遍历用）。顺序固定为数据源 → 行为 → 热键，与标签页顺序一致；
+    /// 未迁页（内容 / 外观）还是 legacy XAML，不在这里，自然不参与分区校验。
     /// </summary>
     IEnumerable<SettingsPageHost> MigratedPages()
     {
+        if (_dataPage is not null) yield return _dataPage;
         if (_behaviorPage is not null) yield return _behaviorPage;
         if (_hotkeysPage is not null) yield return _hotkeysPage;
     }
@@ -81,6 +85,12 @@ public partial class SettingsWindow
                 Margin = new Thickness(18, 16, 18, 0),
                 TextWrapping = TextWrapping.Wrap,
             };
+            DataPageContent.Content = new TextBlock
+            {
+                Text = "设置副本不可用，数据源页分区内容无法加载（详情见日志）",
+                Margin = new Thickness(18, 16, 18, 0),
+                TextWrapping = TextWrapping.Wrap,
+            };
             HotkeysPageContent.Content = new TextBlock
             {
                 Text = "设置副本不可用，热键页分区内容无法加载（详情见日志）",
@@ -90,7 +100,7 @@ public partial class SettingsWindow
             return;
         }
 
-        // 两个页宿主共用同一份上下文：工作副本 / 明暗 / 外观令牌只有一个来源，
+        // 三个页宿主共用同一份上下文：工作副本 / 明暗 / 外观令牌只有一个来源，
         // 保存后页宿主 Reload 重绑的也是同一个对象。
         SettingsSectionContext context = CreateSectionContext();
 
@@ -103,6 +113,20 @@ public partial class SettingsWindow
         {
             _behaviorPage = new SettingsPageHost(behavior, context);
             BehaviorPageContent.Content = _behaviorPage;
+        }
+
+        SettingsPageDefinition data = SettingsSectionCatalog.Find(SettingsSectionCatalog.DataPageId);
+        if (data is null)
+        {
+            Log.Warn("数据源页分区目录缺失，数据源页保持空白容器（未回退到旧 XAML）");
+        }
+        else
+        {
+            // 数据源页没有 legacy 片段：7 个分区就是整页内容。
+            _dataPage = new SettingsPageHost(data, context);
+            DataPageContent.Content = _dataPage;
+            // 分区已读当前快照：此时再启动「稍后回填」泵，冷缓存占位不会被永远留在界面上。
+            HookDataPageSnapshots();
         }
 
         SettingsPageDefinition hotkeys = SettingsSectionCatalog.Find(SettingsSectionCatalog.HotkeysPageId);
@@ -154,6 +178,12 @@ public partial class SettingsWindow
         {
             if (_onPosition is not null) _onPosition(x, y, monitor);
         },
+        ClearKeys = () =>
+        {
+            if (_onClearKeys is not null) _onClearKeys();
+        },
+        // 网卡「刷新」按钮已经让 provider 后台重查；这里只把「稍后回填」的轮询挂上。
+        ScheduleDeviceSnapshot = () => _devicePump?.Begin(),
         Devices = SettingsDeviceSource.Shared,
     };
 
@@ -161,6 +191,7 @@ public partial class SettingsWindow
     void SyncSectionAppearance()
     {
         _behaviorPage?.UpdateAppearance(_settingsDark, _working?.Style);
+        _dataPage?.UpdateAppearance(_settingsDark, _working?.Style);
         _hotkeysPage?.UpdateAppearance(_settingsDark, _working?.Style);
     }
 

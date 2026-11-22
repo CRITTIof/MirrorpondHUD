@@ -1451,11 +1451,14 @@ P2 87 项与 P3 62 项覆盖玻璃线程、媒体状态机、文本布局、插�
 
 - M0/M1 + fix round 1：`SettingsSectionCatalog` / `SettingsPageHost` / `SettingsSectionHost` 落地并迁完行为页 4 分区；修复行为字段改动误清 `Style.ThemeName` / `Style.AppearanceId`、外观刷新整页 `Reload` 覆盖未提交输入、保存前分区 `Validate` 未接线。
 - M2 + fix round 1：热键页拆 `hotkeys.global`（全局热键 + 底部提示）与扁平 `hotkeys.cards`（卡片动作），卡片组恢复为「全局」同级节点，折叠全局不再连带隐藏；保存前分区校验遍历所有已迁页宿主。
+- M3：数据源页拆 7 个分区（`data.refresh` / `data.devices` / `data.gpu` / `data.drives` / `data.network` / `data.keyboard` / `data.nvidia`）；
+  新增可选 `ISettingsSectionVisibility`（GPU/磁盘/网卡随设备开关整段显隐）与 `ISettingsSectionHostMargin`（复刻旧页嵌套组间距）；
+  设备后台快照 / 冷缓存占位 / 失败保存保护保留，`SettingsWindow.Sources.cs` 缩减为开始枚举、延后回填与失败状态行。
 
 ### 版本与验证
 
 - 宿主 **2.51.1**；账号卡 1.7.0，歌词 1.4.0，数据 1.2.0，音频 1.0.0。
-- `dotnet build -c Release` 0 警告 0 错误；`--selftest --isolated` 退出 0；TestRunner 91/91；
-  `dotnet format --verify-no-changes` 通过；空 catch 27/27；控件棘轮 31/0/0。
+- `dotnet build -c Release` 0 警告 0 错误；`--selftest --isolated` 退出 0；TestRunner 118/118；
+  `dotnet format --verify-no-changes` 通过；空 catch 27/27；控件棘轮 21/0/0（数据源页迁移后裸 CheckBox 28→21）。
 - 截图：设置页 5 页 exit 0；深色/三外观包沿用既有控件套件。
 - 未真机验证：本轮只改 deferred scrolling 属性，实际鼠标拖拽滚动条需人工复核。

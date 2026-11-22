@@ -40,7 +40,9 @@
 
 ### M3 数据源页
 
-- 7 个分区；引入 `ISettingsDeviceSource`（或复用 `SettingsDeviceCatalog`/Provider），保留后台快照、占位、失败状态行、保存保护。
+- 已完成：7 个分区 `data.refresh` / `data.devices` / `data.gpu` / `data.drives` / `data.network` / `data.keyboard` / `data.nvidia`；
+  `ISettingsDeviceSource` 扩成 GPU / 网卡 / 磁盘 / 采样候选统一入口，新增可选 `ISettingsSectionVisibility` 与 `ISettingsSectionHostMargin`；
+  保留后台快照、冷缓存占位、失败状态行与保存保护（枚举失败轮保存前恢复装载的 GPU / 网卡 / 磁盘）。
 - 先窗预热、首次展开读快照，不在展开时重新枚举。
 
 ### M4 外观页
