@@ -31,9 +31,11 @@ namespace MirrorpondHUD.Tests;
 /// · I-2：外观刷新走 <c>RefreshAppearance</c>，不整页 Reload、不覆盖未提交的 X / Y / 固定宽度；
 /// · I-3：分区 Validate 能阻止保存，校验异常转成用户可见错误串。
 ///
-/// M2 热键页：目录只注册一个 <c>hotkeys.global</c>（Title=全局 / Order=10）；
-/// 录制 / 清空立即写回 <c>Settings.Hotkeys</c>，Reload 换树后仍写进当前副本；
-/// 卡片动作面板按当前卡片 Kind 重建，写回走 <c>Hotkeys.SetCardAction</c>。
+/// M2 热键页：目录注册 <c>hotkeys.global</c>（Title=全局 / Order=10）与扁平
+/// <c>hotkeys.cards</c>（Order=20 / IsFlat=true）；录制 / 清空立即写回 <c>Settings.Hotkeys</c>，
+/// Reload 换树后仍写进当前副本；卡片动作面板按当前卡片 Kind 重建，写回走 <c>Hotkeys.SetCardAction</c>。
+/// 修复 round 1（I-1）：卡片面板不再嵌在「全局」Expander 里——页宿主把扁平分区直接平铺成同级节点，
+/// 折叠「全局」后卡片组仍可见；保存前校验改为遍历所有已迁页宿主。
 /// WPF 元素有线程亲和性，与 <see cref="SettingsFormProfileTests"/> 一样在 STA 线程里跑。
 /// </summary>
 public sealed class SettingsSectionsTests
@@ -142,6 +144,24 @@ public sealed class SettingsSectionsTests
     });
 
     [Fact]
+    public void PageHostInsertsFlatSectionAsSiblingWithoutExpander() => RunSta(() =>
+    {
+        var legacy = new TextBlock { Text = "legacy" };
+        var definition = new SettingsPageDefinition(
+            "flat-mixed", "扁平混排", "",
+            _ => new RecordingSection("normal", "普通", 10),
+            _ => new RecordingSection("flat", "扁平", 20) { Flat = true });
+
+        var page = new SettingsPageHost(definition, CreateContext(), legacy);
+
+        // 扁平分区不套 Expander：页 StackPanel 里就是普通容器 → 扁平容器两个同级节点。
+        Assert.Same(legacy, page.Panel.Children[0]);
+        Assert.IsType<SettingsSectionHost>(page.Panel.Children[1]);
+        Assert.IsType<SettingsFlatSectionHost>(page.Panel.Children[2]);
+        Assert.Equal(new[] { "normal", "flat" }, page.Sections.Select(host => host.Section.Id).ToArray());
+    });
+
+    [Fact]
     public void PageHostForwardsReloadCommitAndValidate() => RunSta(() =>
     {
         var first = new RecordingSection("first", "一", 10);
@@ -230,6 +250,33 @@ public sealed class SettingsSectionsTests
 
         // 未迁移页面（没有页宿主）不参与分区校验。
         Assert.True(SettingsWindow.TryValidateSections(null, settings, out string none));
+        Assert.Null(none);
+    });
+
+    [Fact]
+    public void SaveGateValidatesEveryMigratedPage() => RunSta(() =>
+    {
+        var settings = new Settings();
+        var behavior = new SettingsPageHost(
+            new SettingsPageDefinition("behavior", "行为", "",
+                _ => new RecordingSection("behavior.window", "窗口", 10)),
+            CreateContext(settings));
+        var hotkeys = new SettingsPageHost(
+            new SettingsPageDefinition("hotkeys", "热键", "",
+                _ => new RecordingSection("hotkeys.cards", "卡片动作", 20)
+                {
+                    Flat = true,
+                    ValidateResult = "卡片动作热键冲突",
+                }),
+            CreateContext(settings));
+
+        // 保存前遍历所有已迁页：第一个页通过、第二个页报错时必须阻止保存并带出第二页文案。
+        Assert.False(SettingsWindow.TryValidateMigratedPages(
+            new[] { behavior, hotkeys }, settings, out string error));
+        Assert.Equal("卡片动作热键冲突", error);
+
+        // 没有已迁页（或未构造）时视为通过。
+        Assert.True(SettingsWindow.TryValidateMigratedPages(null, settings, out string none));
         Assert.Null(none);
     });
 
@@ -470,10 +517,10 @@ public sealed class SettingsSectionsTests
         Assert.Equal("Error", settings.Behavior.LogLevel);
     });
 
-    // ==================== M2：热键页（hotkeys.global） ====================
+    // ==================== M2：热键页（hotkeys.global + 扁平 hotkeys.cards） ====================
 
     [Fact]
-    public void CatalogRegistersHotkeysPageWithSingleGlobalSection()
+    public void CatalogRegistersHotkeysPageWithGlobalAndFlatCardSections()
     {
         SettingsPageDefinition page = SettingsSectionCatalog.Find(SettingsSectionCatalog.HotkeysPageId);
         Assert.NotNull(page);
@@ -482,10 +529,13 @@ public sealed class SettingsSectionsTests
         Assert.Equal("\uE284", page.IconGlyph);
 
         List<ISettingsSection> sections = page.Sections.Select(factory => factory(CreateContext())).ToList();
-        ISettingsSection only = Assert.Single(sections);
-        Assert.Equal("hotkeys.global", only.Id);
-        Assert.Equal("全局", only.Title);
-        Assert.Equal(10, only.Order);
+        Assert.Equal(new[] { "hotkeys.global", "hotkeys.cards" }, sections.Select(s => s.Id).ToArray());
+        Assert.Equal(new[] { "全局", "卡片动作" }, sections.Select(s => s.Title).ToArray());
+        Assert.Equal(new[] { 10, 20 }, sections.Select(s => s.Order).ToArray());
+
+        // I-1：卡片动作面板必须是「全局」之后的扁平分区（无 Expander 外壳），不能塞回全局 body。
+        Assert.False(sections[0].IsFlat);
+        Assert.True(sections[1].IsFlat);
 
         // 显式注册：页必须能从目录按 Id 查回，且两页互不串号。
         Assert.Contains(page, SettingsSectionCatalog.Pages);
@@ -510,7 +560,8 @@ public sealed class SettingsSectionsTests
         Assert.Equal("F10", boxes[1].Text);
         Assert.Equal("F8", boxes[2].Text);
 
-        var section = Assert.IsType<HotkeysGlobalSection>(Assert.Single(page.Sections).Section);
+        var section = Assert.IsType<HotkeysGlobalSection>(
+            page.Sections.Single(host => host.Section.Id == "hotkeys.global").Section);
 
         // 录制写回：组合键文本统一由 HotkeyManager.Format 生成，模块只负责写树 + 标脏。
         section.ApplyHotkey(boxes[0], "Ctrl+Alt+F9");
@@ -556,13 +607,13 @@ public sealed class SettingsSectionsTests
     });
 
     [Fact]
-    public void HotkeysSectionRebuildsCardActionPanelByCardKind() => RunSta(() =>
+    public void HotkeysCardsSectionRebuildsPanelAndPreservesExpandedState() => RunSta(() =>
     {
         var settings = new Settings();
         settings.Hotkeys.SetCardAction("fake.play", "Ctrl+Alt+P");
         settings.Cards.Add(new CardSettings { Id = "fake-1", Kind = "fake", Name = "假卡" });
 
-        var section = new HotkeysGlobalSection();
+        var section = new HotkeysCardsSection();
         var view = section.CreateView(CreateContext(settings));
         var modules = new List<ICardModule> { new FakeHotkeyModule() };
 
@@ -570,6 +621,7 @@ public sealed class SettingsSectionsTests
         section.RebuildCardPanel(settings, modules);
         Expander group = Assert.Single(FindAll<Expander>(view));
         Assert.Equal("假卡卡片", group.Header as string);
+        Assert.True(group.IsExpanded);
         TextBox actionBox = FindAll<TextBox>(view).Single(box => box.Tag as string == "fake.play");
         Assert.Equal("Ctrl+Alt+P", actionBox.Text);
 
@@ -582,11 +634,125 @@ public sealed class SettingsSectionsTests
         section.ApplyHotkey(actionBox, "Ctrl+Alt+M");
         Assert.Equal("Ctrl+Alt+M", settings.Hotkeys.GetCardAction("fake.play"));
 
+        // 保存后 Reload 会重建面板；用户折叠过的组不能又被重置成全展开（阶段 2 fix round 1）。
+        group.IsExpanded = false;
+        section.RebuildCardPanel(settings, modules);
+        Expander rebuilt = Assert.Single(FindAll<Expander>(view));
+        Assert.False(rebuilt.IsExpanded);
+
         // 没有匹配 Kind 的卡片：整块面板隐藏（空面板不占位，热键页截图才不会位移）。
         settings.Cards.Clear();
         section.RebuildCardPanel(settings, modules);
         Assert.Empty(FindAll<Expander>(view));
         Assert.DoesNotContain(FindAll<TextBox>(view), box => box.Tag as string == "fake.play");
+    });
+
+    [Fact]
+    public void HotkeysPageKeepsFlatCardsVisibleWhenGlobalCollapsed() => RunSta(() =>
+    {
+        var settings = new Settings();
+        settings.Cards.Add(new CardSettings { Id = "fake-1", Kind = "fake", Name = "假卡" });
+        settings.Hotkeys.SetCardAction("fake.play", "Ctrl+Alt+P");
+
+        var page = new SettingsPageHost(
+            SettingsSectionCatalog.Find(SettingsSectionCatalog.HotkeysPageId),
+            CreateContext(settings));
+
+        // I-1：容器类型与页面顺序——全局是 Expander，卡片是紧随其后的扁平 body（无外壳）。
+        Assert.Equal(2, page.Sections.Count);
+        var global = Assert.IsType<SettingsSectionHost>(page.Sections[0]);
+        var cards = Assert.IsType<SettingsFlatSectionHost>(page.Sections[1]);
+        Assert.Equal("hotkeys.global", global.Section.Id);
+        Assert.Equal("hotkeys.cards", cards.Section.Id);
+        Assert.Same(global, page.Panel.Children[0]);
+        Assert.Same(cards, page.Panel.Children[1]);
+        Assert.False((object)cards is Expander);
+
+        // 测试进程没有插件加载器：把假模块塞进真正的 cards 分区，模拟「当前配置有媒体/AI 卡」。
+        var cardsSection = Assert.IsType<HotkeysCardsSection>(cards.Section);
+        cardsSection.RebuildCardPanel(settings, new List<ICardModule> { new FakeHotkeyModule() });
+        Expander group = Assert.Single(FindAll<Expander>(cards));
+        Assert.Equal("假卡卡片", group.Header as string);
+
+        // 折叠「全局」：它自己的 body 收起，但卡片组在页级同级节点里，仍可见、可编辑。
+        global.IsExpanded = false;
+        Assert.False(global.IsExpanded);
+        Assert.False(IsLogicalDescendant(group, global));
+        Assert.True(IsLogicalDescendant(group, cards));
+        Assert.Equal(Visibility.Visible, group.Visibility);
+        Assert.True(group.IsEnabled);
+
+        // 页面尾部顺序：卡片分组在前、底部提示在后（都在扁平 body 内）。
+        var body = Assert.IsType<StackPanel>(cards.Content);
+        Assert.Equal(2, body.Children.Count);
+        var cardPanel = Assert.IsType<StackPanel>(body.Children[0]);
+        var hint = Assert.IsType<TextBlock>(body.Children[1]);
+        Assert.Contains("留空 = 不启用该热键", hint.Text);
+        Assert.Contains(cardPanel.Children.OfType<TextBlock>(), text => text.Text == "卡片定义的热键");
+        Assert.Contains(cardPanel.Children.OfType<Expander>(), expander => expander.Header as string == "假卡卡片");
+    });
+
+    [Fact]
+    public void FlatSectionHostCreatesEagerlyAndForwardsLifecycle() => RunSta(() =>
+    {
+        var section = new RecordingSection("flat", "扁平", 20) { Flat = true, ValidateResult = "扁平分区错误" };
+        var host = new SettingsFlatSectionHost(section, CreateContext());
+        var settings = new Settings();
+
+        // 扁平分区没有折叠状态可等：宿主构造即实化 body。
+        Assert.True(host.IsBodyCreated);
+        Assert.Equal(1, section.CreateCalls);
+        Assert.NotNull(host.Content);
+
+        host.Reload(settings);
+        host.CommitPendingEdits();
+        var style = new StyleSettings { FixedWidth = 512 };
+        host.RefreshAppearance(style);
+        Assert.Equal("扁平分区错误", host.Validate(settings));
+
+        Assert.Equal(1, section.ReloadCalls);
+        Assert.Equal(1, section.CommitCalls);
+        Assert.Equal(1, section.RefreshAppearanceCalls);
+        Assert.Equal(1, section.ValidateCalls);
+        Assert.Same(settings, section.LastReloadSettings);
+        Assert.Same(style, section.LastRefreshStyle);
+    });
+
+    [Fact]
+    public void HotkeysSectionsKeepValuesAcrossSaveCloneAndReload() => RunSta(() =>
+    {
+        var settings = new Settings();
+        settings.Cards.Add(new CardSettings { Id = "fake-1", Kind = "fake", Name = "假卡" });
+        var context = CreateContext(settings);
+        var global = new HotkeysGlobalSection();
+        var cards = new HotkeysCardsSection();
+        var globalView = global.CreateView(context);
+        var cardsView = cards.CreateView(context);
+        var modules = new List<ICardModule> { new FakeHotkeyModule() };
+        cards.RebuildCardPanel(settings, modules);
+
+        TextBox globalBox = FindAll<TextBox>(globalView).First();
+        TextBox actionBox = FindAll<TextBox>(cardsView).Single(box => box.Tag as string == "fake.play");
+        global.ApplyHotkey(globalBox, "Ctrl+Alt+F9");
+        cards.ApplyHotkey(actionBox, "Ctrl+Alt+M");
+        Assert.Equal("Ctrl+Alt+F9", settings.Hotkeys.ToggleOverlay);
+        Assert.Equal("Ctrl+Alt+M", settings.Hotkeys.GetCardAction("fake.play"));
+
+        // 保存链路：TryClone 出的新树带着两处热键；宿主保存后会拿这份树 Reload。
+        Assert.True(SettingsWindow.TryClone(settings, out Settings saved, out string cloneError), cloneError);
+        global.Reload(saved);
+        cards.RebuildCardPanel(saved, modules);   // 测试进程无插件加载器，等价于 Reload 里的真实模块重建
+        Assert.Equal("Ctrl+Alt+F9", FindAll<TextBox>(globalView).First().Text);
+        Assert.Equal("Ctrl+Alt+M",
+            FindAll<TextBox>(cardsView).Single(box => box.Tag as string == "fake.play").Text);
+
+        // 恢复默认：新树没有卡片动作 / 全局热键，两个分区都回填为空。
+        var defaults = new Settings();
+        defaults.Cards.Add(new CardSettings { Id = "fake-2", Kind = "fake", Name = "假卡" });
+        global.Reload(defaults);
+        cards.RebuildCardPanel(defaults, modules);
+        Assert.Equal("", FindAll<TextBox>(globalView).First().Text);
+        Assert.Equal("", FindAll<TextBox>(cardsView).Single(box => box.Tag as string == "fake.play").Text);
     });
 
     [Fact]
@@ -665,6 +831,17 @@ public sealed class SettingsSectionsTests
         }
     }
 
+    /// <summary>逻辑树祖先判定；用来证明卡片组不在「全局」Expander 里面（I-1 的核心）。</summary>
+    static bool IsLogicalDescendant(DependencyObject node, DependencyObject ancestor)
+    {
+        for (DependencyObject current = node; current is not null;
+             current = LogicalTreeHelper.GetParent(current))
+        {
+            if (ReferenceEquals(current, ancestor)) return true;
+        }
+        return false;
+    }
+
     static SettingsSectionContext CreateContext(Settings settings = null, Action changed = null,
                                                 Action appearanceChanged = null, Action<string> status = null,
                                                 ISettingsDeviceSource devices = null) => new()
@@ -720,6 +897,11 @@ public sealed class SettingsSectionsTests
         public override string Title { get; }
 
         public override int Order { get; }
+
+        /// <summary>模拟扁平分区（无 Expander 外壳）时置 true。</summary>
+        public bool Flat { get; set; }
+
+        public override bool IsFlat => Flat;
 
         public string ValidateResult { get; set; }
 

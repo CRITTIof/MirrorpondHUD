@@ -9,12 +9,18 @@ using MirrorpondHUD.Ui.Controls;
 namespace MirrorpondHUD.Ui;
 
 /// <summary>
-/// 设置页容器（设计 §5.2）：<c>ScrollViewer + StackPanel</c>，按目录顺序创建
-/// <see cref="SettingsSectionHost"/>，并支持与迁移期的 legacy XAML 子树混排。
+/// 设置页容器（设计 §5.2）：<c>ScrollViewer + StackPanel</c>，按目录顺序创建分区容器，
+/// 并支持与迁移期的 legacy XAML 子树混排。
 ///
 /// 混排约定：legacy 内容整体排在前面（页面还没迁的部分），模块分区按 Order 稳定排序接在其后；
 /// 页宿主只对 legacy 子树调用 <see cref="SettingsLegacySections.Wrap"/>，不会把模块分区再包一层。
 /// 等一个页面全部迁完，构造时传 <c>legacyContent: null</c> 即可。
+///
+/// 分区容器有两种（阶段 2 修复 round 1，I-1）：
+/// · 普通分区 → <see cref="SettingsSectionHost"/>（Expander，折叠时才懒创建）；
+/// · 扁平分区（<see cref="ISettingsSection.IsFlat"/>）→ <see cref="SettingsFlatSectionHost"/>，
+///   body 直接平铺进页 StackPanel，没有折叠外壳，因此构造时就实化。
+/// 两种容器按 Order 排在同一列里，生命周期转发共用 <see cref="SettingsSectionLifecycle"/>。
 ///
 /// 页级 Reload / Commit / Validate 只转发给已创建的分区；未创建的分区保留装载值，
 /// 不存在「保存时读不到控件」的问题。
@@ -23,7 +29,7 @@ internal sealed class SettingsPageHost : UserControl
 {
     readonly SettingsSectionContext _context;
     readonly StackPanel _panel;
-    readonly List<SettingsSectionHost> _sections = new();
+    readonly List<ISettingsSectionHost> _sections = new();
     readonly FrameworkElement _legacyContent;
     bool _legacyWrapped;
 
@@ -78,7 +84,11 @@ internal sealed class SettingsPageHost : UserControl
 
             try
             {
-                _sections.Add(new SettingsSectionHost(section, context));
+                // 扁平分区没有 Expander 外壳，body 直接进页；普通分区仍由 SettingsSectionHost 包。
+                ISettingsSectionHost host = section.IsFlat
+                    ? new SettingsFlatSectionHost(section, context)
+                    : new SettingsSectionHost(section, context);
+                _sections.Add(host);
             }
             catch (Exception ex)
             {
@@ -89,10 +99,10 @@ internal sealed class SettingsPageHost : UserControl
         }
 
         // 稳定排序（LINQ OrderBy 稳定）：相同 Order 时保持目录注册顺序。
-        List<SettingsSectionHost> ordered = _sections.OrderBy(host => host.Section.Order).ToList();
+        List<ISettingsSectionHost> ordered = _sections.OrderBy(host => host.Section.Order).ToList();
         _sections.Clear();
         _sections.AddRange(ordered);
-        foreach (SettingsSectionHost host in _sections) _panel.Children.Add(host);
+        foreach (ISettingsSectionHost host in _sections) _panel.Children.Add((FrameworkElement)host);
         // 失败占位排在模块分区之后：不参与 Order 排序，也不冒充可交互分区。
         foreach (FrameworkElement failure in failures) _panel.Children.Add(failure);
 
@@ -100,8 +110,8 @@ internal sealed class SettingsPageHost : UserControl
         Loaded += (sender, e) => EnsureLegacyWrapped();
     }
 
-    /// <summary>页内分区（测试 / 宿主定位用）。</summary>
-    internal IReadOnlyList<SettingsSectionHost> Sections => _sections;
+    /// <summary>页内分区容器（测试 / 宿主定位用；普通与扁平分区按 Order 混排）。</summary>
+    internal IReadOnlyList<ISettingsSectionHost> Sections => _sections;
 
     /// <summary>页内容 StackPanel（测试检查 legacy 与模块的排列顺序）。</summary>
     internal StackPanel Panel => _panel;
@@ -112,13 +122,13 @@ internal sealed class SettingsPageHost : UserControl
         if (settings is null) return;
         _context.Settings = settings;
         _context.Style = settings.Style;
-        foreach (SettingsSectionHost host in _sections) host.Reload(settings);
+        foreach (ISettingsSectionHost host in _sections) host.Reload(settings);
     }
 
     /// <summary>保存前提交所有已创建分区的延迟编辑。</summary>
     public void CommitPendingEdits()
     {
-        foreach (SettingsSectionHost host in _sections) host.CommitPendingEdits();
+        foreach (ISettingsSectionHost host in _sections) host.CommitPendingEdits();
     }
 
     /// <summary>
@@ -129,13 +139,13 @@ internal sealed class SettingsPageHost : UserControl
     public void RefreshAppearance(StyleSettings style)
     {
         if (style is not null) _context.Style = style;
-        foreach (SettingsSectionHost host in _sections) host.RefreshAppearance(style);
+        foreach (ISettingsSectionHost host in _sections) host.RefreshAppearance(style);
     }
 
     /// <summary>保存前校验；返回第一个错误，null = 全部通过。</summary>
     public string Validate(Settings settings)
     {
-        foreach (SettingsSectionHost host in _sections)
+        foreach (ISettingsSectionHost host in _sections)
         {
             string error = host.Validate(settings);
             if (!string.IsNullOrEmpty(error)) return error;
@@ -153,7 +163,7 @@ internal sealed class SettingsPageHost : UserControl
     /// <summary>叠层实时锚点转发；只发给已创建且实现 <see cref="ISettingsAnchorSync"/> 的分区。</summary>
     public void SyncAnchor(double x, double y, int monitor)
     {
-        foreach (SettingsSectionHost host in _sections)
+        foreach (ISettingsSectionHost host in _sections)
         {
             if (host.IsBodyCreated && host.Section is ISettingsAnchorSync sync) sync.SyncAnchor(x, y, monitor);
         }
@@ -162,7 +172,7 @@ internal sealed class SettingsPageHost : UserControl
     /// <summary>后台设备快照到位：只重填已创建分区的下拉选项，不重读用户输入。</summary>
     public void RefreshDeviceOptions()
     {
-        foreach (SettingsSectionHost host in _sections)
+        foreach (ISettingsSectionHost host in _sections)
         {
             if (host.IsBodyCreated && host.Section is ISettingsDeviceOptionsReceiver receiver)
                 receiver.RefreshDeviceOptions();

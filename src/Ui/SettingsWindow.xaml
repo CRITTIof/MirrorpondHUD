@@ -1525,9 +1525,9 @@
 
             <!-- ==================== 热键 ==================== -->
             <TabItem Header="热键" Tag="&#xE284;">
-                <!-- 2.51.1 阶段 2(2/6)：热键页改由 SettingsPageHost 承载 hotkeys.global 单分区。
-                     页宿主自己就是 ScrollViewer + StackPanel，这里只留一个容器；
-                     旧的 SectionTitle / 裸控件 / 卡片热键面板已迁到 src/Ui/Settings/Sections/HotkeysSection.cs。 -->
+                <!-- 2.51.1 阶段 2(2/6)：热键页改由 SettingsPageHost 承载 hotkeys.global（全局热键）
+                     与 hotkeys.cards（卡片动作，扁平分区）两个分区。页宿主自己就是 ScrollViewer + StackPanel，
+                     这里只留一个容器；旧的 SectionTitle / 裸控件 / 卡片热键面板已迁到 src/Ui/Settings/Sections/HotkeysSection.cs。 -->
                 <ContentControl x:Name="HotkeysPageContent"
                                 HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" />
             </TabItem>

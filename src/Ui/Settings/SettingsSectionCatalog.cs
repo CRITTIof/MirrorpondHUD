@@ -47,7 +47,10 @@ internal static class SettingsSectionCatalog
         _ => new BehaviorFilesSection());
 
     /// <summary>
-    /// 热键页只有一个「全局」分区：三行全局热键 + 卡片动作面板 + 底部提示。
+    /// 热键页两个分区：`hotkeys.global` 只保留三行全局热键（Order 10，普通 Expander）；
+    /// `hotkeys.cards` 是扁平分区（Order 20，无外壳），卡片分组 + 底部提示直接平铺在
+    /// 「全局」Expander 之后——恢复迁移前「卡片面板是页面级同级节点」的语义，
+    /// 折叠「全局」不会连带收起卡片热键（阶段 2 修复 round 1，I-1）。
     /// 页顶提示（“点击输入框后按组合键…”）不属于分区，由窗口作为 legacy 内容传给页宿主，
     /// 保持它永远在折叠组之外。
     /// </summary>
@@ -55,5 +58,6 @@ internal static class SettingsSectionCatalog
         HotkeysPageId,
         "热键",
         "\uE284",
-        _ => new HotkeysGlobalSection());
+        _ => new HotkeysGlobalSection(),
+        _ => new HotkeysCardsSection());
 }

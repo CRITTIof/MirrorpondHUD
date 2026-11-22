@@ -5,132 +5,41 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using MirrorpondHUD.Cards;
 using MirrorpondHUD.Core;
+using MirrorpondHUD.Ui.Controls;
 
 namespace MirrorpondHUD.Ui;
 
 /// <summary>
-/// 热键 ·「全局」分区（2.51.1 阶段 2 M2）：三个全局热键的录制 / 清空、卡片模块自己声明的
-/// 动作热键面板、底部说明。每张卡片自己的「呼出热键」仍属于「内容」页，不在这里。
+/// 热键页两个分区的公共行为：录制框 / 清空按钮 / 键盘录制 / 就地校验 / 写回上下文。
 ///
-/// 为什么直接摆 Grid 而不是拆成 <c>CardFormRow</c>：迁移前这一块就是一张三行 Grid
-/// （标签列 200 / 输入列 220 / 清空按钮 Auto），标签宽度按 200 固定；设置页表单的行标签列是 110，
-/// 拆行会把整组控件左移、按钮贴到输入框旁，验收要求热键页截图与迁移前逐字节一致。
-/// 分区外壳仍由 <see cref="SettingsSectionHost"/> 承担，这里只负责 body 内容。
+/// 为什么抽基类：全局热键与卡片动作的录制语义必须完全一致（组合键文本由
+/// <see cref="HotkeyManager.Format"/> 生成、解析只走 <see cref="HotkeyManager.TryParse"/>、
+/// Esc 清空、纯修饰键忽略）。拆成两个分区后如果各写一份，下一次改热键格式就会有一半页面漏改。
 ///
-/// 卡片动作面板的顺序沿用迁移前 XAML：三行全局热键 → 卡片面板 → 底部提示。
-/// 旧页运行时把面板提到「全局」折叠组之外（<c>MoveCardHotkeyPanelOutOfGlobalGroup</c>），
-/// 迁成单分区后它只能是分区 body 的子元素，所以嵌在「全局」组里；没有匹配卡片时整块隐藏，
-/// 空面板不占位（否则会多出 8px，热键页截图就不再一致）。
+/// 为什么直接用 Grid 而不是 <c>CardFormRow</c>（像素例外登记）：迁移前热键页就是
+/// 「标签 200 / 输入 220 / 按钮 Auto」的三列 Grid，设置页表单的 110px 标签列会让控件整体左移；
+/// 验收要求空面板热键页与迁移前逐字节一致，因此这里保留旧页的手摆 Grid。
+/// 该例外只限热键分区，新增设置行仍必须用 <c>CardSettingsForm</c> / <c>Card*</c> 控件。
 /// </summary>
-internal sealed class HotkeysGlobalSection : SettingsSectionBase
+internal abstract class HotkeysSectionBase : SettingsSectionBase
 {
     const string ClearGlobalToolTip = "清除这个热键，留空表示不启用";
     const string ClearCardToolTip = "清除这个热键";
 
-    SettingsSectionContext _context;
-    TextBox _toggleOverlayBox;
-    TextBox _openSettingsBox;
-    TextBox _toggleLockBox;
-    StackPanel _cardPanel;
+    /// <summary>当前分区上下文；<see cref="Settings"/> 在保存换副本后由页宿主重绑，闭包不能捕获旧树。</summary>
+    protected SettingsSectionContext Context { get; private set; }
 
-    /// <summary>输入框 → 写回动作。写回时才读 <see cref="SettingsSectionContext.Settings"/>：
-    /// 保存成功后页宿主会把工作副本换成新克隆，闭包不能捕获旧树（否则之后的录制写进已丢弃的设置）。</summary>
+    /// <summary>输入框 → 写回动作。写回时才读 <see cref="SettingsSectionContext.Settings"/>。</summary>
     readonly Dictionary<TextBox, Action<string>> _writers = new();
 
-    /// <summary>本次卡片面板创建的输入框；重建前先把它们的写回动作摘掉。</summary>
-    readonly List<TextBox> _cardBoxes = new();
-
-    public override string Id => "hotkeys.global";
-
-    public override string Title => "全局";
-
-    public override int Order => 10;
-
-    public override FrameworkElement CreateView(SettingsSectionContext context)
-    {
-        _context = context;
-
-        var body = new StackPanel { Orientation = Orientation.Vertical };
-
-        var grid = new Grid();
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(200) });
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(220) });
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        for (int i = 0; i < 3; i++) grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-
-        _toggleOverlayBox = AddGlobalRow(grid, 0, "显示 / 隐藏全部",
-            value => WriteGlobal(hotkeys => hotkeys.ToggleOverlay = value));
-        _openSettingsBox = AddGlobalRow(grid, 1, "打开设置",
-            value => WriteGlobal(hotkeys => hotkeys.OpenSettings = value));
-        _toggleLockBox = AddGlobalRow(grid, 2, "锁定 / 解锁",
-            value => WriteGlobal(hotkeys => hotkeys.ToggleLock = value));
-        body.Children.Add(grid);
-
-        _cardPanel = new StackPanel { Orientation = Orientation.Vertical };
-        body.Children.Add(_cardPanel);
-
-        // 旧页这条提示在「全局」组内容最末（Margin 16）；迁成分区后它仍是 body 的最后一项。
-        var hint = new TextBlock
-        {
-            Text = "留空 = 不启用该热键。热键被其它程序占用时不会生效并记入日志；"
-                 + "只填单个按键（不带修饰键）时，程序会再尝试一次 Ctrl+Alt+原键。",
-            Margin = new Thickness(0, 16, 0, 0),
-            TextWrapping = TextWrapping.Wrap,
-        };
-        TryApplyStyleKey(hint, "Hint");
-        body.Children.Add(hint);
-
-        Reload(context.Settings);
-        return body;
-    }
-
-    /// <summary>
-    /// 写回全局热键。每次调用都现读 <see cref="SettingsSectionContext.Settings"/>：
-    /// 保存成功后页宿主会把工作副本换成新克隆，不能捕获旧树。
-    /// </summary>
-    void WriteGlobal(Action<HotkeySettings> write)
-    {
-        HotkeySettings hotkeys = _context?.Settings?.Hotkeys;
-        if (hotkeys is null || write is null) return;
-        write(hotkeys);
-    }
-
-    /// <summary>
-    /// 一行全局热键：标签 / 只读录制框 / 清空按钮。行距与迁移前 XAML 一致（前两行下边距 10，末行 0）。
-    /// </summary>
-    TextBox AddGlobalRow(Grid grid, int row, string label, Action<string> write)
-    {
-        double bottom = row < 2 ? 10 : 0;
-
-        var caption = new TextBlock
-        {
-            Text = label,
-            VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(0, 0, 0, bottom),
-        };
-        Grid.SetRow(caption, row);
-        Grid.SetColumn(caption, 0);
-
-        TextBox box = CreateRecorderBox(new Thickness(0, 0, 0, bottom));
-        Grid.SetRow(box, row);
-        Grid.SetColumn(box, 1);
-
-        Button clear = CreateClearButton(box, new Thickness(8, 0, 0, bottom), ClearGlobalToolTip);
-        Grid.SetRow(clear, row);
-        Grid.SetColumn(clear, 2);
-
-        grid.Children.Add(caption);
-        grid.Children.Add(box);
-        grid.Children.Add(clear);
-        _writers[box] = write;
-        return box;
-    }
+    /// <summary>子类在 <see cref="CreateView"/> 开头绑定上下文。</summary>
+    protected void BindContext(SettingsSectionContext context) => Context = context;
 
     /// <summary>
     /// 录制框：只读、单行；没有显式 Style —— 迁移前 XAML 也没挂样式，靠设置窗的窗口级隐式 TextBox
     /// 样式出圆角与底色，挂具名样式反而会改变角部抗锯齿（与 <see cref="SettingsSectionControls.HostCombo"/> 同一取舍）。
     /// </summary>
-    TextBox CreateRecorderBox(Thickness margin)
+    protected TextBox CreateRecorderBox(Thickness margin)
     {
         var box = new TextBox
         {
@@ -141,8 +50,20 @@ internal sealed class HotkeysGlobalSection : SettingsSectionBase
         return box;
     }
 
+    /// <summary>登记输入框的写回动作；<paramref name="write"/> 每次调用时现读当前设置树。</summary>
+    protected void SetWriter(TextBox box, Action<string> write)
+    {
+        if (box is not null) _writers[box] = write;
+    }
+
+    /// <summary>重建卡片面板前摘掉旧框的写回动作，避免字典一直持有已脱离界面的控件。</summary>
+    protected void RemoveWriter(TextBox box)
+    {
+        if (box is not null) _writers.Remove(box);
+    }
+
     /// <summary>「清空」按钮：Tag 指向要清空的录制框（与迁移前 XAML 的 ElementName 绑定等价）。</summary>
-    Button CreateClearButton(TextBox box, Thickness margin, string toolTip)
+    protected Button CreateClearButton(TextBox box, Thickness margin, string toolTip)
     {
         var button = new Button
         {
@@ -156,8 +77,6 @@ internal sealed class HotkeysGlobalSection : SettingsSectionBase
         button.Click += ClearHotkeyBoxClick;
         return button;
     }
-
-    // ==================== 录制 / 清空 ====================
 
     /// <summary>
     /// 录制组合键：Esc 清空，纯修饰键忽略（等真正的主键），其余键格式化后立即写回设置树。
@@ -205,7 +124,7 @@ internal sealed class HotkeysGlobalSection : SettingsSectionBase
         box.CaretIndex = text.Length;
 
         if (_writers.TryGetValue(box, out Action<string> write)) write(text);
-        _context?.Changed?.Invoke();
+        Context?.Changed?.Invoke();
         ValidateBox(box);
     }
 
@@ -214,7 +133,7 @@ internal sealed class HotkeysGlobalSection : SettingsSectionBase
     /// 红框用 DynamicResource 引用 <c>Danger</c>（与迁移前 <c>FindResource</c> 取同一画刷），
     /// 未连接进可视化树时也不会抛资源异常。
     /// </summary>
-    void ValidateBox(TextBox box)
+    protected void ValidateBox(TextBox box)
     {
         string text = (box.Text ?? "").Trim();
         bool ok = text.Length == 0 || HotkeyManager.TryParse(text, out _, out _);
@@ -233,20 +152,215 @@ internal sealed class HotkeysGlobalSection : SettingsSectionBase
         Log.Debug($"热键输入无法解析: {text}，已标红");
     }
 
-    // ==================== 卡片动作面板 ====================
+    /// <summary>
+    /// 具名样式统一走 UiKit 的 <see cref="CardFormRow.TryInstallStyleKey"/>：资源缺失时它保持隐式样式，
+    /// 不会像固定 Style 那样把外观包替换后的 key 焊死。缺失原因进日志，避免热键页悄悄退化成默认字体/颜色。
+    /// </summary>
+    protected static void ApplyStyleKey(FrameworkElement element, string key)
+    {
+        if (element is null || string.IsNullOrEmpty(key)) return;
+        if (element.TryFindResource(key) is null && Application.Current is not null)
+            Log.Warn($"热键分区缺少样式「{key}」，使用默认样式");
+        CardFormRow.TryInstallStyleKey(element, key);
+    }
+
+    /// <summary>清空按钮提示文案：全局与卡片动作各沿用迁移前旧文案，不合并。</summary>
+    protected static string GlobalClearToolTip => ClearGlobalToolTip;
+
+    protected static string CardClearToolTip => ClearCardToolTip;
+}
+
+/// <summary>
+/// 热键 ·「全局」分区（2.51.1 阶段 2 M2 / 修复 round 1）：只保留三行全局热键的录制 / 清空。
+///
+/// 卡片动作面板在修复 round 1 拆到同级扁平分区 <see cref="HotkeysCardsSection"/>：
+/// 迁移前它被 <c>MoveCardHotkeyPanelOutOfGlobalGroup</c> 提到「全局」折叠组之外，折叠「全局」
+/// 不会连带收起卡片热键。把面板放回「全局」body 会丢掉这层页面级语义（I-1）。
+///
+/// 为什么直接摆 Grid：见 <see cref="HotkeysSectionBase"/> 的像素例外说明。
+/// </summary>
+internal sealed class HotkeysGlobalSection : HotkeysSectionBase
+{
+    TextBox _toggleOverlayBox;
+    TextBox _openSettingsBox;
+    TextBox _toggleLockBox;
+
+    public override string Id => "hotkeys.global";
+
+    public override string Title => "全局";
+
+    public override int Order => 10;
+
+    public override FrameworkElement CreateView(SettingsSectionContext context)
+    {
+        BindContext(context);
+
+        var grid = new Grid();
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(200) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(220) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        for (int i = 0; i < 3; i++) grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+
+        _toggleOverlayBox = AddGlobalRow(grid, 0, "显示 / 隐藏全部",
+            value => WriteGlobal(hotkeys => hotkeys.ToggleOverlay = value));
+        _openSettingsBox = AddGlobalRow(grid, 1, "打开设置",
+            value => WriteGlobal(hotkeys => hotkeys.OpenSettings = value));
+        _toggleLockBox = AddGlobalRow(grid, 2, "锁定 / 解锁",
+            value => WriteGlobal(hotkeys => hotkeys.ToggleLock = value));
+
+        Reload(context.Settings);
+        return grid;
+    }
+
+    /// <summary>
+    /// 写回全局热键。每次调用都现读 <see cref="SettingsSectionContext.Settings"/>：
+    /// 保存成功后页宿主会把工作副本换成新克隆，不能捕获旧树。
+    /// </summary>
+    void WriteGlobal(Action<HotkeySettings> write)
+    {
+        HotkeySettings hotkeys = Context?.Settings?.Hotkeys;
+        if (hotkeys is null || write is null) return;
+        write(hotkeys);
+    }
+
+    /// <summary>
+    /// 一行全局热键：标签 / 只读录制框 / 清空按钮。行距与迁移前 XAML 一致（前两行下边距 10，末行 0）。
+    /// </summary>
+    TextBox AddGlobalRow(Grid grid, int row, string label, Action<string> write)
+    {
+        double bottom = row < 2 ? 10 : 0;
+
+        var caption = new TextBlock
+        {
+            Text = label,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0, 0, 0, bottom),
+        };
+        Grid.SetRow(caption, row);
+        Grid.SetColumn(caption, 0);
+
+        TextBox box = CreateRecorderBox(new Thickness(0, 0, 0, bottom));
+        Grid.SetRow(box, row);
+        Grid.SetColumn(box, 1);
+
+        Button clear = CreateClearButton(box, new Thickness(8, 0, 0, bottom), GlobalClearToolTip);
+        Grid.SetRow(clear, row);
+        Grid.SetColumn(clear, 2);
+
+        grid.Children.Add(caption);
+        grid.Children.Add(box);
+        grid.Children.Add(clear);
+        SetWriter(box, write);
+        return box;
+    }
+
+    /// <summary>
+    /// 设置被外部替换（保存后换副本 / 恢复默认 / 导入主题 / Reload）时回填三个全局框。
+    /// 卡片动作面板由同页的 <see cref="HotkeysCardsSection"/> 自己刷新。
+    /// </summary>
+    public override void Reload(Settings settings)
+    {
+        if (_toggleOverlayBox is null) return;
+
+        _toggleOverlayBox.Text = settings?.Hotkeys?.ToggleOverlay ?? "";
+        _openSettingsBox.Text = settings?.Hotkeys?.OpenSettings ?? "";
+        _toggleLockBox.Text = settings?.Hotkeys?.ToggleLock ?? "";
+        ValidateBox(_toggleOverlayBox);
+        ValidateBox(_openSettingsBox);
+        ValidateBox(_toggleLockBox);
+    }
+
+    /// <summary>
+    /// 分区内没有延迟提交：录制 / 清空都立即写回 <c>context.Settings</c>，保存时不必再读控件。
+    /// </summary>
+    public override void CommitPendingEdits()
+    {
+    }
+
+    /// <summary>
+    /// 外观令牌变化与本分区无关（热键框 / 按钮走 DynamicResource 自动跟色），
+    /// 刻意保持空实现，绝不整页 <see cref="Reload"/> 覆盖尚未保存的输入。
+    /// </summary>
+    public override void RefreshAppearance(StyleSettings style)
+    {
+    }
+}
+
+/// <summary>
+/// 热键 ·「卡片动作」扁平分区（2.51.1 阶段 2 修复 round 1）：卡片模块自己声明的动作热键。
+///
+/// 为什么单独成区：迁移前卡片面板是「全局」折叠组的页面级同级节点；放进「全局」body 后
+/// 折叠「全局」会连卡片热键一起消失（I-1）。扁平分区没有 Expander 外壳，页宿主把 body
+/// 直接平铺在「全局」Expander 之后，折叠行为恢复旧页语义。
+///
+/// 为什么 body 里还有一条底部提示：迁移前它在「全局」组内容最末；卡片面板恢复为同级后，
+/// 提示跟着卡片组走（brief 顺序：卡片分组 → 底部提示）。提示的 4px 上边距是像素例外：
+/// 旧位置 = 三行 Grid 下 16px；新位置 =「全局」Expander 下边距 12px + 4px，视觉落点一致，
+/// 没有卡片时整页截图才能与迁移前逐字节一致（有卡片时顺序按新 brief 变化，见 M2 修复报告）。
+/// </summary>
+internal sealed class HotkeysCardsSection : HotkeysSectionBase
+{
+    StackPanel _cardPanel;
+
+    /// <summary>本次卡片面板创建的输入框；重建前先把它们的写回动作摘掉。</summary>
+    readonly List<TextBox> _cardBoxes = new();
+
+    public override string Id => "hotkeys.cards";
+
+    /// <summary>扁平分区没有可见标题；保留标题供日志 / 状态行定位分区。</summary>
+    public override string Title => "卡片动作";
+
+    public override int Order => 20;
+
+    public override bool IsFlat => true;
+
+    public override FrameworkElement CreateView(SettingsSectionContext context)
+    {
+        BindContext(context);
+
+        var body = new StackPanel { Orientation = Orientation.Vertical };
+        _cardPanel = new StackPanel { Orientation = Orientation.Vertical };
+        body.Children.Add(_cardPanel);
+
+        // 4px 不是随手写的：旧提示在「全局」body 内距 Grid 16px；扁平 body 顶在 Expander
+        // 12px 下边距之后，12 + 4 = 16，空面板时提示的 y 坐标与迁移前一致（截图验收）。
+        var hint = new TextBlock
+        {
+            Text = "留空 = 不启用该热键。热键被其它程序占用时不会生效并记入日志；"
+                 + "只填单个按键（不带修饰键）时，程序会再尝试一次 Ctrl+Alt+原键。",
+            Margin = new Thickness(0, 4, 0, 0),
+            TextWrapping = TextWrapping.Wrap,
+        };
+        ApplyStyleKey(hint, "Hint");
+        body.Children.Add(hint);
+
+        RebuildCardPanel(context.Settings, CardRegistry.Modules);
+        return body;
+    }
 
     /// <summary>
     /// 按「当前配置里有这种卡片」的模块重建动作面板（与迁移前 <c>BuildCardHotkeyPanel</c> 等价）：
-    /// 每组前面一条分割线 + 标题，组内动作由模块自己声明（媒体卡播控、AI 对话切换等）。
+    /// 每组前面一条标题，组内动作由模块自己声明（媒体卡播控、AI 对话切换等）。
     ///
     /// <paramref name="modules"/> 允许测试注入假模块：真实模块在插件程序集里，测试进程没有插件加载器，
     /// 无法用 <see cref="CardRegistry.Modules"/> 覆盖「按 Kind 过滤 / 写回 SetCardAction」这两条规则。
+    ///
+    /// 重建会保留同名卡片分组的展开状态（保存后 Reload 不把用户展开的组重置回全展开）；
+    /// 输入焦点仍会丢——保存后宿主换的是新设置树，旧控件已脱离可视树，焦点恢复留给后续页壳统一处理。
     /// </summary>
     internal void RebuildCardPanel(Settings settings, IList<ICardModule> modules)
     {
         if (_cardPanel is null) return;
 
-        foreach (TextBox stale in _cardBoxes) _writers.Remove(stale);
+        // 先记下旧组的展开状态，再清空；按 Kind 匹配（卡片 Id 会随导入/恢复默认变化）。
+        var expanded = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+        foreach (UIElement child in _cardPanel.Children)
+        {
+            if (child is Expander previous && previous.Tag is string kind && !string.IsNullOrEmpty(kind))
+                expanded[kind] = previous.IsExpanded;
+        }
+
+        foreach (TextBox stale in _cardBoxes) RemoveWriter(stale);
         _cardBoxes.Clear();
         _cardPanel.Children.Clear();
         _cardPanel.Margin = new Thickness(0);
@@ -273,18 +387,19 @@ internal sealed class HotkeysGlobalSection : SettingsSectionBase
                     Text = "卡片定义的热键",
                     Margin = new Thickness(0, 10, 0, 4),
                 };
-                TryApplyStyleKey(title, "Hint");
+                ApplyStyleKey(title, "Hint");
                 _cardPanel.Children.Add(title);
-                // 迁移前面板是「全局」折叠组的兄弟节点，靠 8px 上边距与上方内容分开。
+                // 与迁移前面板一致：8px 上边距把卡片组与上方「全局」组分开。
                 _cardPanel.Margin = new Thickness(0, 8, 0, 0);
                 any = true;
             }
 
-            _cardPanel.Children.Add(CreateCardGroup(module, source, settings));
+            _cardPanel.Children.Add(CreateCardGroup(module, source, settings, expanded));
         }
     }
 
-    Expander CreateCardGroup(ICardModule module, ICardHotkeySource source, Settings settings)
+    Expander CreateCardGroup(ICardModule module, ICardHotkeySource source, Settings settings,
+                             IDictionary<string, bool> expanded)
     {
         var grid = new Grid();
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(200) });
@@ -312,7 +427,7 @@ internal sealed class HotkeysGlobalSection : SettingsSectionBase
             Grid.SetRow(box, row);
             Grid.SetColumn(box, 1);
 
-            Button clear = CreateClearButton(box, new Thickness(8, 0, 0, 10), ClearCardToolTip);
+            Button clear = CreateClearButton(box, new Thickness(8, 0, 0, 10), CardClearToolTip);
             Grid.SetRow(clear, row);
             Grid.SetColumn(clear, 2);
 
@@ -322,60 +437,35 @@ internal sealed class HotkeysGlobalSection : SettingsSectionBase
 
             // 写回动作捕获动作名，但每次调用都读当前上下文：保存后上下文指向新克隆也能写对。
             string actionName = action.Action;
-            _writers[box] = value => _context?.Settings?.Hotkeys?.SetCardAction(actionName, value);
+            SetWriter(box, value => Context?.Settings?.Hotkeys?.SetCardAction(actionName, value));
             _cardBoxes.Add(box);
             ValidateBox(box);
             row++;
         }
 
+        bool isExpanded = !expanded.TryGetValue(module.Kind, out bool previous) || previous;
         var section = new Expander
         {
             Header = $"{module.DisplayName}卡片",
             Content = grid,
-            IsExpanded = true,
+            IsExpanded = isExpanded,
+            // Kind 用于重建时恢复展开状态；动作名在输入框 Tag 上，不混用。
+            Tag = module.Kind,
         };
-        TryApplyStyleKey(section, "SettingsSection");
+        ApplyStyleKey(section, "SettingsSection");
         return section;
     }
 
-    // ==================== 回填 / 提交 ====================
+    /// <summary>设置被外部替换时按当前卡片 Kind 重建面板（展开状态保留，焦点不保留）。</summary>
+    public override void Reload(Settings settings) => RebuildCardPanel(settings, CardRegistry.Modules);
 
-    /// <summary>
-    /// 设置被外部替换（保存后换副本 / 恢复默认 / 导入主题 / Reload）时回填：
-    /// 三个全局框读 <c>Settings.Hotkeys</c>，卡片面板按当前卡片 Kind 重建。
-    /// </summary>
-    public override void Reload(Settings settings)
-    {
-        if (_toggleOverlayBox is null) return;
-
-        _toggleOverlayBox.Text = settings?.Hotkeys?.ToggleOverlay ?? "";
-        _openSettingsBox.Text = settings?.Hotkeys?.OpenSettings ?? "";
-        _toggleLockBox.Text = settings?.Hotkeys?.ToggleLock ?? "";
-        ValidateBox(_toggleOverlayBox);
-        ValidateBox(_openSettingsBox);
-        ValidateBox(_toggleLockBox);
-
-        RebuildCardPanel(settings, CardRegistry.Modules);
-    }
-
-    /// <summary>
-    /// 分区内没有延迟提交：录制 / 清空都立即写回 <c>context.Settings</c>，保存时不必再读控件。
-    /// </summary>
+    /// <summary>分区内没有延迟提交：录制 / 清空都立即写回 <c>context.Settings</c>。</summary>
     public override void CommitPendingEdits()
     {
     }
 
-    /// <summary>
-    /// 外观令牌变化与本分区无关（热键框 / 按钮走 DynamicResource 自动跟色），
-    /// 刻意保持空实现，绝不整页 <see cref="Reload"/> 覆盖尚未保存的输入。
-    /// </summary>
+    /// <summary>外观走 DynamicResource / 具名样式自动跟色，不重建面板（会丢展开 / 焦点）。</summary>
     public override void RefreshAppearance(StyleSettings style)
     {
-    }
-
-    /// <summary>宿主设置窗资源里的具名样式；元素还没挂进窗口时 <c>TryFindResource</c> 仍能查到应用级主题。</summary>
-    static void TryApplyStyleKey(FrameworkElement element, string key)
-    {
-        if (element.TryFindResource(key) is Style style) element.Style = style;
     }
 }

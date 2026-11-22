@@ -23,6 +23,14 @@ internal interface ISettingsSection
     int Order { get; }
 
     /// <summary>
+    /// 扁平分区：没有 Expander 外壳，<see cref="CreateView"/> 返回的主体由页宿主直接插进页
+    /// StackPanel，与普通分区按 <see cref="Order"/> 排在一起（阶段 2 修复 round 1 的热键卡片面板）。
+    /// 生命周期（Create / Reload / Commit / Refresh / Validate）与普通分区完全一致；因为不存在
+    /// 「折叠起来不创建」的状态，页宿主构造时就会实化主体。
+    /// </summary>
+    bool IsFlat { get; }
+
+    /// <summary>
     /// 首次展开时才调用；返回分区主体（通常由 <c>CardSettingsForm</c> 构建）。
     /// 实现必须自己持有控件引用，不把控件塞进契约。
     /// </summary>
@@ -57,6 +65,9 @@ internal abstract class SettingsSectionBase : ISettingsSection
     public abstract string Title { get; }
 
     public abstract int Order { get; }
+
+    /// <summary>默认是带外壳的 Expander 分区；只有「全局之后的同级卡片组」这类续接内容才覆写为 true。</summary>
+    public virtual bool IsFlat => false;
 
     public abstract FrameworkElement CreateView(SettingsSectionContext context);
 

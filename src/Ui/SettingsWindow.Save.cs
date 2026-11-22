@@ -80,6 +80,27 @@ public partial class SettingsWindow
         return string.IsNullOrEmpty(error);
     }
 
+    /// <summary>
+    /// 遍历所有已迁移页的分区校验：只要任一页返回错误就阻止保存。
+    /// 之前只校验 <c>_behaviorPage</c>，热键页的分区错误会被静默放过；本方法把「哪些页已迁」
+    /// 交给 <see cref="MigratedPages"/> 一处维护，后续每迁一页不用再改保存链路。
+    /// </summary>
+    internal static bool TryValidateMigratedPages(IEnumerable<SettingsPageHost> pages, Settings settings,
+                                                   out string error)
+    {
+        error = null;
+        if (pages is null) return true;
+        foreach (SettingsPageHost page in pages)
+        {
+            if (!TryValidateSections(page, settings, out string pageError))
+            {
+                error = pageError;
+                return false;
+            }
+        }
+        return true;
+    }
+
     /// <summary>读取 / 校验 / 应用 / 刷新副本。返回 true 表示已成功写盘，可用于关闭前提示。</summary>
     bool TrySaveSettings()
     {
@@ -110,8 +131,8 @@ public partial class SettingsWindow
         MergeRuntimeFields(s);
 
         // 已迁页的分区校验（M0 就有 SettingsPageHost.Validate，此前一直没接线）：
-        // 分区错误必须阻止保存并出现在状态行；校验抛异常由 SettingsSectionHost 转成用户可见错误串。
-        if (!TryValidateSections(_behaviorPage, s, out string sectionError))
+        // 分区错误必须阻止保存并出现在状态行；校验抛异常由 SettingsSectionLifecycle 转成用户可见错误串。
+        if (!TryValidateMigratedPages(MigratedPages(), s, out string sectionError))
         {
             StatusText.Text = sectionError;
             return false;

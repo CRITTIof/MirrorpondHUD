@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Windows;
 using System.Windows.Controls;
 using MirrorpondHUD.Core;
@@ -11,7 +12,8 @@ namespace MirrorpondHUD.Ui;
 /// 两套折叠逻辑共存：
 /// · legacy 页（内容 / 外观 / 数据源）继续由 <see cref="SettingsLegacySections"/> 把
 ///   <c>SectionTitle</c> + 后续控件自动包成 Expander；
-/// · 已迁页的分区自己就是 <see cref="SettingsSectionHost"/>（Expander），页宿主不会再包它。
+/// · 已迁页的分区自己就是分区容器——普通分区 <see cref="SettingsSectionHost"/>（Expander），
+///   扁平分区 <see cref="SettingsFlatSectionHost"/>（无外壳，body 直接平铺），页宿主不会再包它。
 /// 每迁完一页，就把该页的 XAML 内容换成 <c>ContentControl</c> 并在 <see cref="CreateSettingsPageHosts"/>
 /// 里挂上 <see cref="SettingsPageHost"/>；本文件只处理「哪些子树的折叠由谁负责」。
 /// </summary>
@@ -22,6 +24,16 @@ public partial class SettingsWindow
 
     /// <summary>热键页宿主；同上，构造时模块直接读 _working。</summary>
     SettingsPageHost _hotkeysPage;
+
+    /// <summary>
+    /// 已迁移页宿主（保存前校验遍历用）。顺序固定为行为 → 热键，与标签页顺序一致；
+    /// 未迁页还是 legacy XAML，不在这里，自然不参与分区校验。
+    /// </summary>
+    IEnumerable<SettingsPageHost> MigratedPages()
+    {
+        if (_behaviorPage is not null) yield return _behaviorPage;
+        if (_hotkeysPage is not null) yield return _hotkeysPage;
+    }
 
     void BuildCollapsibleSections()
     {
@@ -101,6 +113,7 @@ public partial class SettingsWindow
         }
 
         // 顶部提示不属于「全局」分区：作为 legacy 内容交给页宿主，保持它在折叠组之外。
+        // 卡片动作面板已拆成同级扁平分区 hotkeys.cards，由页宿主按 Order 平铺在「全局」之后。
         _hotkeysPage = new SettingsPageHost(hotkeys, context, CreateHotkeysPageHint());
         HotkeysPageContent.Content = _hotkeysPage;
     }
