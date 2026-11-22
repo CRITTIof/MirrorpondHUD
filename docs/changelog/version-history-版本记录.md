@@ -1450,7 +1450,7 @@ P2 87 项与 P3 62 项覆盖玻璃线程、媒体状态机、文本布局、插�
 ### 设置页分区模块（阶段 2）
 
 - M0/M1 + fix round 1：`SettingsSectionCatalog` / `SettingsPageHost` / `SettingsSectionHost` 落地并迁完行为页 4 分区；修复行为字段改动误清 `Style.ThemeName` / `Style.AppearanceId`、外观刷新整页 `Reload` 覆盖未提交输入、保存前分区 `Validate` 未接线。
-- M2 + fix round 1：热键页拆 `hotkeys.global`（全局热键）与扁平 `hotkeys.cards`（卡片动作 + 底部提示），卡片组恢复为「全局」同级节点，折叠全局不再连带隐藏；保存前分区校验遍历所有已迁页宿主。
+- M2 + fix round 1：热键页拆 `hotkeys.global`（全局热键 + 底部提示）与扁平 `hotkeys.cards`（卡片动作），卡片组恢复为「全局」同级节点，折叠全局不再连带隐藏；保存前分区校验遍历所有已迁页宿主。
 
 ### 版本与验证
 

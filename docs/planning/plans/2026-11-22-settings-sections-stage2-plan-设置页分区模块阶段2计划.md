@@ -35,7 +35,7 @@
 
 ### M2 热键页
 
-- 1 个 `hotkeys.global` 分区；迁移录制/清空/卡片动作面板；保留冲突提示与 `IsValid`。
+- 2 个分区：`hotkeys.global`（3 个全局热键 + 底部提示，普通 Expander）与扁平 `hotkeys.cards`（卡片动作面板，无外壳，卡片组与「全局」同级）；迁移录制/清空/卡片动作面板；保留冲突提示与 `IsValid`。
 - 同一套 `ISettingsSection`；热键框校验逻辑不复制。
 
 ### M3 数据源页

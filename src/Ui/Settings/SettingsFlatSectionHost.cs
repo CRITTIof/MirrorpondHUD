@@ -28,8 +28,8 @@ internal sealed class SettingsFlatSectionHost : ContentControl, ISettingsSection
         _lifecycle = new SettingsSectionLifecycle(section, context, view => Content = view);
 
         Tag = section.Id;
-        // 与页宿主的 StackPanel 同宽；ContentControl 默认 HorizontalContentAlignment=Left
-        // 会让 body 按内容宽度排版，行内提示就不会像迁移前那样铺满整行。
+        // 扁平 body 通常由分区自己决定宽度；ContentControl 默认 HorizontalContentAlignment=Left
+        // 会让 body 按内容宽度排版，卡片/提示不会像迁移前那样铺满整行。
         HorizontalAlignment = HorizontalAlignment.Stretch;
         HorizontalContentAlignment = HorizontalAlignment.Stretch;
         VerticalAlignment = VerticalAlignment.Stretch;
