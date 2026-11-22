@@ -1,0 +1,68 @@
+# 设置页分区模块（阶段 2）实施计划
+
+> **For agentic workers:** 按 lane/里程碑执行；每批完成一个可运行切片再 review，不逐任务串行 review。
+> 设计权威：`docs/planning/specs/2026-11-21-settings-control-modularization-design-设置页控件模块化设计.md` §5–§7。
+> 方法：`docs/planning/specs/2026-11-14-parallel-review-method-design-并行审阅方法设计.md` §9。
+
+**Goal:** 把 23 个 `SectionTitle` 分区迁成 `ISettingsSection` 模块，`SettingsPageHost` 支持混排与按需实化；先行为页试点，再数据源/热键/外观/内容。
+
+**Architecture:** `ISettingsSection` 只依赖 `SettingsSectionContext`；`SettingsSectionHost` 负责 Expander/懒创建；`SettingsPageHost` 负责页级滚动、legacy 混排、Load/Read/Reload；`SettingsSectionCatalog` 显式注册页面与分区。模块用 `CardSettingsForm`/`Card*` 搭界面，几何用 `SettingsFormProfile.SettingsPage`。
+
+**Tech Stack:** .NET 8 / WPF、xUnit、PowerShell 棘轮；零 NuGet。
+
+## 里程碑
+
+### M0 框架（1 个实现者，单写）
+
+- 新增 `src/Ui/Settings/ISettingsSection.cs`、`SettingsSectionContext.cs`、`SettingsPageDefinition.cs`、`SettingsSectionHost.cs`、`SettingsPageHost.cs`、`SettingsSectionCatalog.cs`。
+- 契约按设计 §5.1；`SettingsSectionContext` 至少包含 `Settings`、`Dark`、`Style`、`Changed`、`SetStatus`、`OnPosition`、`Devices`。
+- `SettingsSectionHost : Expander`：套 `SettingsSection` 样式，首次展开创建 body，已创建才 `Reload/Commit/Validate`。
+- `SettingsPageHost : UserControl`：`ScrollViewer + StackPanel`，支持 `legacyContent` 与模块分区共存；页级 `Reload/CommitPendingEdits`。
+- `SettingsSectionCatalog`：显式 `SettingsPageDefinition` 列表；先注册行为页。
+- 单测：目录/顺序/懒创建/未创建不提交/混排（不依赖 WPF 的部分用纯逻辑；WPF 用 STA 测试）。
+
+### M1 行为页试点（同一实现者，M0 后）
+
+- 新增 `src/Ui/Settings/Sections/BehaviorSections.cs`（或四个文件）：
+  - `behavior.window`：显示模式、锚点/位置、固定宽度。
+  - `behavior.startup`：开机自启、启动最小化、托盘。
+  - `behavior.diagnostics`：日志等级。
+  - `behavior.files`：配置文件路径、打开目录/日志。
+- 用 `CardSettingsForm` + `SettingsPage` 档位；行内提示用 `AddRow(..., hintSpacing)` 对齐旧页。
+- 删除 `SettingsWindow.xaml` 行为页原内容，改为 `ContentControl` 页宿主；删除/迁移 `LoadUi`/`ReadUiCore` 中行为页字段与 `SettingsWindow.Behavior.cs` 处理器。
+- `SyncAnchor` 通过页宿主转发到 `behavior.window`；未创建时忽略。
+- 验收：5 页截图（行为页与旧版逐字节一致）、build/TestRunner/selftest/format/棘轮；保存/恢复默认/Reload 不回归。
+
+### M2 热键页
+
+- 1 个 `hotkeys.global` 分区；迁移录制/清空/卡片动作面板；保留冲突提示与 `IsValid`。
+- 同一套 `ISettingsSection`；热键框校验逻辑不复制。
+
+### M3 数据源页
+
+- 7 个分区；引入 `ISettingsDeviceSource`（或复用 `SettingsDeviceCatalog`/Provider），保留后台快照、占位、失败状态行、保存保护。
+- 先窗预热、首次展开读快照，不在展开时重新枚举。
+
+### M4 外观页
+
+- 11 个分区；按 `appearance.theme/palette/cards/text/cli/background/decoration/contour/motion/endfield/advanced` 拆；复杂预览保留自定义控件。
+- 每迁一个分区跑 endfield/arknights/wuling 三包截图；`SettingsColorPicker` 行保持 Fixed248。
+
+### M5 内容页外壳
+
+- 卡片列表保持 `CardEditor`；只把页壳换成 `SettingsPageHost`，不强行套分区契约。
+
+### M6 门禁/文档/AOCI
+
+- `SettingsWindow.xaml` 目标 <400 行（内容页列表保留时），最终 <300；裸 CheckBox 基线逐步下调。
+- 更新速查表/AGENTS/changelog；AOCI 维护；final review。
+
+## 验收（每个里程碑）
+
+- build 0/0；TestRunner 全绿；`--selftest --isolated` 0；`--screenshot-settings` 对应页与旧版逐字节一致（除已确认差异）；format/空 catch/棘轮通过。
+- 未创建分区不丢设置；保存/恢复默认/导入主题/Reload 四条路径回归。
+- 新增文件只落在 `src/Ui/Settings/**` 与必要的 `SettingsWindow.*`/XAML；不改 DTO/P-Invoke。
+
+## 非目标
+
+- 不重写外观页复杂预览控件；不合并配色方案两个编辑面；不扩 `.mptheme` settingsAppearance。

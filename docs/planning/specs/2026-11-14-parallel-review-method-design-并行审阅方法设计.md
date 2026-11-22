@@ -247,3 +247,51 @@ Worker 是 Lead spawn 的独立 durable teammate（Agent Teams），并行执行
 
 - 审阅规模再上一个量级（全仓 × 更多维度）时，用 `workflow` 脚本扇出只读 subagent，输出固定 schema 的 findings，再交给复核阶段。
 - 把「必查清单」沉淀成 `tools/` 下的脚本（如未跟踪资产对照 `.gitignore` 的检查），减少 Lead 手工对照。
+
+## 9. 执行效率优化（2026-11-22 复盘）
+
+### 9.1 上次为什么慢
+
+设置页控件套件（8 个任务）实际墙钟约 7 小时，分解：
+
+| 环节 | 约耗时 | 主要成本 |
+| --- | ---: | --- |
+| 实现 | 3 h | Task 4 47 min、Task 6 35 min、Task 7 18 min |
+| Task 级 review | 1.5 h | 8 次，单次 10–25 min，全部串行等待 |
+| Fix + 二次 review | 1.5 h | Task 3/4/6/7 各一轮；Task 3 两次子代理失败由 Lead 兜底 |
+| 整分支 final review + fix wave | 1 h | 5 条 Important 最后才暴露 |
+| 构建/截图/等待/空转 | 1 h | 每任务全量 build/test/screenshot |
+
+**结论：串行 review 与晚期返工占约一半，不是实现本身。**
+
+### 9.2 下一阶段强制规则
+
+1. **先预研，再开工（30–60 min）**：仓库外 WPF 探针验证 XAML 可实例化、隐式样式对派生控件、本地值优先级、读回归一化、ScrollViewer/ScrollBar 拖动。预研失败不改仓库。
+2. **不要从低完整性副本跑 GUI**：子代理/沙箱复制出的 `bin\Release` 可能带 Low 完整性标签，复制目录不等于修复；截图/selftest 用仓库主 `bin\Release` 的立即模式，真实 GUI 交互交给 Medium 完整性会话。低完整性下托盘/全局热键/键盘钩子会被系统拒绝，不要把由此产生的权限弹窗当成产品缺陷。
+2. **按写域分 lane，不按任务排队**：同一文件只能有一个 implementer；不同 lane 用独立 worktree/branch，Lead 顺序 merge。文档/门禁 lane 从第一天并行。
+3. **评审批量化**：每 2–3 个同域任务一批 review，批内 implementer 自测 + TDD；保留一次整分支 final review。P0/P1 仍必须独立复核。
+4. **时间盒 + 检查点提交**：单任务 20–30 min；子代理每完成可编译小步就 commit；控制器 10 min 无 commit 即检查/重派，不静默等待。
+5. **一条 verify 命令**：`tools/verify-settings.ps1` 串行跑 build / TestRunner / selftest / 截图 / format / 空 catch / 控件棘轮；实现时只跑聚焦测试，里程碑跑全量。
+6. **失败模式前置**：brief 必须带“已知坑”清单和对应 acceptance probe，不把 WPF 机制问题留给 reviewer 发现。
+
+### 9.3 阶段 2 lane 划分
+
+| Lane | 写域 | 依赖 | 并行度 |
+| --- | --- | --- | --- |
+| A | `SettingsControlStyles` / `CardFormControls` / Theme 控件层 | 无 | 与 D 并行 |
+| B | `ISettingsSection`、`SettingsSectionHost`、`SettingsPageHost`、`SettingsSectionCatalog` | A 的接口冻结 | A 完成后单写 |
+| C1 | 行为 + 热键页模块 | B 壳 + `SettingsFormProfile.SettingsPage` | C1 与 C2 可并行（不同文件） |
+| C2 | 数据源页模块 + `ISettingsDeviceSource` | B 壳 | 与 C1 并行 |
+| C3 | 外观页 11 个分区 | B 壳 + A 外观 key | 按子批串行，内部可拆 2 个 lane |
+| C4 | 内容页外壳 | B 壳 | 最后 |
+| D | 文档、速查表、门禁、AOCI | 无 | 从第一天并行 |
+
+### 9.4 评审节奏
+
+- 每个 lane 完成一个里程碑（如“框架 + 试点页”）派一个 reviewer 读累积 diff；review 与下一个不冲突 lane 的实现重叠。
+- 每批 review 必须同时给 spec compliance 与 quality 两个 verdict；Critical/Important 修完再 merge。
+- final whole-branch review 保留；只修 Critical/Important，Minor 记账。
+
+### 9.5 预期
+
+同等规模从 7 h 降到 **3.5–4.5 h**；阶段 2 更大，拆成 2–3 个半天，不排成一次长串行。
