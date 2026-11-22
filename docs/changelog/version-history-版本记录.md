@@ -1456,11 +1456,19 @@ P2 87 项与 P3 62 项覆盖玻璃线程、媒体状态机、文本布局、插�
   设备后台快照 / 冷缓存占位 / 失败保存保护保留；修复 I-1：设备枚举失败时磁盘被一并回滚，改为只有磁盘快照不可用才保留白名单，
   快照可用时按面板勾选写回（旧 `ReadUi` 语义），状态行仅磁盘确实回滚时才提磁盘；GPU / 网卡保护值改取失败落定前的值，
   失败前已改的选择不再被无条件回滚；`SettingsWindow.Sources.cs` 缩减为开始枚举、延后回填与失败状态行。
+- M4a：外观页自下而上迁移起点——注册 `appearance` 页与 `appearance.advanced`（高级 / Order 100）；
+  外观页仍是大段 legacy XAML，窗口从外观 TabItem 的 `ScrollViewer` 提取内层 `StackPanel`、清零页边距后作为
+  `legacyContent` 交给 `SettingsPageHost`（先由 `BuildCollapsibleSections` 包裹，页宿主 `EnsureLegacyWrapped` 0 命中）；
+  毛玻璃开关 / 玻璃实现 / 模糊强度 / 刷新帧率 / 取图方式改写 `Style.Acrylic` / `GlassMode` / `GlassSource` / `BlurRadius` / `BlurFps`，
+  走 `context.AppearanceChanged`；`UpdateContextUiState` 不再摸玻璃控件，改为按设置树重算「系统亚克力 → 圆角行灰掉」，
+  由新增的 `context.RefreshContextUiState` 触发；窗口删除全部玻璃字段 Load/Read、事件与 `UpdateGlassUiState`。
 
 ### 版本与验证
 
 - 宿主 **2.51.1**；账号卡 1.7.0，歌词 1.4.0，数据 1.2.0，音频 1.0.0。
-- `dotnet build -c Release` 0 警告 0 错误；`--selftest --isolated` 退出 0；TestRunner 122/122；
-  `dotnet format --verify-no-changes` 通过；空 catch 27/27；控件棘轮 21/0/0（数据源页迁移后裸 CheckBox 28→21）。
-- 截图：设置页 5 页 exit 0，M3 修复 round 1 后与迁移前逐字节一致；深色/三外观包沿用既有控件套件。
+- `dotnet build -c Release` 0 警告 0 错误；`--selftest --isolated` 退出 0；TestRunner 128/128；
+  `dotnet format --verify-no-changes` 通过；空 catch 27/27；控件棘轮 20/0/0（外观「高级」迁移后裸 CheckBox 21→20）。
+- 截图：设置页 5 页 exit 0，M4a 后与迁移前逐字节一致（含毛玻璃关闭 / 系统亚克力 / 桌面取样 / 兼容四种状态，
+  以及终末地 / 明日方舟 / 五菱三套外观包；修复 `MIRRORPOND_SETTINGS_SCROLL=1` 从导航滚动器改为页内 `ScrollViewer` 后，
+  「滚到底」截图首次能覆盖长页面底部）。
 - 未真机验证：本轮只改 deferred scrolling 属性，实际鼠标拖拽滚动条需人工复核。

@@ -47,6 +47,7 @@ public partial class SettingsWindow
             BeginDataDeviceEnumeration();
             // 已创建的分区跟随新的工作副本 / 外观令牌；首次构造时页宿主还没创建，由 CreateSettingsPageHosts 读取。
             SyncSectionAppearance();
+            _appearancePage?.Reload(_working);
             _behaviorPage?.Reload(_working);
             _dataPage?.Reload(_working);
             _hotkeysPage?.Reload(_working);
@@ -80,17 +81,10 @@ public partial class SettingsWindow
             // S-18：字体列表改成后台预热 + 缓存，UI 只负责装视图与选中项（不再在 UI 线程全量枚举）。
             LoadFontsIntoUi(s.Style.FontFamily);
 
-            // 毛玻璃有三条实现：accent 底板（系统）/ 桌面取样（DesktopFeed）/ 兼容取样（Compat）。
+            // 毛玻璃（高级分区）已迁进 appearance.advanced：LoadUi 不再直接读写玻璃控件，
+            // 由页宿主转发 Reload；这里继续装载同一页 legacy 的文字 / 配色 / 圆角等控件。
             string align = Settings.NormalizeCardAlign(s.Style.CardAlign);
             CardAlignCombo.SelectedIndex = align == "Left" ? 1 : align == "Right" ? 2 : 0;
-
-            string glassMode = Settings.NormalizeGlassMode(s.Style.GlassMode);
-            GlassModeCombo.SelectedIndex = glassMode == "Compat" ? 2 : glassMode == "DesktopFeed" ? 1 : 0;
-            GlassSourceCombo.SelectedIndex = GlassSourceIndex(s.Style.GlassSource);
-            AcrylicCheck.IsChecked = s.Style.Acrylic;
-            GlassBlurSlider.Value = s.Style.BlurRadius;
-            GlassFpsSlider.Value = s.Style.BlurFps;
-            UpdateGlassUiState();
 
             CliWidthBox.Text = s.Cli.MaxWidth.ToString("0", CultureInfo.InvariantCulture);
             CliHeightBox.Text = s.Cli.MaxHeight.ToString("0", CultureInfo.InvariantCulture);
@@ -331,21 +325,24 @@ public partial class SettingsWindow
     /// 统一放在一处，避免每个事件各写一套、漏掉某个入口（LoadUi / 主题应用 / 手动切换）。
     ///
     /// 数据源页的显隐已随 7 个分区迁走（GPU / 磁盘 / 网卡整段由 <c>ISettingsSectionVisibility</c>
-    /// 控制，键盘 / NVIDIA 的子选项由分区自己维护），这里不再操作已迁控件。
+    /// 控制，键盘 / NVIDIA 的子选项由分区自己维护）；外观页「高级」分区也已迁走（毛玻璃选项显隐
+    /// 由模块自己维护），这里不再操作任何已迁控件。
+    ///
+    /// 玻璃仍在这里出现一次：系统亚克力会禁用「圆角」行，而圆角行还是外观页 legacy 控件。
+    /// 读数从设置树取、不从模块控件取（阶段 2 M4a）：模块改完玻璃字段后通过
+    /// <c>SettingsSectionContext.RefreshContextUiState</c> 喊一声，窗口按树重算即可。
     ///
     /// 注意：这里只控制显示与可用性，不改值。隐藏项仍会被 ReadUi 读回原值，
     /// 所以关掉父选项再打开，用户之前的子设置不会丢。
     /// </summary>
     void UpdateContextUiState()
     {
-        if (AcrylicCheck is null) return;
-
-        bool acrylic = AcrylicCheck.IsChecked == true;
-        if (GlassOptionsPanel is not null)
-            GlassOptionsPanel.Visibility = acrylic ? System.Windows.Visibility.Visible : System.Windows.Visibility.Collapsed;
+        StyleSettings style = _working?.Style;
+        if (style is null) return;
 
         // 系统亚克力的圆角由 DWM 底板决定；此时圆角滑块灰掉，避免用户以为改了会生效。
-        bool systemAcrylic = acrylic && string.Equals(GlassModeTag(), "System", StringComparison.OrdinalIgnoreCase);
+        bool systemAcrylic = style.Acrylic
+            && string.Equals(Settings.NormalizeGlassMode(style.GlassMode), "System", StringComparison.OrdinalIgnoreCase);
         if (CornerRow is not null)
         {
             CornerRow.IsEnabled = !systemAcrylic;
@@ -443,28 +440,6 @@ public partial class SettingsWindow
         return item is null ? "UniformToFill" : Settings.NormalizeStretch(item.Tag as string);
     }
 
-    string GlassModeTag()
-    {
-        var item = GlassModeCombo is null ? null : GlassModeCombo.SelectedItem as ComboBoxItem;
-        return Settings.NormalizeGlassMode(item is null ? null : item.Tag as string);
-    }
-
-    string GlassSourceTag()
-    {
-        var item = GlassSourceCombo is null ? null : GlassSourceCombo.SelectedItem as ComboBoxItem;
-        return Settings.NormalizeGlassSource(item is null ? null : item.Tag as string);
-    }
-
-    static int GlassSourceIndex(string value)
-    {
-        switch (Settings.NormalizeGlassSource(value))
-        {
-            case "Gpu": return 1;
-            case "Cpu": return 2;
-            default: return 0;
-        }
-    }
-
     // ==================== 读取 ====================
 
     Settings ReadUi() => ReadUiCore(_working, commitPending: true);
@@ -492,6 +467,9 @@ public partial class SettingsWindow
                 // 热键页目前没有延迟提交（录制 / 清空立即写树），保留这次转发是为了契约一致：
                 // 以后加「失焦才提交」的输入时不用再想起来接这里。
                 _hotkeysPage?.CommitPendingEdits();
+                // 外观「高级」分区的模糊强度 / 刷新帧率数字框是延迟提交：直接点保存时补一次，
+                // 避免半截输入被丢掉（旧页由 BindNumberBox 的失焦提交覆盖同一场景）。
+                _appearancePage?.CommitPendingEdits();
                 // 整分支评审 I-1：颜色输入允许省略 #（F5F5F0），但 TextChanged 只校验/回调归一化值，
                 // 不回填原文；这里必须在读取颜色字段前提交，否则保存拿到原文、被 NormalizeColorToken 丢掉。
                 CommitColorFields();
@@ -507,12 +485,8 @@ public partial class SettingsWindow
             s.Style.Foreground = (FgBox.Text ?? "").Trim();
             s.Style.Background = (BgBox.Text ?? "").Trim();
             s.Style.BackgroundOpacity = BgOpacitySlider.Value;
-            s.Style.Acrylic = AcrylicCheck.IsChecked == true;
-            s.Style.GlassMode = GlassModeTag();
-            s.Style.GlassSource = GlassSourceTag();
-            // Schema 7：Acrylic / Glass 双套模糊字段合并为 BlurRadius / BlurFps，三种实现共用。
-            s.Style.BlurRadius = (int)Math.Round(GlassBlurSlider.Value);
-            s.Style.BlurFps = (int)Math.Round(GlassFpsSlider.Value);
+            // 毛玻璃字段（Acrylic / GlassMode / GlassSource / BlurRadius / BlurFps）由
+            // appearance.advanced 分区直接写回设置树；窗口不再逐控件读取。
             s.Style.TextAlignment = AlignmentTag();
             s.Style.Padding = Math.Round(PaddingSlider.Value);
             s.Style.LineHeight = Math.Round(LineHeightSlider.Value);

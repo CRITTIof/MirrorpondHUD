@@ -1245,6 +1245,258 @@ public sealed class SettingsSectionsTests
         Assert.Equal("网卡 B", settings.Data.NetworkAdapter);
     });
 
+    // ==================== M4a：外观页（appearance.advanced） ====================
+
+    [Fact]
+    public void CatalogRegistersAppearancePageWithAdvancedSection()
+    {
+        SettingsPageDefinition page = SettingsSectionCatalog.Find(SettingsSectionCatalog.AppearancePageId);
+        Assert.NotNull(page);
+        Assert.Equal("appearance", page.Id);
+        Assert.Equal("外观", page.Title);
+        Assert.Equal("\uE1DD", page.IconGlyph);
+
+        List<ISettingsSection> sections = page.Sections.Select(factory => factory(CreateContext())).ToList();
+        ISettingsSection section = Assert.Single(sections);
+        Assert.Equal("appearance.advanced", section.Id);
+        Assert.Equal("高级", section.Title);
+        Assert.Equal(100, section.Order);
+        Assert.False(section.IsFlat);
+
+        // 显式注册：能按 Id 查回，且不与其它页串号。
+        Assert.Contains(page, SettingsSectionCatalog.Pages);
+        Assert.NotSame(SettingsSectionCatalog.Find(SettingsSectionCatalog.DataPageId), page);
+    }
+
+    [Fact]
+    public void AppearancePageHostKeepsAdvancedSectionAfterLegacyContent() => RunSta(() =>
+    {
+        var legacy = new StackPanel();
+        legacy.Children.Add(new TextBlock { Text = "legacy" });
+
+        var page = new SettingsPageHost(
+            SettingsSectionCatalog.Find(SettingsSectionCatalog.AppearancePageId), CreateContext(), legacy);
+
+        // 外观页仍是大段 legacy XAML：高级分区必须排在 legacy 子树之后（页底），顺序不能翻。
+        Assert.Same(legacy, page.Panel.Children[0]);
+        Assert.Equal(2, page.Panel.Children.Count);
+        Assert.Equal("appearance.advanced", page.Sections.Single().Section.Id);
+        Assert.Same(page.Sections.Single(), page.Panel.Children[1]);
+        Assert.IsType<SettingsSectionHost>(page.Panel.Children[1]);
+    });
+
+    [Fact]
+    public void AppearanceAdvancedWritesBackAndReloadsGlassFields() => RunSta(() =>
+    {
+        var settings = new Settings();
+        settings.Style.Acrylic = false;
+        settings.Style.GlassMode = "System";
+        settings.Style.GlassSource = "Auto";
+        settings.Style.BlurRadius = 18;
+        settings.Style.BlurFps = 10;
+
+        int changes = 0;
+        int appearanceChanges = 0;
+        int contextRefreshes = 0;
+        var context = CreateContext(settings,
+            changed: () => changes++,
+            appearanceChanged: () => appearanceChanges++,
+            refreshContext: () => contextRefreshes++);
+        var page = new SettingsPageHost(
+            SettingsSectionCatalog.Find(SettingsSectionCatalog.AppearancePageId), context);
+
+        CardToggle acrylic = Assert.Single(FindAll<CardToggle>(page));
+        ComboBox mode = FindAll<ComboBox>(page)
+            .Single(combo => (combo.Items[0] as ComboBoxItem)?.Tag as string == "System");
+        ComboBox source = FindAll<ComboBox>(page)
+            .Single(combo => (combo.Items[0] as ComboBoxItem)?.Tag as string == "Auto");
+        List<Slider> sliders = FindAll<Slider>(page).ToList();
+        Assert.Equal(2, sliders.Count);
+        Slider blur = sliders.Single(slider => Math.Abs(slider.Maximum - 60) < 0.1);
+        Slider fps = sliders.Single(slider => Math.Abs(slider.Maximum - 30) < 0.1);
+        TextBox blurBox = NumberBoxOf(blur);
+        TextBox fpsBox = NumberBoxOf(fps);
+
+        // 初始装载：控件跟随设置树。
+        Assert.False(acrylic.IsChecked);
+        Assert.Equal(0, mode.SelectedIndex);
+        Assert.Equal(0, source.SelectedIndex);
+        Assert.Equal(18, blur.Value);
+        Assert.Equal(10, fps.Value);
+        Assert.Equal("18", blurBox.Text);
+        Assert.Equal("10", fpsBox.Text);
+
+        // 毛玻璃开关 → 写回 Acrylic；玻璃是外观，只走 AppearanceChanged（C-1：不许走 Changed）。
+        acrylic.IsChecked = true;
+        Assert.True(settings.Style.Acrylic);
+        Assert.True(appearanceChanges > 0);
+        Assert.Equal(0, changes);
+        Assert.True(EffectiveVisible(mode));   // 选项整段展开
+
+        // 玻璃实现 / 取图方式 → 写回规范化值。
+        mode.SelectedIndex = 1;
+        Assert.Equal("DesktopFeed", settings.Style.GlassMode);
+        Assert.True(EffectiveVisible(source));
+        source.SelectedIndex = 1;
+        Assert.Equal("Gpu", settings.Style.GlassSource);
+        TextBlock sourceHint = FindAll<TextBlock>(page).Single(block => block.Text.Contains("DXGI"));
+        Assert.True(EffectiveVisible(sourceHint));
+
+        // 滑块 → 设置树 + 数字框同步。
+        blur.Value = 26;
+        Assert.Equal(26, settings.Style.BlurRadius);
+        Assert.Equal("26", blurBox.Text);
+        fps.Value = 12;
+        Assert.Equal(12, settings.Style.BlurFps);
+        Assert.Equal("12", fpsBox.Text);
+
+        // 数字框是延迟提交：直接点保存时由 CommitPendingEdits 收下，且不触发标脏 / 清主题身份。
+        int changesBeforeCommit = changes;
+        int appearanceBeforeCommit = appearanceChanges;
+        blurBox.Text = "42";
+        fpsBox.Text = "8";
+        page.CommitPendingEdits();
+        Assert.Equal(42, settings.Style.BlurRadius);
+        Assert.Equal(42, blur.Value);
+        Assert.Equal(8, settings.Style.BlurFps);
+        Assert.Equal(8, fps.Value);
+        Assert.Equal(changesBeforeCommit, changes);
+        Assert.Equal(appearanceBeforeCommit, appearanceChanges);
+
+        // Reload（保存换副本 / 恢复默认 / 导入主题都走这条）：控件与新树一致，旧树不变。
+        var next = new Settings();
+        next.Style.Acrylic = true;
+        next.Style.GlassMode = "Compat";
+        next.Style.GlassSource = "Cpu";
+        next.Style.BlurRadius = 7;
+        next.Style.BlurFps = 5;
+        page.Reload(next);
+
+        Assert.True(acrylic.IsChecked);
+        Assert.Equal(2, mode.SelectedIndex);
+        Assert.Equal(2, source.SelectedIndex);
+        Assert.Equal(7, blur.Value);
+        Assert.Equal(5, fps.Value);
+        Assert.Equal("7", blurBox.Text);
+        Assert.Equal("5", fpsBox.Text);
+        Assert.True(EffectiveVisible(blur));    // 兼容实现可调
+        Assert.False(EffectiveVisible(source)); // 兼容实现不抓屏
+        Assert.False(source.IsEnabled);
+        Assert.Equal(42, settings.Style.BlurRadius);  // 旧树保持原值
+
+        // Reload 后继续编辑必须写进新树，而不是保存前的旧树。
+        acrylic.IsChecked = false;
+        Assert.False(next.Style.Acrylic);
+        Assert.True(settings.Style.Acrylic);
+
+        // 每次玻璃联动都要让窗口重算「系统亚克力 → 圆角行灰掉」。
+        Assert.True(contextRefreshes > 0);
+
+        // 外观·高级没有额外校验规则：保存前 Validate 不挡保存。
+        Assert.Null(page.Validate(next));
+    });
+
+    [Fact]
+    public void AppearanceAdvancedVisibilityFollowsAcrylicAndGlassMode() => RunSta(() =>
+    {
+        var settings = new Settings();
+        settings.Style.Acrylic = true;
+        settings.Style.GlassMode = "System";
+        settings.Style.GlassSource = "Auto";
+
+        var page = new SettingsPageHost(
+            SettingsSectionCatalog.Find(SettingsSectionCatalog.AppearancePageId), CreateContext(settings));
+
+        CardToggle acrylic = Assert.Single(FindAll<CardToggle>(page));
+        ComboBox mode = FindAll<ComboBox>(page)
+            .Single(combo => (combo.Items[0] as ComboBoxItem)?.Tag as string == "System");
+        ComboBox source = FindAll<ComboBox>(page)
+            .Single(combo => (combo.Items[0] as ComboBoxItem)?.Tag as string == "Auto");
+        List<Slider> sliders = FindAll<Slider>(page).ToList();
+        Slider blur = sliders.Single(slider => Math.Abs(slider.Maximum - 60) < 0.1);
+        Slider fps = sliders.Single(slider => Math.Abs(slider.Maximum - 30) < 0.1);
+        TextBlock modeHint = FindAll<TextBlock>(page).Single(block => block.Text.Contains("独立底板"));
+        TextBlock fpsHint = FindAll<TextBlock>(page).Single(block => block.Text.Contains("桌面静止时可降到 5 帧"));
+
+        // 系统亚克力：模糊强度 / 帧率 / 取图方式都不可调，提示解释「由系统决定」。
+        Assert.True(EffectiveVisible(acrylic));
+        Assert.False(EffectiveVisible(blur));
+        Assert.False(EffectiveVisible(fps));
+        Assert.False(EffectiveVisible(fpsHint));
+        Assert.False(EffectiveVisible(source));
+        Assert.Contains("独立底板", modeHint.Text);
+
+        // 桌面取样：模糊 / 帧率可调，取图方式出现，提示切换为「抓屏 + 排除自己」。
+        mode.SelectedIndex = 1;
+        Assert.True(EffectiveVisible(blur));
+        Assert.True(EffectiveVisible(fps));
+        Assert.True(EffectiveVisible(fpsHint));
+        Assert.True(EffectiveVisible(source));
+        Assert.True(source.IsEnabled);
+        Assert.Contains("排除在截屏之外", modeHint.Text);
+
+        // 取图方式提示随选择切换（旧 UpdateGlassUiState 的三段文案）。
+        source.SelectedIndex = 2;
+        TextBlock sourceHint = FindAll<TextBlock>(page).Single(block => block.Text.Contains("GDI BitBlt"));
+        Assert.True(EffectiveVisible(sourceHint));
+
+        // 兼容：可调模糊 / 帧率，但不抓屏，所以不显示取图方式。
+        mode.SelectedIndex = 2;
+        Assert.True(EffectiveVisible(blur));
+        Assert.True(EffectiveVisible(fps));
+        Assert.False(EffectiveVisible(source));
+        Assert.False(source.IsEnabled);
+        Assert.Contains("当作卡片底色", modeHint.Text);
+
+        // 关掉毛玻璃：整段选项隐藏；重新打开后仍按当前模式显示。
+        acrylic.IsChecked = false;
+        Assert.False(EffectiveVisible(mode));
+        Assert.False(EffectiveVisible(blur));
+        acrylic.IsChecked = true;
+        Assert.True(EffectiveVisible(blur));
+    });
+
+    [Fact]
+    public void LegacyWrapIsIdempotentForAlreadyWrappedAppearanceSubtree() => RunSta(() =>
+    {
+        var titleStyle = new Style(typeof(TextBlock));
+        var sectionStyle = new Style(typeof(Expander));
+        var panel = new StackPanel();
+        panel.Children.Add(new TextBlock { Text = "主题", Style = titleStyle });
+        panel.Children.Add(new TextBlock { Text = "主题内容" });
+
+        // BuildCollapsibleSections 先包一次（外观页提取 legacy 子树之前就会跑）。
+        Assert.Equal(1, SettingsLegacySections.Wrap(panel, titleStyle, sectionStyle));
+        Assert.IsType<Expander>(panel.Children[0]);
+        int childrenAfterFirst = panel.Children.Count;
+
+        // 页宿主 EnsureLegacyWrapped 会再对同一棵子树跑一次：已包裹子树必须 0 命中。
+        Assert.Equal(0, SettingsLegacySections.Wrap(panel, titleStyle, sectionStyle));
+        Assert.Equal(childrenAfterFirst, panel.Children.Count);
+        Assert.IsType<Expander>(panel.Children[0]);
+    });
+
+    [Fact]
+    public void AppearanceContextWiresGlassStateAndContextRefresh() => RunSta(() =>
+    {
+        var window = (SettingsWindow)RuntimeHelpers.GetUninitializedObject(typeof(SettingsWindow));
+        typeof(SettingsWindow).GetField("_working", BindingFlags.Instance | BindingFlags.NonPublic)
+            .SetValue(window, new Settings());
+        Func<GlassRuntimeState> glassState = () => null;
+        typeof(SettingsWindow).GetField("_glassState", BindingFlags.Instance | BindingFlags.NonPublic)
+            .SetValue(window, glassState);
+
+        var context = (SettingsSectionContext)typeof(SettingsWindow)
+            .GetMethod("CreateSectionContext", BindingFlags.Instance | BindingFlags.NonPublic)
+            .Invoke(window, null);
+
+        // 旧 UpdateGlassUiState 的「当前实际」仍走宿主的运行时状态；圆角行联动由窗口按设置树重算。
+        Assert.Same(glassState, context.GlassState);
+        Assert.NotNull(context.RefreshContextUiState);
+        Assert.Equal("UpdateContextUiState", context.RefreshContextUiState.Method.Name);
+        Assert.Same(window, context.RefreshContextUiState.Target);
+    });
+
     static ISettingsSectionHost DataSectionHost(SettingsPageHost page, string id) =>
         page.Sections.Single(host => host.Section.Id == id);
 
@@ -1297,6 +1549,24 @@ public sealed class SettingsSectionsTests
         }
     }
 
+    /// <summary>滑块所在横向 StackPanel 里的数字框（外观「高级」分区的 Slider↔TextBox 行）。</summary>
+    static TextBox NumberBoxOf(Slider slider) =>
+        ((StackPanel)slider.Parent).Children.OfType<TextBox>().Single();
+
+    /// <summary>
+    /// 沿逻辑父链求「等效可见」：测试里没有窗口，<c>UIElement.IsVisible</c> 恒为 false，
+    /// 只能逐级检查 Visibility（选项整段由 StackPanel 的 Collapsed 承担）。
+    /// </summary>
+    static bool EffectiveVisible(DependencyObject node)
+    {
+        for (DependencyObject current = node; current is not null;
+             current = LogicalTreeHelper.GetParent(current))
+        {
+            if (current is UIElement element && element.Visibility != Visibility.Visible) return false;
+        }
+        return true;
+    }
+
     /// <summary>逻辑树祖先判定；用来证明卡片组不在「全局」Expander 里面（I-1 的核心）。</summary>
     static bool IsLogicalDescendant(DependencyObject node, DependencyObject ancestor)
     {
@@ -1310,13 +1580,16 @@ public sealed class SettingsSectionsTests
 
     static SettingsSectionContext CreateContext(Settings settings = null, Action changed = null,
                                                 Action appearanceChanged = null, Action<string> status = null,
-                                                ISettingsDeviceSource devices = null, Action clearKeys = null) => new()
+                                                ISettingsDeviceSource devices = null, Action clearKeys = null,
+                                                Action refreshContext = null, Func<GlassRuntimeState> glassState = null) => new()
     {
         Settings = settings ?? new Settings(),
         Dark = true,
         Style = settings?.Style ?? new StyleSettings(),
         Changed = changed ?? (() => { }),
         AppearanceChanged = appearanceChanged ?? (() => { }),
+        RefreshContextUiState = refreshContext,
+        GlassState = glassState,
         SetStatus = status ?? (_ => { }),
         OnPosition = (_, _, _) => { },
         ClearKeys = clearKeys,

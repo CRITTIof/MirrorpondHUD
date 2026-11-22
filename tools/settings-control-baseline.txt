@@ -3,7 +3,7 @@
 # 格式：key=value，# 开头为注释。只降不升：
 # 迁掉一个分区/一组裸控件后，手工把数字调小并提交；数字变大说明新代码在重复造轮子。
 #
-# 统计口径（Task 1–7 迁移完成后的首次统计，Task 8 建立；2.51.1 阶段 2 行为页 / 数据源页迁移后再降）：
+# 统计口径（Task 1–7 迁移完成后的首次统计，Task 8 建立；2.51.1 阶段 2 行为页 / 数据源页 / 外观页「高级」迁移后再降）：
 #   settingswindow.bare-checkbox         src/Ui/SettingsWindow.xaml 里裸 <CheckBox 的数量
 #   settingswindow.settings-color-row    src/Ui/SettingsWindow.xaml 里 SettingsColorRow 的引用数
 #   settingswindow.color-row-pick-button src/Ui/SettingsWindow.xaml 里“颜色行”的 Button Content="选择…" 数量
@@ -14,6 +14,6 @@
 #   - HudColorPicker.Pick 出现在 CardColorPicker 之外（截图 CreatePanel 例外）
 #   - src/Ui/Theme.xaml 之外新增 ControlTemplate TargetType="CheckBox"
 
-settingswindow.bare-checkbox=21
+settingswindow.bare-checkbox=20
 settingswindow.settings-color-row=0
 settingswindow.color-row-pick-button=0

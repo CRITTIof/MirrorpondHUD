@@ -36,7 +36,7 @@ public partial class SettingsWindow : Window
     readonly Func<Settings, bool> _onApply;
     readonly Action<double, double, int> _onPosition;
     readonly Action _onClearKeys;
-    /// <summary>读「当前实际玻璃实现」；无头截图等没有宿主的场景为 null。</summary>
+    /// <summary>读「当前实际玻璃实现」；无头截图等没有宿主的场景为 null。经分区上下文交给外观·高级分区。</summary>
     readonly Func<GlassRuntimeState> _glassState;
     readonly Func<string> _applyWarning;
     /// <summary>S-10：主题预览防抖定时器（第一次需要时创建）。</summary>
@@ -449,12 +449,6 @@ public partial class SettingsWindow : Window
         // 预览底色除了标脏还要改写设置页资源（防抖见 Theme.cs），事件在那边单独处理。
         ThemePreviewBgBox.ValueChanged += ThemePreviewBgChanged;
         BgOpacitySlider.ValueChanged += (s, e) => UiChanged();
-        AcrylicCheck.Checked += (s, e) => { UiChanged(); UpdateGlassUiState(); UpdateContextUiState(); };
-        AcrylicCheck.Unchecked += (s, e) => { UiChanged(); UpdateGlassUiState(); UpdateContextUiState(); };
-        GlassModeCombo.SelectionChanged += (s, e) => { UiChanged(); UpdateGlassUiState(); UpdateContextUiState(); };
-        GlassSourceCombo.SelectionChanged += (s, e) => { UiChanged(); UpdateGlassUiState(); UpdateContextUiState(); };
-        GlassBlurSlider.ValueChanged += (s, e) => UiChanged();
-        GlassFpsSlider.ValueChanged += (s, e) => UiChanged();
         IconScaleSlider.ValueChanged += (s, e) => UiChanged();
         FontFilterBox.TextChanged += (s, e) => FilterFonts(FontFilterBox.Text);
         AlignCombo.SelectionChanged += (s, e) => UiChanged();

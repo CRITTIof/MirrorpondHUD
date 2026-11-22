@@ -34,6 +34,18 @@ internal sealed class SettingsSectionContext
     /// </summary>
     public Action AppearanceChanged { get; init; }
 
+    /// <summary>
+    /// 外观字段里的玻璃实现变化后，让窗口重算跨控件的显示态（系统亚克力 → 禁用「圆角」行）。
+    /// 圆角行仍是外观页 legacy 控件，分区不能直接摸；窗口按设置树重算，模块只喊一声。
+    /// 只刷新显示，不回读、不写设置树。
+    /// </summary>
+    public Action RefreshContextUiState { get; init; }
+
+    /// <summary>
+    /// 读「当前实际玻璃实现」（旧「高级」分区末尾的「当前实际：…」）；无头截图等没有宿主的场景为 null。
+    /// </summary>
+    public Func<GlassRuntimeState> GlassState { get; init; }
+
     /// <summary>状态行文案；模块不要把错误吞进日志。</summary>
     public Action<string> SetStatus { get; init; }
 

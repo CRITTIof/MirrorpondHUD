@@ -582,6 +582,10 @@
 
             <!-- ==================== 外观 ==================== -->
             <TabItem Header="外观" Tag="&#xE1DD;">
+                <!-- 2.51.1 阶段 2(4/6)：外观页自下而上迁移，暂不出 ContentControl 容器。
+                     宿主创建时由 SettingsWindow.ExtractAppearanceLegacyContent 把下面 ScrollViewer 的
+                     内层 StackPanel 抽出来交给 SettingsPageHost，「高级」分区（appearance.advanced）
+                     再接在 legacy 之后；等 11 个分区全部迁完再换成 ContentControl。 -->
                 <ScrollViewer VerticalScrollBarVisibility="Auto" ScrollViewer.IsDeferredScrollingEnabled="False">
                     <StackPanel Margin="18,16,18,24">
 
@@ -1370,72 +1374,6 @@
                                            Text="占位符：{version} 版本、{monitor} 显示器序号、{code} 卡片编号、{name} 卡片名。" />
                             </StackPanel>
                         </Grid>
-
-                        <TextBlock Text="高级" Style="{DynamicResource SectionTitle}" Margin="0,18,0,6" />
-
-                        <CheckBox x:Name="AcrylicCheck" Content="毛玻璃背景" Margin="0,0,0,4" />
-
-                        <StackPanel x:Name="GlassOptionsPanel" Visibility="Collapsed">
-                        <Grid Margin="0,6,0,10">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="110" />
-                                <ColumnDefinition Width="*" />
-                            </Grid.ColumnDefinitions>
-                            <TextBlock Text="玻璃实现" VerticalAlignment="Center" />
-                            <ComboBox x:Name="GlassModeCombo" Grid.Column="1" Width="300" HorizontalAlignment="Left">
-                                <ComboBoxItem Content="系统亚克力" Tag="System" ToolTip="accent 底板，不抓屏" />
-                                <ComboBoxItem Content="桌面取样" Tag="DesktopFeed" ToolTip="截屏 + 模糊，卡片不进截图" />
-                                <ComboBoxItem Content="兼容" Tag="Compat" ToolTip="截屏取样，CPU 模糊" />
-                            </ComboBox>
-                        </Grid>
-
-                        <TextBlock x:Name="AcrylicHint" FontSize="12" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,10"
-                                   Text="由 DWM 在卡片下面画实时亚克力。模糊在 GPU 上完成，进程侧不抓屏；模糊强度与刷新帧率由系统决定。关闭系统透明效果或远程桌面时自动退回兼容实现。"
-                                   TextWrapping="Wrap" />
-
-                        <Grid x:Name="GlassBlurRow" Margin="0,0,0,10">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="110" />
-                                <ColumnDefinition Width="*" />
-                            </Grid.ColumnDefinitions>
-                            <TextBlock Text="模糊强度" VerticalAlignment="Center" />
-                            <StackPanel Grid.Column="1" Orientation="Horizontal">
-                                <Slider x:Name="GlassBlurSlider" Width="260" Minimum="0" Maximum="60" />
-                                <TextBox x:Name="GlassBlurValue" Width="58" Margin="10,0,0,0" TextAlignment="Right" />
-                                <TextBlock Text="像素" VerticalAlignment="Center" Margin="8,0,0,0" />
-                            </StackPanel>
-                        </Grid>
-
-                        <Grid x:Name="GlassFpsRow" Margin="0,0,0,10">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="110" />
-                                <ColumnDefinition Width="*" />
-                            </Grid.ColumnDefinitions>
-                            <TextBlock Text="刷新帧率" VerticalAlignment="Center" />
-                            <StackPanel Grid.Column="1" Orientation="Horizontal">
-                                <Slider x:Name="GlassFpsSlider" Width="260" Minimum="2" Maximum="30" />
-                                <TextBox x:Name="GlassFpsValue" Width="58" Margin="10,0,0,0" TextAlignment="Right" />
-                                <TextBlock Text="帧/秒" VerticalAlignment="Center" Margin="8,0,0,0" />
-                            </StackPanel>
-                        </Grid>
-                        <TextBlock x:Name="GlassFpsHint" Style="{StaticResource Hint}" TextWrapping="Wrap" Margin="110,0,0,12"
-                                   Text="每秒取屏并模糊；桌面静止时可降到 5 帧省电。" />
-
-                        <Grid x:Name="GlassSourceRow" Margin="0,12,0,10">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="110" />
-                                <ColumnDefinition Width="*" />
-                            </Grid.ColumnDefinitions>
-                            <TextBlock Text="取图方式" VerticalAlignment="Center" />
-                            <ComboBox x:Name="GlassSourceCombo" Grid.Column="1" Width="300" HorizontalAlignment="Left">
-                                <ComboBoxItem Content="自动" Tag="Auto" ToolTip="能拿到桌面复制就用" />
-                                <ComboBoxItem Content="GPU 加速" Tag="Gpu" ToolTip="DXGI 桌面复制" />
-                                <ComboBoxItem Content="CPU 读屏" Tag="Cpu" ToolTip="GDI，兼容性最好" />
-                            </ComboBox>
-                        </Grid>
-                        <TextBlock x:Name="GlassSourceHint" Style="{StaticResource Hint}" TextWrapping="Wrap" Margin="110,0,0,10"
-                                   Text="只有「桌面取样」自己抓屏，所以这一项只对它生效。" />
-                        </StackPanel>
 
                     </StackPanel>
                 </ScrollViewer>

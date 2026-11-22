@@ -7,8 +7,9 @@ namespace MirrorpondHUD.Ui;
 /// 设置页分区注册表（设计 §5.3 / §6.3）。显式列出每个页的分区工厂，不从反射扫描：
 /// 反射会让「新增模块忘了注册」变成静默不可见，而显式列表在编译期就能发现类型被删 / 改名。
 ///
-/// 当前注册行为页（M1 试点）、热键页（M2）与数据源页（M3）；外观 / 内容页在各自里程碑追加，
-/// 未迁的页继续走 legacy XAML + <see cref="SettingsLegacySections"/>。
+/// 当前注册行为页（M1 试点）、热键页（M2）、数据源页（M3）与外观页（M4a：只有「高级」一个分区）；
+/// 外观页其余 10 个分区仍是 TabItem 里的 legacy XAML，由窗口提取后作为页宿主的 legacy 子树。
+/// 内容页继续走 legacy XAML + <see cref="SettingsLegacySections"/>。
 /// </summary>
 internal static class SettingsSectionCatalog
 {
@@ -21,8 +22,13 @@ internal static class SettingsSectionCatalog
     /// <summary>热键页标识；窗口据此取页定义。</summary>
     public const string HotkeysPageId = "hotkeys";
 
+    /// <summary>外观页标识；窗口据此取页定义（M4 自下而上迁移，当前只有「高级」）。</summary>
+    public const string AppearancePageId = "appearance";
+
     static readonly SettingsPageDefinition[] PageList =
     {
+        // 顺序即导航扩展顺序，与标签页一致（内容 / 外观 / 数据源 / 行为 / 热键里已迁的四页）。
+        CreateAppearancePage(),
         CreateBehaviorPage(),
         CreateDataPage(),
         CreateHotkeysPage(),
@@ -39,6 +45,17 @@ internal static class SettingsSectionCatalog
             if (string.Equals(page.Id, id, StringComparison.Ordinal)) return page;
         return null;
     }
+
+    /// <summary>
+    /// 外观页自下而上迁移（M4a）：先注册「高级」（Order 100）。迁移前它是页面 StackPanel 的
+    /// 最后一个 <c>SectionTitle</c> 组；现在改用页宿主承载，legacy 的其余 10 个分组仍排在它前面，
+    /// 所以「高级」仍在页底，组顺序 / 间距不变。
+    /// </summary>
+    static SettingsPageDefinition CreateAppearancePage() => new(
+        AppearancePageId,
+        "外观",
+        "\uE1DD",
+        _ => new AppearanceAdvancedSection());
 
     static SettingsPageDefinition CreateBehaviorPage() => new(
         BehaviorPageId,

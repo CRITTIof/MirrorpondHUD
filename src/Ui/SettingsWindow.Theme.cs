@@ -503,13 +503,10 @@ public partial class SettingsWindow
         string align = Settings.NormalizeCardAlign(style.CardAlign);
         CardAlignCombo.SelectedIndex = align == "Left" ? 1 : align == "Right" ? 2 : 0;
 
-        string glassMode = Settings.NormalizeGlassMode(style.GlassMode);
-        GlassModeCombo.SelectedIndex = glassMode == "Compat" ? 2 : glassMode == "DesktopFeed" ? 1 : 0;
-        GlassSourceCombo.SelectedIndex = GlassSourceIndex(style.GlassSource);
-        AcrylicCheck.IsChecked = style.Acrylic;
-        GlassBlurSlider.Value = style.BlurRadius;
-        GlassFpsSlider.Value = style.BlurFps;
-        UpdateGlassUiState();
+        // 毛玻璃（外观·高级分区）已迁走：玻璃值属于外观，换主题 / 还原默认外观会整块替换
+        // <c>_working.Style</c>，因此这里把新树转发给页宿主重读；模块控件由它自己刷新。
+        // 这里不逐控件设置玻璃，避免窗口和模块各持一份状态（阶段 2 M4a）。
+        _appearancePage?.Reload(_working);
 
         CliSettings cli = _working.Cli ?? new CliSettings();
         CliWidthBox.Text = cli.MaxWidth.ToString("0", System.Globalization.CultureInfo.InvariantCulture);

@@ -50,7 +50,13 @@
 
 - 11 个分区；按 `appearance.theme/palette/cards/text/cli/background/decoration/contour/motion/endfield/advanced` 拆；复杂预览保留自定义控件。
 - 每迁一个分区跑 endfield/arknights/wuling 三包截图；`SettingsColorPicker` 行保持 Fixed248。
-- **前置（阶段 2 fix round 1 记录）**：当前 `SettingsPageHost` 的混排模型是「legacy 全部在前、模块按 `Order` 接在其后」，不支持按 `Order` 插进 legacy 中间。外观页要按分区顺序从上到下混排迁移，M4 开工前必须先支持 legacy 段按 `Order` 插入，或改为自下而上迁移；不要靠重排 `Order` / 整体重写 XAML 绕过。
+- **已完成 M4a（自下而上起点）**：注册 `appearance` 页与 `appearance.advanced`（高级 / Order 100）。
+  外观页仍是大段 legacy XAML，窗口在创建页宿主时从外观 TabItem 的 `ScrollViewer` 提取内层 `StackPanel`、
+  清零页边距后作为 `legacyContent` 交给 `SettingsPageHost`；`BuildCollapsibleSections` 先包裹，页宿主
+  `EnsureLegacyWrapped` 对已包裹子树 0 命中。玻璃五个字段全部移入模块（走 `AppearanceChanged`），
+  窗口删除玻璃 Load/Read、事件与 `UpdateGlassUiState`；`UpdateContextUiState` 改为按设置树重算圆角行，
+  由新增的 `context.RefreshContextUiState` 触发。剩余 10 个分区继续按自下而上顺序迁移。
+- **前置（阶段 2 fix round 1 记录）**：当前 `SettingsPageHost` 的混排模型是「legacy 全部在前、模块按 `Order` 接在其后」，不支持按 `Order` 插进 legacy 中间。外观页要按分区顺序从上到下混排迁移，M4 开工前必须先支持 legacy 段按 `Order` 插入，或改为自下而上迁移；不要靠重排 `Order` / 整体重写 XAML 绕过。M4a 采用后者。
 
 ### M5 内容页外壳
 

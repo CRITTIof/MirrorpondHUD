@@ -1033,7 +1033,10 @@ public static class Screenshots
                 // MIRRORPOND_SETTINGS_SCROLL=1：把这一页滚到底再拍一张，长页面（外观页）的下半部分才看得到。
                 if (SettingsScrollDemo)
                 {
-                    ScrollViewer scroller = FindScroller(root);
+                    // 滚动目标必须是当前页自己的 ScrollViewer。从整窗 root 找会先命中左侧导航列表
+                    // 内部的滚动器，ScrollToEnd 对页面毫无作用（M1–M3 的 *-bottom 图与顶图完全相同）；
+                    // 从当前 TabItem 内容开始找，页面还没换页壳（ScrollViewer 就是内容）时同样适用。
+                    ScrollViewer scroller = FindScroller(window.Tabs.SelectedContent as DependencyObject);
                     if (scroller is not null)
                     {
                         scroller.ScrollToEnd();

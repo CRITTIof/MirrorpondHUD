@@ -174,6 +174,7 @@ public partial class SettingsWindow
             CardModel.Normalize(_working);
             // 工作副本已换成新克隆：页宿主必须重绑上下文，否则模块后续编辑会写进旧树；
             // 同时也把控件刷新回保存后的值（与 _working 一致，不会产生新的脏标记）。
+            _appearancePage?.Reload(_working);
             _behaviorPage?.Reload(_working);
             _dataPage?.Reload(_working);
             _hotkeysPage?.Reload(_working);

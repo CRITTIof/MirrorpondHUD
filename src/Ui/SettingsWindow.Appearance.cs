@@ -22,7 +22,8 @@ namespace MirrorpondHUD.Ui;
 /// CLI 面板尺寸、背景图片，以及滑块旁数字框的绑定。
 ///
 /// 主题列表、导入导出、预览与色板在 <c>SettingsWindow.Theme.cs</c>；
-/// 下拉框里的「取图方式 / 玻璃实现 / 拉伸」取值辅助方法也在这里（它们只服务外观页）。
+/// 拉伸取值辅助方法也在这里（只服务外观页）。毛玻璃（「高级」分区）已迁到
+/// <c>src/Ui/Settings/Sections/AppearanceAdvancedSection.cs</c>，本文件不再持有玻璃控件。
 /// </summary>
 public partial class SettingsWindow
 {
@@ -62,8 +63,6 @@ public partial class SettingsWindow
         BindNumberBox(EdgeBarWidthValue, EdgeBarWidthSlider, "0");
         BindNumberBox(OutlineValue, OutlineSlider, "0.0");
         BindNumberBox(ImageOpacityValue, ImageOpacitySlider, "0.00");
-        BindNumberBox(GlassBlurValue, GlassBlurSlider, "0");
-        BindNumberBox(GlassFpsValue, GlassFpsSlider, "0");
         BindNumberBox(IconScaleValue, IconScaleSlider, "0.00");
         BindNumberBox(LoopDurationValue, LoopDurationSlider, "0");
         BindNumberBox(LoopAmplitudeValue, LoopAmplitudeSlider, "0.00");
@@ -481,65 +480,6 @@ public partial class SettingsWindow
 
         return font.Family.IndexOf(_fontKeyword, StringComparison.CurrentCultureIgnoreCase) >= 0
                || font.Display.IndexOf(_fontKeyword, StringComparison.CurrentCultureIgnoreCase) >= 0;
-    }
-
-    /// <summary>
-    /// 三种实现共用一组「模糊强度 / 刷新帧率」（Schema 7 起 Acrylic / Glass 双套字段已合并成
-    /// <c>BlurRadius</c> / <c>BlurFps</c>）：系统亚克力由系统决定，另外两种可调；
-    /// 「取图方式」只对桌面取样（DesktopFeed）有意义。
-    /// 末尾追加运行时状态里的「当前实际」，用户才看得出自己选的实现有没有被降级。
-    /// </summary>
-    void UpdateGlassUiState()
-    {
-        if (AcrylicHint is null) return;
-
-        string mode = GlassModeTag();
-        bool system = mode == "System";
-        bool desktop = mode == "DesktopFeed";
-
-        // 系统亚克力的模糊半径 / 帧率由系统决定，不显示可调项；兼容与桌面取样共用同一组参数。
-        GlassBlurRow.Visibility = system ? Visibility.Collapsed : Visibility.Visible;
-        GlassFpsRow.Visibility = system ? Visibility.Collapsed : Visibility.Visible;
-        GlassFpsHint.Visibility = GlassFpsRow.Visibility;
-
-        // 「取图方式」只对桌面取样有意义：系统亚克力不抓屏，兼容实现走的是自己的拼图路线。
-        GlassSourceRow.Visibility = desktop ? Visibility.Visible : Visibility.Collapsed;
-        if (GlassSourceCombo is not null) GlassSourceCombo.IsEnabled = desktop;
-        if (GlassSourceHint is not null)
-        {
-            GlassSourceHint.Visibility = desktop ? Visibility.Visible : Visibility.Collapsed;
-            if (desktop)
-            {
-                string source = Settings.NormalizeGlassSource(GlassSourceTag());
-                if (source == "Gpu")
-                    GlassSourceHint.Text = $"DXGI 桌面复制：一轮取图约 1 ms（GDI 读屏要 18 ms），所以刷新帧率可以放心开高。独占全屏 / 远程桌面 / 换显卡时会自动退回 CPU 读屏，画面不会断。";
-                else if (source == "Cpu")
-                    GlassSourceHint.Text = $"GDI BitBlt 读屏：一轮约 18 ms 且占着 UI 线程，刷新帧率别超过 8；兼容性最好 —— 桌面复制在你这台机器上出问题时选这个。";
-                else
-                    GlassSourceHint.Text = $"能拿到桌面复制就走 GPU 加速（约 1 ms/轮），拿不到（独占全屏 / 远程桌面 / 设备被占）自动退回 CPU 读屏（约 18 ms/轮）。";
-            }
-        }
-
-        // 每次从基础文案重建，再按需追加「当前实际」——切来切去时不会把同一句重复叠上去。
-        string hint;
-        if (desktop)
-        {
-            hint = $"抓取卡片后面的画面、模糊后画进卡片自己的内容层（圆角和卡片一致）。为了让截屏不拍到自己，卡片会被排除在截屏之外 —— 这个模式下截图 / 录屏里看不到卡片。";
-        }
-        else if (system)
-        {
-            hint = $"由 DWM 在卡片下面的独立底板上画实时亚克力：模糊在 GPU 上完成、进程侧不抓屏，「模糊强度 / 刷新帧率」由系统决定（这里不可调）。关闭系统透明效果或远程桌面时会自动退回兼容实现。";
-        }
-        else
-        {
-            hint = $"抓取卡片后面的画面并模糊，当作卡片底色；压在桌面上时直接用壁纸取样（图标不参与）。把「背景不透明度」调到 0.5 左右更容易看出效果。";
-        }
-
-        GlassRuntimeState state = _glassState is null ? null : _glassState();
-        if (state is not null && state.Kind != GlassBackdropKind.None)
-            hint += $" 当前实际：{state.Describe()}";
-
-        AcrylicHint.Text = hint;
     }
 
     // ==================== 背景图片 ====================
