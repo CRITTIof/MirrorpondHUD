@@ -134,6 +134,7 @@ public partial class SettingsWindow : Window
         // 必须先建镜像行，LoadUi 才能把「原来没有 UI」的颜色令牌回填进去（task-17）。
         BuildColorMirrors();
         LoadUi(live);
+        CreateSettingsPageHosts();
         // P10：布局文件与设置文件同目录；读取失败只进状态行，不阻止设置窗打开。
         LoadCardLayouts();
         NavList.SelectedIndex = Math.Max(0, Tabs.SelectedIndex);
@@ -258,8 +259,6 @@ public partial class SettingsWindow : Window
         return NavList.ItemContainerGenerator.ContainerFromIndex(index) as ListBoxItem
                ?? NavList.Items[index] as ListBoxItem;
     }
-
-    void DisplayModeChanged(object sender, SelectionChangedEventArgs e) => UiChanged();
 
     void NavSelectionChanged(object sender, SelectionChangedEventArgs e)
     {
@@ -476,9 +475,6 @@ public partial class SettingsWindow : Window
         OverallMotionCheck.Checked += (s, e) => UiChanged();
         OverallMotionCheck.Unchecked += (s, e) => UiChanged();
         CardSlideCombo.SelectionChanged += (s, e) => UiChanged();
-        LogLevelCombo.SelectionChanged += (s, e) => UiChanged();
-        TrayCheck.Checked += (s, e) => { UiChanged(); UpdateContextUiState(); };
-        TrayCheck.Unchecked += (s, e) => { UiChanged(); UpdateContextUiState(); };
         GpuCheck.Checked += (s, e) => { UiChanged(); UpdateContextUiState(); };
         GpuCheck.Unchecked += (s, e) => { UiChanged(); UpdateContextUiState(); };
         DiskCheck.Checked += (s, e) => { UiChanged(); UpdateContextUiState(); };
@@ -524,7 +520,6 @@ public partial class SettingsWindow : Window
         ImagePathBox.TextChanged += (s, e) => { UiChanged(); UpdateContextUiState(); };
         ImageOpacitySlider.ValueChanged += (s, e) => UiChanged();
         StretchCombo.SelectionChanged += (s, e) => UiChanged();
-        FixedWidthSlider.ValueChanged += (s, e) => UiChanged();
         CursorStyleCombo.SelectionChanged += (s, e) => UiChanged();
         CursorBlinkCheck.Checked += (s, e) => UiChanged();
         CursorBlinkCheck.Unchecked += (s, e) => UiChanged();
@@ -712,6 +707,8 @@ public partial class SettingsWindow : Window
 
         // W4-03：外观包换了 WindowRadius 之后，边框圆角与内容裁切要一起重算。
         UpdateFrameClip();
+        // 2.51.1 阶段 2：已迁页的分区拿到新的明暗 / 外观令牌（未创建的分区在创建时再读）。
+        SyncSectionAppearance();
         // W4-22：卡片标题栏圆角同源，也要按新令牌刷新。
         foreach (CardEditor editor in _editors) editor.RefreshHeaderCorner();
 

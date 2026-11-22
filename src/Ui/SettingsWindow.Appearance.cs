@@ -62,7 +62,6 @@ public partial class SettingsWindow
         BindNumberBox(EdgeBarWidthValue, EdgeBarWidthSlider, "0");
         BindNumberBox(OutlineValue, OutlineSlider, "0.0");
         BindNumberBox(ImageOpacityValue, ImageOpacitySlider, "0.00");
-        BindNumberBox(FixedWidthValue, FixedWidthSlider, "0");
         BindNumberBox(GlassBlurValue, GlassBlurSlider, "0");
         BindNumberBox(GlassFpsValue, GlassFpsSlider, "0");
         BindNumberBox(IconScaleValue, IconScaleSlider, "0.00");

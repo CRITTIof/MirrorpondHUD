@@ -1516,85 +1516,11 @@
 
             <!-- ==================== 行为 ==================== -->
             <TabItem Header="行为" Tag="&#xE29A;">
-                <ScrollViewer VerticalScrollBarVisibility="Auto" ScrollViewer.IsDeferredScrollingEnabled="False">
-                    <StackPanel Margin="18,16,18,24">
-
-                        <TextBlock Text="窗口" Style="{DynamicResource SectionTitle}" Margin="0,0,0,6" />
-                        <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
-                            <TextBlock Text="显示模式" VerticalAlignment="Center" Margin="0,0,12,0" />
-                            <ComboBox x:Name="DisplayModeCombo" Width="160"
-                                      SelectionChanged="DisplayModeChanged">
-                                <ComboBoxItem Content="仅桌面" />
-                                <ComboBoxItem Content="置顶" />
-                            </ComboBox>
-                        </StackPanel>
-                        <TextBlock Style="{StaticResource Hint}" TextWrapping="Wrap" Margin="0,0,0,8"
-                                   Text="仅桌面：贴在工作区底层，普通窗口会盖住它；置顶：始终显示在其它窗口上方。" />
-                        <TextBlock Style="{StaticResource Hint}" TextWrapping="Wrap" Margin="0,0,0,8"
-                                   Text="叠层拖动只由 F8 或托盘菜单的锁定切换，开关本窗口不会自动锁定。" />
-
-                        <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
-                            <TextBlock Text="锚点" VerticalAlignment="Center" />
-                            <ComboBox x:Name="MonitorCombo" Width="180" Margin="8,0,16,0" />
-                            <TextBlock Text="X" VerticalAlignment="Center" />
-                            <TextBox x:Name="XBox" Width="70" Margin="8,0,16,0" />
-                            <TextBlock Text="Y" VerticalAlignment="Center" />
-                            <TextBox x:Name="YBox" Width="70" Margin="8,0,16,0" />
-                            <Button Content="应用位置" Click="ApplyPositionClick" />
-                        </StackPanel>
-                        <TextBlock Style="{StaticResource Hint}" TextWrapping="Wrap" Margin="0,6,0,0"
-                                   Text="第一张卡片对齐锚点，其余按间距向下排列。解锁后拖动任意卡片可移动整叠，松手保存。" />
-
-                        <Grid Margin="0,12,0,0">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="110" />
-                                <ColumnDefinition Width="*" />
-                            </Grid.ColumnDefinitions>
-                            <TextBlock Text="固定宽度" VerticalAlignment="Center" />
-                            <StackPanel Grid.Column="1" Orientation="Horizontal">
-                                <Slider x:Name="FixedWidthSlider" Width="260" Minimum="0" Maximum="4000" />
-                                <TextBox x:Name="FixedWidthValue" Width="58" Margin="10,0,0,0" TextAlignment="Right" />
-                            </StackPanel>
-                        </Grid>
-                        <TextBlock Style="{StaticResource Hint}" Margin="110,2,0,0" TextWrapping="Wrap"
-                                   Text="0 = 自适应，宽度只增不减，信息位置不会来回跳动。填数值可完全固定。" />
-
-                        <TextBlock Text="启动" Style="{DynamicResource SectionTitle}" Margin="0,16,0,6" />
-                        <CheckBox x:Name="AutoStartCheck" Content="开机自动启动" Margin="0,0,0,8" />
-                        <CheckBox x:Name="StartMinCheck" Content="启动后最小化到托盘" Margin="0,0,0,8" />
-                        <CheckBox x:Name="TrayCheck" Content="显示托盘图标" Margin="0,0,0,8" />
-
-                        <TextBlock Text="诊断" Style="{DynamicResource SectionTitle}" Margin="0,16,0,6" />
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="110" />
-                                <ColumnDefinition Width="*" />
-                            </Grid.ColumnDefinitions>
-                            <TextBlock Text="日志等级" VerticalAlignment="Center" />
-                            <ComboBox x:Name="LogLevelCombo" Grid.Column="1" Width="180"
-                                      HorizontalAlignment="Left">
-                                <ComboBoxItem Content="调试" Tag="Debug" />
-                                <ComboBoxItem Content="常规" Tag="Info" />
-                                <ComboBoxItem Content="警告" Tag="Warn" />
-                                <ComboBoxItem Content="错误" Tag="Error" />
-                            </ComboBox>
-                        </Grid>
-                        <TextBlock Style="{StaticResource Hint}" TextWrapping="Wrap" Margin="110,4,0,0"
-                                   Text="调试会记录取图、媒体、插件加载等详细过程；日常用常规，排查问题再临时调低。" />
-
-                        <TextBlock Text="文件" Style="{DynamicResource SectionTitle}" Margin="0,16,0,6" />
-                        <StackPanel Orientation="Horizontal">
-                            <TextBlock Text="配置文件：" VerticalAlignment="Center" />
-                            <TextBlock x:Name="PathText" VerticalAlignment="Center"
-                                       Foreground="{DynamicResource TextSecondary}" />
-                        </StackPanel>
-                        <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
-                            <Button Content="打开配置目录" Click="OpenConfigFolderClick" Margin="0,0,8,0" />
-                            <Button Content="打开日志" Click="OpenLogClick" />
-                        </StackPanel>
-
-                    </StackPanel>
-                </ScrollViewer>
+                <!-- 2.51.1 阶段 2(1/6)：行为页改由 SettingsPageHost 承载 4 个模块分区。
+                     页宿主自己就是 ScrollViewer + StackPanel，这里只留一个容器；
+                     旧的 SectionTitle / 裸控件片段已迁到 src/Ui/Settings/Sections/BehaviorSections.cs。 -->
+                <ContentControl x:Name="BehaviorPageContent"
+                                HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" />
             </TabItem>
 
             <!-- ==================== 热键 ==================== -->

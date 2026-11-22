@@ -139,12 +139,6 @@ public partial class SettingsWindow
         }
     }
 
-    void FillMonitors(int current)
-    {
-        MonitorCombo.ItemsSource = SettingsDeviceCatalog.GetMonitorOptions(current, out var index);
-        MonitorCombo.SelectedIndex = index;
-    }
-
     void RefreshAdaptersClick(object sender, RoutedEventArgs e)
     {
         string current = AdapterCombo.SelectedIndex > 0 ? AdapterCombo.SelectedItem as string : "";
@@ -197,7 +191,6 @@ public partial class SettingsWindow
         // 先读控件当前值：这几百毫秒里用户可能已经改过选择，回填不能覆盖它。
         int gpu = Math.Max(0, GpuCombo.SelectedIndex) - 1;
         string adapter = AdapterCombo.SelectedIndex > 0 ? AdapterCombo.SelectedItem as string : "";
-        int monitor = Math.Max(0, MonitorCombo.SelectedIndex);
         Dictionary<string, bool> driveStates = ReadDrivePanelState();
 
         // 回填不是用户操作：即使以后给这几个控件挂上 UiChanged，也不能标脏 / 重建预览。
@@ -208,7 +201,8 @@ public partial class SettingsWindow
             FillGpuCombo(gpu);
             FillAdapterCombo(adapter);
             FillDrivesCore(_deviceDriveWhitelist, driveStates);
-            FillMonitors(monitor);
+            // 显示器下拉已随行为·窗口分区迁走：只重填选项，不覆盖用户正在输入的 X / Y。
+            _behaviorPage?.RefreshDeviceOptions();
         }
         finally
         {

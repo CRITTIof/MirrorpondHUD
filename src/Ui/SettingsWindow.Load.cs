@@ -43,6 +43,9 @@ public partial class SettingsWindow
             // 2.45.3：设置树里的「减少动效」一票否决设置窗动效（与卡片动效同源，分组 / 切页都不播）。
             SettingsMotion.SyncReduceMotion(_working.Behavior is not null && _working.Behavior.ReduceMotion);
             UpdateSettingsTheme(_working);
+            // 已创建的分区跟随新的工作副本 / 外观令牌；首次构造时页宿主还没创建，由 CreateSettingsPageHosts 读取。
+            SyncSectionAppearance();
+            _behaviorPage?.Reload(_working);
             CaptureRuntimeBaseline();
 
             ThemeCombo.SelectedIndex = ThemeIndexOf(_working.Style.ThemeName);
@@ -140,7 +143,6 @@ public partial class SettingsWindow
             ImagePathBox.Text = s.Style.BackgroundImage ?? "";
             ImageOpacitySlider.Value = s.Style.ImageOpacity;
             StretchCombo.SelectedIndex = StretchIndex(s.Style.ImageStretch);
-            FixedWidthSlider.Value = s.Style.FixedWidth;
 
             CpuCheck.IsChecked = s.Data.ShowCpu;
             GpuCheck.IsChecked = s.Data.ShowGpu;
@@ -166,14 +168,8 @@ public partial class SettingsWindow
             _devicesUnreliable = SettingsDeviceCatalog.DeviceEnumerationFailed;
             if (_devicesUnreliable)
                 StatusText.Text = "设备列表暂不可用：本次保存会保留原来的 GPU / 网卡选择。";
-            FillMonitors(s.Overlay.Monitor);
             SettingsPerf.End(SettingsPerf.Stages.Devices, perfDevices);
 
-            DisplayModeCombo.SelectedIndex = s.Overlay.Topmost ? 1 : 0;
-            AutoStartCheck.IsChecked = s.Behavior.AutoStart;
-            StartMinCheck.IsChecked = s.Behavior.StartMinimized;
-            TrayCheck.IsChecked = s.Behavior.TrayEnabled;
-            LogLevelCombo.SelectedIndex = LogLevelIndex(s.Behavior.LogLevel);
             IntroCheck.IsChecked = s.Behavior.IntroEnabled;
             ReduceMotionCheck.IsChecked = s.Behavior.ReduceMotion;
             OverallMotionCheck.IsChecked = s.Behavior.OverallMotion;
@@ -183,9 +179,6 @@ public partial class SettingsWindow
             CursorStyleCombo.SelectedIndex = CursorIndex(s.Behavior.CursorStyle);
             CursorBlinkCheck.IsChecked = s.Behavior.CursorBlink;
             MaxKeyCharsBox.Text = s.Data.MaxKeyChars.ToString(CultureInfo.InvariantCulture);
-
-            XBox.Text = s.Overlay.X.ToString("0", CultureInfo.InvariantCulture);
-            YBox.Text = s.Overlay.Y.ToString("0", CultureInfo.InvariantCulture);
 
             HotkeyToggleBox.Text = s.Hotkeys.ToggleOverlay;
             HotkeySettingsBox.Text = s.Hotkeys.OpenSettings;
@@ -198,8 +191,6 @@ public partial class SettingsWindow
             ValidateHotkeyBox(HotkeyLockBox);
             foreach (KeyValuePair<string, TextBox> pair in _cardHotkeyBoxes)
                 ValidateHotkeyBox(pair.Value);
-
-            PathText.Text = ConfigStore.Path;
 
             // P-9：插件加载失败必须有一个用户能看到的入口，而不是只在日志里。
             CardPluginLoadReport pluginReport = CardPluginLoader.LastLoadReport;
@@ -265,23 +256,6 @@ public partial class SettingsWindow
         if (mode == "Justify") return 3;
         if (mode == "Card") return 4;
         return 0;
-    }
-
-    static int LogLevelIndex(string value)
-    {
-        switch (Settings.NormalizeLogLevel(value))
-        {
-            case "Debug": return 0;
-            case "Warn": return 2;
-            case "Error": return 3;
-            default: return 1;
-        }
-    }
-
-    string LogLevelTag()
-    {
-        var item = LogLevelCombo is null ? null : LogLevelCombo.SelectedItem as ComboBoxItem;
-        return Settings.NormalizeLogLevel(item is null ? null : item.Tag as string);
     }
 
     string AlignmentTag()
@@ -432,10 +406,6 @@ public partial class SettingsWindow
             IntroOptionsPanel.Visibility = !particleText && IntroCheck is not null && IntroCheck.IsChecked == true
                 ? System.Windows.Visibility.Visible : System.Windows.Visibility.Collapsed;
 
-        // 托盘关闭时“启动后最小化到托盘”无处可去，直接禁用；值保留，重新开托盘即可复用。
-        if (StartMinCheck is not null)
-            StartMinCheck.IsEnabled = TrayCheck is not null && TrayCheck.IsChecked == true;
-
         if (GpuOptionsPanel is not null)
             GpuOptionsPanel.Visibility = GpuCheck is not null && GpuCheck.IsChecked == true
                 ? System.Windows.Visibility.Visible : System.Windows.Visibility.Collapsed;
@@ -562,6 +532,8 @@ public partial class SettingsWindow
             if (commitPending)
             {
                 foreach (CardEditor editor in _editors) editor.CommitPendingEdits();
+                // 行为页的 X / Y 与固定宽度数字框是延迟提交：保存前补一次，避免半截输入被丢掉。
+                _behaviorPage?.CommitPendingEdits();
                 // 整分支评审 I-1：颜色输入允许省略 #（F5F5F0），但 TextChanged 只校验/回调归一化值，
                 // 不回填原文；这里必须在读取颜色字段前提交，否则保存拿到原文、被 NormalizeColorToken 丢掉。
                 CommitColorFields();
@@ -627,7 +599,6 @@ public partial class SettingsWindow
             s.Style.BackgroundImage = (ImagePathBox.Text ?? "").Trim();
             s.Style.ImageOpacity = ImageOpacitySlider.Value;
             s.Style.ImageStretch = StretchTag();
-            s.Style.FixedWidth = Math.Round(FixedWidthSlider.Value);
 
             s.Data.ShowCpu = CpuCheck.IsChecked == true;
             s.Data.ShowGpu = GpuCheck.IsChecked == true;
@@ -667,11 +638,6 @@ public partial class SettingsWindow
             if (RefreshCombo.SelectedIndex >= 0 && RefreshCombo.SelectedIndex < SettingsDeviceCatalog.RefreshOptions.Length)
                 s.Behavior.RefreshMs = SettingsDeviceCatalog.RefreshOptions[RefreshCombo.SelectedIndex];
 
-            s.Overlay.Topmost = DisplayModeCombo.SelectedIndex == 1;
-            s.Behavior.AutoStart = AutoStartCheck.IsChecked == true;
-            s.Behavior.StartMinimized = StartMinCheck.IsChecked == true;
-            s.Behavior.TrayEnabled = TrayCheck.IsChecked == true;
-            s.Behavior.LogLevel = LogLevelTag();
             s.Behavior.IntroEnabled = IntroCheck.IsChecked == true;
             s.Behavior.ReduceMotion = ReduceMotionCheck.IsChecked == true;
             s.Behavior.OverallMotion = OverallMotionCheck.IsChecked == true;
@@ -683,13 +649,6 @@ public partial class SettingsWindow
             s.Behavior.TypeSpeedMs = Math.Max(8, ParseInt(TypeSpeedBox.Text, s.Behavior.TypeSpeedMs));
             s.Behavior.CursorStyle = CursorTag();
             s.Behavior.CursorBlink = CursorBlinkCheck.IsChecked == true;
-
-            int monitor = Math.Max(0, MonitorCombo.SelectedIndex);
-            s.Overlay.Monitor = monitor;
-            // G-14：下拉框选的是当前枚举序号，落盘时同时记下设备名作为持久身份。
-            s.Overlay.MonitorDevice = ScreenGeometry.DeviceNameOf(monitor);
-            s.Overlay.X = ParseDouble(XBox.Text, s.Overlay.X);
-            s.Overlay.Y = ParseDouble(YBox.Text, s.Overlay.Y);
 
             s.Style.CardAlign = CardAlignCombo.SelectedIndex == 1 ? "Left"
                                : CardAlignCombo.SelectedIndex == 2 ? "Right" : "Auto";

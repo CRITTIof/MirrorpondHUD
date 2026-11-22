@@ -6,12 +6,20 @@ using MirrorpondHUD.Core;
 namespace MirrorpondHUD.Ui;
 
 /// <summary>
-/// 把设置页现有的 SectionTitle + 后续控件自动包成可折叠的 SettingsSection。
-/// 这样所有页 / 所有分组一次生效，不需要在 XAML 里为每个分组重复写容器；
-/// 以后新增分组仍按原来的 SectionTitle 写法即可。
+/// 设置页分区容器接线（2.51.1 阶段 2）。
+///
+/// 两套折叠逻辑共存：
+/// · legacy 页（内容 / 外观 / 数据源 / 热键）继续由 <see cref="SettingsLegacySections"/> 把
+///   <c>SectionTitle</c> + 后续控件自动包成 Expander；
+/// · 已迁页的分区自己就是 <see cref="SettingsSectionHost"/>（Expander），页宿主不会再包它。
+/// 每迁完一页，就把该页的 XAML 内容换成 <c>ContentControl</c> 并在 <see cref="CreateSettingsPageHosts"/>
+/// 里挂上 <see cref="SettingsPageHost"/>；本文件只处理「哪些子树的折叠由谁负责」。
 /// </summary>
 public partial class SettingsWindow
 {
+    /// <summary>行为页宿主；构造完成后才有值（模块的 CreateView 要读 LoadUi 克隆出的 _working）。</summary>
+    SettingsPageHost _behaviorPage;
+
     void BuildCollapsibleSections()
     {
         long perfGroups = SettingsPerf.Begin(SettingsPerf.Stages.Groups);
@@ -25,76 +33,72 @@ public partial class SettingsWindow
         }
 
         int count = 0;
-        GroupSections(Tabs, titleStyle, sectionStyle, ref count);
-        Log.Info($"设置页已生成 {count} 个可折叠分组");
+        foreach (object item in Tabs.Items)
+        {
+            if (item is not TabItem tab) continue;
+            // 页宿主里的模块分区自己就是 Expander；只有 legacy 子树才走自动包裹。
+            if (IsSectionPage(tab.Content)) continue;
+            if (tab.Content is DependencyObject content)
+                count += SettingsLegacySections.Wrap(content, titleStyle, sectionStyle);
+        }
+
+        Log.Info($"设置页 legacy 子树已生成 {count} 个可折叠分组");
         SettingsPerf.End(SettingsPerf.Stages.Groups, perfGroups);
     }
 
-    static void GroupSections(DependencyObject root, Style titleStyle, Style sectionStyle, ref int count)
-    {
-        if (root is null) return;
-
-        // 先递归子级：嵌套的“等高线”等分组会在自己的 StackPanel 里先包好，
-        // 再作为父分组内容的一部分被搬走。
-        foreach (object child in LogicalTreeHelper.GetChildren(root))
-        {
-            if (child is DependencyObject dependency) GroupSections(dependency, titleStyle, sectionStyle, ref count);
-        }
-
-        if (root is not StackPanel panel) return;
-
-        int index = 0;
-        while (index < panel.Children.Count)
-        {
-            if (panel.Children[index] is not TextBlock title || !ReferenceEquals(title.Style, titleStyle))
-            {
-                index++;
-                continue;
-            }
-
-            var body = new StackPanel { Orientation = Orientation.Vertical };
-            int next = index + 1;
-            while (next < panel.Children.Count)
-            {
-                if (panel.Children[next] is TextBlock candidate && ReferenceEquals(candidate.Style, titleStyle))
-                    break;
-
-                UIElement element = panel.Children[next];
-                panel.Children.RemoveAt(next);
-                body.Children.Add(element);
-            }
-
-            var section = new Expander
-            {
-                Header = title.Text,
-                Content = body,
-                Style = sectionStyle,
-                IsExpanded = true
-            };
-
-            // 2.45.3：初始就是展开的（不播入场），只挂用户后续的展开 / 收起。
-            HookSectionMotion(section);
-
-            panel.Children.RemoveAt(index);
-            panel.Children.Insert(index, section);
-            count++;
-            index++;
-        }
-    }
+    /// <summary>该页是否已经由 <see cref="SettingsPageHost"/> 承载（含 ContentControl 包一层的写法）。</summary>
+    static bool IsSectionPage(object content) =>
+        content is SettingsPageHost ||
+        (content is ContentControl control && control.Content is SettingsPageHost);
 
     /// <summary>
-    /// 折叠分组的高度动画。模板部件 <c>Body</c> 只有套用模板后才拿得到，
-    /// 所以不在创建时解析，而是在事件里现取（每个分组只在自己被点开 / 收起时取一次）。
+    /// 创建已迁页的宿主。必须在 <see cref="LoadUi"/> 之后调用：模块首次展开直接读当前工作副本，
+    /// 而工作副本是 LoadUi 克隆 / Normalize 出来的，早于它创建会读到 null 或未归一化的值。
     /// </summary>
-    static void HookSectionMotion(Expander section)
+    void CreateSettingsPageHosts()
     {
-        section.Expanded += (sender, e) => AnimateSectionBody(section, true);
-        section.Collapsed += (sender, e) => AnimateSectionBody(section, false);
+        if (_working is null)
+        {
+            // LoadUi 克隆失败时没有工作副本可读：给一个可见占位，不能让行为页看起来是空白页。
+            BehaviorPageContent.Content = new TextBlock
+            {
+                Text = "设置副本不可用，行为页分区内容无法加载（详情见日志）",
+                Margin = new Thickness(18, 16, 18, 0),
+                TextWrapping = TextWrapping.Wrap,
+            };
+            return;
+        }
+
+        SettingsPageDefinition definition = SettingsSectionCatalog.Find(SettingsSectionCatalog.BehaviorPageId);
+        if (definition is null)
+        {
+            Log.Warn("行为页分区目录缺失，行为页保持空白容器（未回退到旧 XAML）");
+            return;
+        }
+
+        _behaviorPage = new SettingsPageHost(definition, CreateSectionContext());
+        BehaviorPageContent.Content = _behaviorPage;
     }
 
-    static void AnimateSectionBody(Expander section, bool expand)
+    /// <summary>分区上下文：宿主只交出数据与回调，模块拿不到 SettingsWindow 本身。</summary>
+    SettingsSectionContext CreateSectionContext() => new()
     {
-        if (section.Template?.FindName("Body", section) is not ContentPresenter body) return;
-        SettingsMotion.AnimateSection(section, body, expand);
-    }
+        Settings = _working,
+        Dark = _settingsDark,
+        Style = _working.Style,
+        Changed = UiChanged,
+        SetStatus = text => StatusText.Text = text,
+        OnPosition = (x, y, monitor) =>
+        {
+            if (_onPosition is not null) _onPosition(x, y, monitor);
+        },
+        Devices = SettingsDeviceSource.Shared,
+    };
+
+    /// <summary>明暗 / 外观令牌变化时同步给页宿主（模块内部控件走 DynamicResource，不重建）。</summary>
+    void SyncSectionAppearance() => _behaviorPage?.UpdateAppearance(_settingsDark, _working?.Style);
+
+    /// <summary>叠层实时锚点：页宿主只转发给已创建的行为·窗口分区；未创建时忽略。</summary>
+    public void SyncAnchor(double x, double y, int monitor) =>
+        _behaviorPage?.SyncAnchor(x, y, monitor);
 }

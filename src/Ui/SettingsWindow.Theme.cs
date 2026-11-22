@@ -569,7 +569,9 @@ public partial class SettingsWindow
         ImagePathBox.Text = style.BackgroundImage ?? "";
         ImageOpacitySlider.Value = style.ImageOpacity;
         StretchCombo.SelectedIndex = StretchIndex(style.ImageStretch);
-        FixedWidthSlider.Value = style.FixedWidth;
+        // 固定宽度输入行已随行为·窗口分区迁走；未创建的分区会在首次展开时直接读新的 _working，
+        // 已创建的分区用页级 Reload 刷新（不在外观页里再持有行为页控件）。
+        _behaviorPage?.Reload(_working);
 
         // 颜色合法性由 CardColorPicker 自己标红；这里只把镜像行同步到刚灌进去的值。
         LoadColorFields();
