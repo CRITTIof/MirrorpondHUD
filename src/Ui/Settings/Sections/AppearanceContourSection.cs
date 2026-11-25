@@ -19,11 +19,17 @@ namespace MirrorpondHUD.Ui;
 /// 下 24（父分组 12 + 自身 12），保证与「装饰」和后面的「动效」像素位置不变。
 ///
 /// 显隐保持旧 <c>UpdateDecorationUiState</c> 语义：只有「装饰纹样」选「等高线」才显示整段，
-/// 否则连同其它纹样密度一起切换。分区自己求值，装饰分区通过页内枢纽通知。
+/// 否则连同其它纹样密度一起切换；同时要求「装饰」分区处于展开态——迁移前嵌套 Expander
+/// 会随父组折叠一起收起（阶段 2 M4c 修复 round 1，I-2）。分区自己求值，装饰的展开态与
+/// 纹样变化分别由 <see cref="SettingsSectionExpansionHub"/> / <see cref="SettingsSectionVisibilityHub"/>
+/// 广播，两个分区之间没有直接引用。
 /// </summary>
 internal sealed class AppearanceContourSection : SettingsSectionBase, ISettingsSectionVisibility,
                                                    ISettingsSectionHostMargin
 {
+    /// <summary>「装饰」分区 Id：展开态与纹样共同决定本分区是否可见。</summary>
+    const string DecorationSectionId = "appearance.decoration";
+
     SettingsSectionContext _context;
 
     AppearanceNumberRow _levels;
@@ -39,9 +45,23 @@ internal sealed class AppearanceContourSection : SettingsSectionBase, ISettingsS
     /// <summary>接在「装饰」（40）之后、「动效」（60）之前，与迁移前页面顺序一致。</summary>
     public override int Order => 50;
 
-    public bool IsVisible => _context?.Settings?.Style is null
-                             || string.Equals(Settings.NormalizeDecoration(_context.Settings.Style.Decoration),
-                                              "Contour", StringComparison.OrdinalIgnoreCase);
+    public bool IsVisible
+    {
+        get
+        {
+            StyleSettings style = _context?.Settings?.Style;
+            if (style is null) return true;   // 未接入页宿主（测试直建）时不主动藏内容
+
+            // 迁移前是「装饰」组里的嵌套 Expander：父组折叠 → 这里整段收起。
+            if (!DecorationExpanded) return false;
+
+            return string.Equals(Settings.NormalizeDecoration(style.Decoration),
+                                 "Contour", StringComparison.OrdinalIgnoreCase);
+        }
+    }
+
+    /// <summary>「装饰」分区当前是否展开；未登记（未接入页宿主）按展开兜底。</summary>
+    bool DecorationExpanded => _context?.IsSectionExpanded?.Invoke(DecorationSectionId) ?? true;
 
     public event EventHandler VisibilityChanged;
 
@@ -49,6 +69,9 @@ internal sealed class AppearanceContourSection : SettingsSectionBase, ISettingsS
     /// 迁移前「等高线」是「装饰」组里的嵌套 Expander：父组内容整体缩进 8px，
     /// 且自身 12px 下间距之后再叠父组 12px 下间距。换成同级分区后这些外层间距消失，
     /// 这里用外边距补回，页顶 / 中段 / 页底截图才与迁移前逐字节一致。
+    ///
+    /// 上 -12 只在「装饰」展开且本分区可见时参与布局；装饰折叠时本分区整体 Collapsed，
+    /// 负边距不占空间，因此不需要为了折叠态另算一套边距。
     /// </summary>
     public Thickness? HostMargin => new Thickness(0, -12, 0, 24);
 
@@ -85,6 +108,8 @@ internal sealed class AppearanceContourSection : SettingsSectionBase, ISettingsS
         // 「装饰纹样」切换后由页内枢纽广播；本分区只重算自己的可见性。
         SettingsSectionVisibilityHub hub = context.VisibilityHub;
         if (hub is not null) hub.Changed += OnPageVisibilityChanged;
+        // 「装饰」分区的展开 / 折叠由页宿主登记并广播：迁移前父组折叠会连带收起本分区。
+        _context.SectionExpansionChanged += OnSectionExpansionChanged;
 
         Reload(context.Settings);
         return form;
@@ -104,6 +129,13 @@ internal sealed class AppearanceContourSection : SettingsSectionBase, ISettingsS
     // ==================== 联动 / 回填 ====================
 
     void OnPageVisibilityChanged(object sender, EventArgs e) => RaiseVisibilityChanged();
+
+    /// <summary>只有「装饰」的展开态变化才影响本分区；其它分区折叠不必重算。</summary>
+    void OnSectionExpansionChanged(string sectionId, bool expanded)
+    {
+        if (string.Equals(sectionId, DecorationSectionId, StringComparison.Ordinal))
+            RaiseVisibilityChanged();
+    }
 
     void RaiseVisibilityChanged() => VisibilityChanged?.Invoke(this, EventArgs.Empty);
 

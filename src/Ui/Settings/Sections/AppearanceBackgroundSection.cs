@@ -200,6 +200,8 @@ internal sealed class AppearanceBackgroundSection : SettingsSectionBase
 
         // 旧行是「复选框占 110px 标签列 + 内容列横排」：CardFormRow 的标签列是 TextBlock，
         // 复刻不了，所以这里单独摆两列 Grid（控件本身仍走宿主工厂，棘轮不新增裸控件）。
+        // allow-settings-control: 仅此一处两列 Grid，用于复刻旧 XAML 的「标签列复选框」行；
+        // CardFormRow 无法把 CardToggle 放进 110px 标签列，拆成两行会改动像素基线。
         var edgeRow = new Grid { Margin = new Thickness(0, 0, 0, 10) };
         edgeRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(110) });
         edgeRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });

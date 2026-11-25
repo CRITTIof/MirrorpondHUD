@@ -1485,13 +1485,27 @@ P2 87 项与 P3 62 项覆盖玻璃线程、媒体状态机、文本布局、插�
   `UpdateDecorationUiState` 与 `PushAppearanceControls` 逐控件回填；新增 `context.RegisterColorSource`
   让分区里的原位置取色器与「配色方案」镜像行双向同步，`context.PickImageFile` 把文件对话框留在宿主。
   外观 XAML 删除「背景」「装饰」「等高线」三段（裸 CheckBox 7→4）。
+- M4c 修复 round 1：
+  - I-1 数字框提交语义：`AppearanceNumberRow` 拆成 `CommitInteractive`（回车 / 失焦 → 解析、钳制、
+    `notify=true`；回车后 `Keyboard.ClearFocus()`）与 `CommitPendingEdits`（保存前 → `notify=false`），
+    并补回旧 `BindNumberBox` 的 `GotFocus` 全选；背景 4 / 装饰 1 / 等高线 5 共 10 个数字框逐个锁定
+    「交互提交会标脏、保存前提交不标脏」。
+  - I-2 等高线折叠语义：`SettingsPageHost` 把普通分区的展开态登记进新增的
+    `SettingsSectionContext.ExpansionHub`（共享上下文下按分区 Id 登记，避免四个页宿主互相覆盖），
+    `AppearanceContourSection.IsVisible` 同时要求「装饰」分区展开且纹样 = Contour；折叠装饰时等高线
+    整段收起、展开恢复，`-12` 上边距只在装饰展开时参与布局（折叠时整段 Collapsed，不留空隙）。
+  - Minor：`SettingsPageHost.UpdateAppearance` 转发已创建分区的 `RefreshAppearance`（切明暗后取色器
+    皮肤立即更新）；`PickImageFile` 失败写状态行；`AppearanceNumberRow.SetValue` 显示滑块钳制后的值、
+    `Attach` 参数异常各自报名字；边缘条两列 Grid 补 `allow-settings-control` 说明；
+    `RegisterColorSource` 双向同步 / 设置树写回补窗口接线测试。
 
 ### 版本与验证
 
 - 宿主 **2.51.1**；账号卡 1.7.0，歌词 1.4.0，数据 1.2.0，音频 1.0.0。
-- `dotnet build -c Release` 0 警告 0 错误；`--selftest --isolated` 退出 0；TestRunner 139/139；
+- `dotnet build -c Release` 0 警告 0 错误；`--selftest --isolated` 退出 0；TestRunner 144/144（M4c 修复 +5）；
   `dotnet format --verify-no-changes` 通过；空 catch 27/27；控件棘轮 4/0/0（外观「背景 / 装饰 / 等高线」迁移后裸 CheckBox 7→4）。
 - 截图：设置页 5 页 exit 0，M4c 后外观页与迁移前逐字节一致（默认 / 七种装饰纹样 / 等高线参数变化 /
   背景图选项展开 / 系统亚克力角处理灰掉 / 终末地·明日方舟·五菱三套外观包，13 种状态 × 页顶 / 滚到底 /
-  1200 / 1600 / 2000 中段共 65 张，逐字节一致）。
+  1200 / 1600 / 2000 中段共 65 张）；M4c 修复再补「装饰折叠 + 纹样 = Contour」5 张，
+  共 70 张逐字节一致（折叠态与迁移前嵌套 Expander 的连带收起行为对齐）。
 - 未真机验证：本轮只改 deferred scrolling 属性，实际鼠标拖拽滚动条需人工复核。

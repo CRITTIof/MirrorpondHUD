@@ -89,6 +89,9 @@ internal sealed class SettingsPageHost : UserControl
                     ? new SettingsFlatSectionHost(section, context)
                     : new SettingsSectionHost(section, context);
                 _sections.Add(host);
+                // 展开态要立刻可查：后面的分区（等高线）在 CreateView / 首次 Reload 里就会问
+                // 「装饰分区是否展开」，不能等全部建完再登记。
+                AttachExpansion(host);
             }
             catch (Exception ex)
             {
@@ -153,11 +156,32 @@ internal sealed class SettingsPageHost : UserControl
         return null;
     }
 
-    /// <summary>明暗 / 外观令牌变化：只更新上下文，控件本身走 DynamicResource / 具名样式自动跟色。</summary>
+    /// <summary>
+    /// 明暗 / 外观令牌变化：同步上下文并让已创建分区轻量刷新。
+    ///
+    /// 明暗切换不走 <see cref="Reload"/>（那会用磁盘值覆盖未提交输入），但取色器的明暗皮肤
+    /// 只在 <see cref="RefreshAppearance"/> 里更新；不转发的话浅色下取色器仍停在暗色模板
+    /// （阶段 2 M4c 修复 round 1，M-1）。未创建分区由生命周期自行跳过。
+    /// </summary>
     public void UpdateAppearance(bool dark, StyleSettings style)
     {
         _context.Dark = dark;
-        if (style is not null) _context.Style = style;
+        if (style is null) return;
+        RefreshAppearance(style);
+    }
+
+    /// <summary>
+    /// 普通分区容器的展开态登记：等高线要像迁移前那样随「装饰」折叠一起收起（阶段 2 M4c
+    /// 修复 round 1，I-2）。扁平分区没有外壳，按展开兜底，不登记。
+    /// </summary>
+    void AttachExpansion(ISettingsSectionHost host)
+    {
+        if (host is not SettingsSectionHost expander) return;
+
+        string sectionId = host.Section.Id;
+        _context.ExpansionHub.Register(sectionId, () => expander.IsExpanded);
+        expander.Expanded += (sender, e) => _context.ExpansionHub.Notify(sectionId);
+        expander.Collapsed += (sender, e) => _context.ExpansionHub.Notify(sectionId);
     }
 
     /// <summary>叠层实时锚点转发；只发给已创建且实现 <see cref="ISettingsAnchorSync"/> 的分区。</summary>

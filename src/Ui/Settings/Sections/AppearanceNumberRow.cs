@@ -11,8 +11,14 @@ namespace MirrorpondHUD.Ui;
 /// 外观页 M4c 共用的「滑块 + 数字框」行（背景 / 装饰 / 等高线）。
 ///
 /// 语义逐条照搬迁移前的 <c>BindNumberBox</c>：回车 / 失焦提交，非法输入回落到滑块当前值，
-/// 输入超范围按滑块区间钳制；拖动滑块时数字框跟手，但用户正在输入时不覆盖未敲完的文本。
-/// 写回目标是调用方给的字段写回委托（<c>notify=false</c> 用于保存前提交，不触发标脏）。
+/// 输入超范围按滑块区间钳制，聚焦时全选；拖动滑块时数字框跟手，但用户正在输入时不覆盖
+/// 未敲完的文本。
+///
+/// 两条提交路径必须分开（阶段 2 M4c 修复 round 1，I-1）：
+/// · <see cref="CommitInteractive"/> = 用户回车 / 失焦，<c>notify=true</c>（外观字段要标脏、
+///   清主题身份并重建预览，与旧 <c>BindNumberBox</c> 的 <c>UiChanged()</c> 同一语义）；
+/// · <see cref="CommitPendingEdits"/> = 保存前收口，<c>notify=false</c>（保存链路正在读树，
+///   此时再标脏会顺手清掉用户刚选的主题身份）。
 ///
 /// 单独抽出来而不是三个模块各自复制：背景 4 行、装饰 1 行、等高线 5 行，重复十份后
 /// 「数字框什么时候同步、什么时候不覆盖」很容易各自漂移。
@@ -43,17 +49,22 @@ internal sealed class AppearanceNumberRow
     public static AppearanceNumberRow Attach(Slider slider, TextBox box, string format,
                                              Action<double, bool> write)
     {
-        if (slider is null || box is null) throw new ArgumentNullException(nameof(slider));
+        if (slider is null) throw new ArgumentNullException(nameof(slider));
+        if (box is null) throw new ArgumentNullException(nameof(box));
 
         var row = new AppearanceNumberRow(slider, box, format, write);
         slider.ValueChanged += (sender, e) => row.OnSliderChanged();
-        box.LostFocus += (sender, e) => row.CommitPendingEdits();
+        box.LostFocus += (sender, e) => row.CommitInteractive();
         box.KeyDown += (sender, e) =>
         {
             if (e.Key != Key.Enter) return;
             e.Handled = true;
-            row.CommitPendingEdits();
+            row.CommitInteractive();
+            // 旧 BindNumberBox 语义：回车提交后把焦点交还页面，下一次输入不会继续落在框里。
+            Keyboard.ClearFocus();
         };
+        // 旧 BindNumberBox 的聚焦全选：点进数字框直接改整个值，不用先拖选。
+        box.GotFocus += (sender, e) => box.SelectAll();
         return row;
     }
 
@@ -113,7 +124,9 @@ internal sealed class AppearanceNumberRow
         try
         {
             _slider.Value = value;
-            _box.Text = value.ToString(_format, CultureInfo.InvariantCulture);
+            // 滑块会把越界值钳到区间内（依赖属性强制转换），文本框显示钳制后的实际值，
+            // 避免「框里 999、滑块 48」这种看起来能保存、实际保存另一个值的错觉。
+            _box.Text = _slider.Value.ToString(_format, CultureInfo.InvariantCulture);
         }
         finally
         {
@@ -121,8 +134,20 @@ internal sealed class AppearanceNumberRow
         }
     }
 
-    /// <summary>保存前提交未失焦输入（页宿主 CommitPendingEdits 转发）。</summary>
-    public void CommitPendingEdits()
+    /// <summary>
+    /// 用户提交（回车 / 失焦）：解析、钳制后写回并触发外观标脏。Enter 的焦点回收在
+    /// <see cref="Attach"/> 的事件处理器里做，这里不碰焦点（失焦路径不能反过来抢焦点）。
+    /// </summary>
+    public void CommitInteractive() => Commit(notify: true);
+
+    /// <summary>保存前提交未失焦输入（页宿主 CommitPendingEdits 转发）：只写树，不触发标脏。</summary>
+    public void CommitPendingEdits() => Commit(notify: false);
+
+    /// <summary>
+    /// 两条提交路径共用：解析失败回落到滑块当前值；成功则钳制、同步滑块与格式化文本，
+    /// 再按调用方语义决定是否通知外观变化。
+    /// </summary>
+    void Commit(bool notify)
     {
         if (!double.TryParse((_box.Text ?? "").Trim(), NumberStyles.Float,
                 CultureInfo.CurrentCulture, out double value))
@@ -137,15 +162,15 @@ internal sealed class AppearanceNumberRow
         try
         {
             _slider.Value = value;
-            _box.Text = value.ToString(_format, CultureInfo.InvariantCulture);
+            _box.Text = _slider.Value.ToString(_format, CultureInfo.InvariantCulture);
+            value = _slider.Value;
         }
         finally
         {
             _programmatic = false;
         }
 
-        // 提交路径不触发标脏 / 清主题身份（旧页保存前提交也不经过 UiChanged）。
-        _write(value, false);
+        _write(value, notify);
     }
 
     void OnSliderChanged()

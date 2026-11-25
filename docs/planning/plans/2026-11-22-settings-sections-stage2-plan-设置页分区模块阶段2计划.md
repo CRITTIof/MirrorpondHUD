@@ -69,6 +69,10 @@
   等高线用 `ISettingsSectionHostMargin(0,-12,0,24)` 补回迁移前嵌套组间距；窗口删除对应 Load/Read、
   事件与 `PushAppearanceControls` 逐控件回填，外观 XAML 删除三段（裸 CheckBox 7→4）。
   剩余 5 个分区（CLI → 文字 → 卡片 → 配色 → 主题）继续按自下而上顺序迁移。
+- **已完成 M4c 修复 round 1**：数字框拆交互 / 保存两条提交路径（交互 `notify=true` + 回车收焦点、
+  保存前 `notify=false`，补 `GotFocus` 全选），10 个已迁数字框逐个加测试；`SettingsPageHost` 把分区
+  展开态登记进 `context.ExpansionHub`，等高线恢复「折叠装饰连带收起」的嵌套组语义；`UpdateAppearance`
+  转发已创建分区的 `RefreshAppearance`，`PickImageFile` 失败写状态行，配色镜像双向同步补窗口接线测试。
 - **前置（阶段 2 fix round 1 记录）**：当前 `SettingsPageHost` 的混排模型是「legacy 全部在前、模块按 `Order` 接在其后」，不支持按 `Order` 插进 legacy 中间。外观页要按分区顺序从上到下混排迁移，M4 开工前必须先支持 legacy 段按 `Order` 插入，或改为自下而上迁移；不要靠重排 `Order` / 整体重写 XAML 绕过。M4a 采用后者。
 
 ### M5 内容页外壳

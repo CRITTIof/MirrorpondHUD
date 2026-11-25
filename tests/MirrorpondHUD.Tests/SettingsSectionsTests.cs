@@ -39,6 +39,10 @@ namespace MirrorpondHUD.Tests;
 /// <see cref="SettingsWindow.TryExtractLegacyTabContent"/> 直接验证成功 / 失败形状。
 /// M4c 外观页：背景（30）/ 装饰（40）/ 等高线（50）三个分区；背景图选择走宿主回调、配色镜像通过
 /// <c>RegisterColorSource</c> 登记，等高线随装饰纹样整段显隐并用外边距补回迁移前的嵌套组间距。
+/// M4c 修复 round 1：数字框交互提交必须 notify=true（失焦 / 回车逐行覆盖 10 个框），保存前提交
+/// notify=false；聚焦全选；等高线同时随「装饰」分区折叠收起（页宿主把展开态登记进
+/// <c>ExpansionHub</c>）；<c>UpdateAppearance</c> 转发已创建分区的 <c>RefreshAppearance</c>；
+/// <c>RegisterColorSource</c> 的双向同步与设置树写回直接对着窗口接线验证。
 /// 修复 round 1（I-1）：卡片面板不再嵌在「全局」Expander 里——页宿主把扁平分区直接平铺成同级节点，
 /// 折叠「全局」后卡片组仍可见；保存前校验改为遍历所有已迁页宿主。
 /// WPF 元素有线程亲和性，与 <see cref="SettingsFormProfileTests"/> 一样在 STA 线程里跑。
@@ -2482,6 +2486,258 @@ public sealed class SettingsSectionsTests
     });
 
     [Fact]
+    public void AppearanceNumberRowsCommitOnInteractionButNotOnSave() => RunSta(() =>
+    {
+        var settings = new Settings();
+        settings.Style.Background = "#101010";
+        settings.Style.BackgroundOpacity = 0.5;
+        settings.Style.ImageOpacity = 0.8;
+        settings.Overlay.CornerRadius = 7;
+        settings.Style.EdgeBarWidth = 3;
+        settings.Style.Decoration = "Contour";
+        settings.Style.DecorationDensity = 0.8;
+        settings.Style.ContourLevels = 12;
+        settings.Style.ContourEvening = 0.72;
+        settings.Style.ContourRelief = 1.0;
+        settings.Style.ContourSmooth = 2;
+        settings.Style.ContourMinLoopArea = 26;
+
+        int changes = 0;
+        int appearanceChanges = 0;
+        var context = CreateContext(settings,
+            changed: () => changes++,
+            appearanceChanged: () => appearanceChanges++);
+        var page = new SettingsPageHost(
+            SettingsSectionCatalog.Find(SettingsSectionCatalog.AppearancePageId), context);
+        DependencyObject background = SectionBody(page, "appearance.background");
+        DependencyObject decoration = SectionBody(page, "appearance.decoration");
+        DependencyObject contour = SectionBody(page, "appearance.contour");
+
+        // 10 个已迁数字框（背景 4 / 装饰 1 / 等高线 5）逐一验证两条提交路径。
+        (Slider Slider, TextBox Box) imageOpacityRow = NumberRow(background, "背景图片");
+        Slider edgeSlider = SliderByRange(background, 1, 10);
+        var rows = new (string Name, TextBox Box, string Interactive, string Saved, string Enter,
+                        Action VerifyInteractive, Action VerifySaved)[]
+        {
+            ("背景不透明度", NumberRow(background, "背景不透明度").Box, "0.35", "0.45", "0.55",
+             () => Assert.Equal(0.35, settings.Style.BackgroundOpacity),
+             () => Assert.Equal(0.45, settings.Style.BackgroundOpacity)),
+            ("图片不透明度", imageOpacityRow.Box, "0.60", "0.55", "0.40",
+             () => Assert.Equal(0.6, settings.Style.ImageOpacity),
+             () => Assert.Equal(0.55, settings.Style.ImageOpacity)),
+            ("角处理半径", NumberRow(background, "角处理").Box, "20", "24", "28",
+             () => Assert.Equal(20, settings.Overlay.CornerRadius),
+             () => Assert.Equal(24, settings.Overlay.CornerRadius)),
+            ("边缘条粗细", NumberBoxOf(edgeSlider), "6", "7", "8",
+             () => Assert.Equal(6, settings.Style.EdgeBarWidth),
+             () => Assert.Equal(7, settings.Style.EdgeBarWidth)),
+            ("纹样密度", NumberRow(decoration, "纹样密度").Box, "1.20", "1.50", "0.90",
+             () => Assert.Equal(1.2, settings.Style.DecorationDensity),
+             () => Assert.Equal(1.5, settings.Style.DecorationDensity)),
+            ("级数", NumberRow(contour, "级数").Box, "30", "24", "31",
+             () => Assert.Equal(30, settings.Style.ContourLevels),
+             () => Assert.Equal(24, settings.Style.ContourLevels)),
+            ("疏密均衡", NumberRow(contour, "疏密均衡").Box, "0.40", "0.30", "0.50",
+             () => Assert.Equal(0.4, settings.Style.ContourEvening),
+             () => Assert.Equal(0.3, settings.Style.ContourEvening)),
+            ("地形起伏", NumberRow(contour, "地形起伏").Box, "2.50", "2.25", "2.75",
+             () => Assert.Equal(2.5, settings.Style.ContourRelief),
+             () => Assert.Equal(2.25, settings.Style.ContourRelief)),
+            ("平滑轮数", NumberRow(contour, "平滑轮数").Box, "3", "4", "5",
+             () => Assert.Equal(3, settings.Style.ContourSmooth),
+             () => Assert.Equal(4, settings.Style.ContourSmooth)),
+            ("最小闭合环", NumberRow(contour, "最小闭合环").Box, "2500", "3000", "3500",
+             () => Assert.Equal(2500, settings.Style.ContourMinLoopArea),
+             () => Assert.Equal(3000, settings.Style.ContourMinLoopArea)),
+        };
+
+        PresentationSource keySource = new StubPresentationSource();
+        foreach (var row in rows)
+        {
+            // 聚焦全选：旧 BindNumberBox 的 box.GotFocus → SelectAll。
+            row.Box.Text = row.Interactive;
+            row.Box.RaiseEvent(new RoutedEventArgs(UIElement.GotFocusEvent, row.Box));
+            Assert.Equal(0, row.Box.SelectionStart);
+            Assert.Equal(row.Box.Text.Length, row.Box.SelectionLength);
+
+            // 失焦 = 用户提交：写树并触发外观标脏（旧 BindNumberBox 走 UiChanged）。
+            int before = appearanceChanges;
+            row.Box.RaiseEvent(new RoutedEventArgs(UIElement.LostFocusEvent, row.Box));
+            Assert.True(appearanceChanges > before, $"{row.Name} 失焦提交应触发 AppearanceChanged");
+            row.VerifyInteractive();
+
+            // 保存前提交：写树但不标脏（保存链路不允许清主题身份）。
+            before = appearanceChanges;
+            row.Box.Text = row.Saved;
+            page.CommitPendingEdits();
+            Assert.Equal(before, appearanceChanges);
+            row.VerifySaved();
+
+            // 回车 = 用户提交，语义与失焦一致。
+            before = appearanceChanges;
+            row.Box.Text = row.Enter;
+            row.Box.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, keySource, 0, Key.Enter)
+            {
+                RoutedEvent = Keyboard.KeyDownEvent,
+            });
+            Assert.True(appearanceChanges > before, $"{row.Name} 回车提交应触发 AppearanceChanged");
+        }
+
+        Assert.Equal(0, changes);
+    });
+
+    [Fact]
+    public void AppearanceNumberRowClampsProgrammaticValueAndNamesArguments() => RunSta(() =>
+    {
+        var slider = new Slider { Minimum = 0, Maximum = 100 };
+        var box = new TextBox();
+        var writes = new List<(double Value, bool Notify)>();
+        AppearanceNumberRow row = AppearanceNumberRow.Attach(
+            slider, box, "0", (value, notify) => writes.Add((value, notify)));
+
+        // SetValue 显示滑块钳制后的实际值，而不是调用方传进来的越界值。
+        row.SetValue(999);
+        Assert.Equal(100, slider.Value);
+        Assert.Equal("100", box.Text);
+        row.SetValue(-5);
+        Assert.Equal(0, slider.Value);
+        Assert.Equal("0", box.Text);
+        Assert.Empty(writes);
+
+        // 两个参数各自报自己的名字，排查调用方错误时不用猜。
+        Assert.Equal("slider", Assert.Throws<ArgumentNullException>(
+            () => AppearanceNumberRow.Attach(null, box, "0", (_, _) => { })).ParamName);
+        Assert.Equal("box", Assert.Throws<ArgumentNullException>(
+            () => AppearanceNumberRow.Attach(slider, null, "0", (_, _) => { })).ParamName);
+    });
+
+    [Fact]
+    public void AppearanceContourFollowsDecorationExpansion() => RunSta(() =>
+    {
+        var settings = new Settings();
+        settings.Style.Decoration = "Contour";
+
+        var context = CreateContext(settings);
+        var page = new SettingsPageHost(
+            SettingsSectionCatalog.Find(SettingsSectionCatalog.AppearancePageId), context);
+        var decorationHost = (SettingsSectionHost)page.Sections
+            .Single(host => host.Section.Id == "appearance.decoration");
+        var contourHost = (SettingsSectionHost)page.Sections
+            .Single(host => host.Section.Id == "appearance.contour");
+        var motionHost = (SettingsSectionHost)page.Sections
+            .Single(host => host.Section.Id == "appearance.motion");
+
+        // 装饰展开 + 纹样 = Contour：等高线可见，嵌套间距补偿生效。
+        Assert.True(decorationHost.IsExpanded);
+        Assert.Equal(Visibility.Visible, contourHost.Visibility);
+        Assert.Equal(new Thickness(0, -12, 0, 24), contourHost.Margin);
+
+        // 折叠装饰 = 迁移前折叠父组：等高线整段收起（不是只随纹样显隐）。
+        decorationHost.IsExpanded = false;
+        Assert.Equal(Visibility.Collapsed, contourHost.Visibility);
+
+        // 展开恢复。
+        decorationHost.IsExpanded = true;
+        Assert.Equal(Visibility.Visible, contourHost.Visibility);
+
+        // 其它分区折叠不连带影响等高线（联动只认「装饰」）。
+        motionHost.IsExpanded = false;
+        Assert.Equal(Visibility.Visible, contourHost.Visibility);
+
+        // 纹样切走后即使装饰展开也不显示；切回等高线后恢复。
+        settings.Style.Decoration = "None";
+        context.VisibilityHub.Notify();
+        Assert.Equal(Visibility.Collapsed, contourHost.Visibility);
+        settings.Style.Decoration = "Contour";
+        context.VisibilityHub.Notify();
+        Assert.Equal(Visibility.Visible, contourHost.Visibility);
+    });
+
+    [Fact]
+    public void UpdateAppearanceRefreshesCreatedSectionsAndPickerSkin() => RunSta(() =>
+    {
+        var recorded = new RecordingSection("fake.appearance", "假外观", 10);
+        var context = CreateContext();
+        var page = new SettingsPageHost(
+            new SettingsPageDefinition("fake", "假页", "", _ => recorded), context);
+
+        Assert.Equal(0, recorded.RefreshAppearanceCalls);
+        var style = new StyleSettings { FixedWidth = 512 };
+        page.UpdateAppearance(false, style);
+
+        Assert.False(context.Dark);
+        Assert.Same(style, context.Style);
+        Assert.Equal(1, recorded.RefreshAppearanceCalls);
+        Assert.Same(style, recorded.LastRefreshStyle);
+
+        // 真实外观页：明暗切换后取色器立即换皮肤，不用整页 Reload。
+        var settings = new Settings();
+        var appearanceContext = CreateContext(settings);
+        appearanceContext.Dark = true;
+        var appearancePage = new SettingsPageHost(
+            SettingsSectionCatalog.Find(SettingsSectionCatalog.AppearancePageId), appearanceContext);
+        CardColorPicker background = FindAll<CardColorPicker>(SectionBody(appearancePage, "appearance.background"))
+            .Single(picker => !picker.AllowEmpty);
+        Assert.True(background.Dark);
+
+        appearancePage.UpdateAppearance(false, settings.Style);
+        Assert.False(background.Dark);
+    });
+
+    [Fact]
+    public void RegisterColorSourceKeepsMirrorAndPartitionInSyncAndPersists() => RunSta(() =>
+    {
+        var window = (SettingsWindow)RuntimeHelpers.GetUninitializedObject(typeof(SettingsWindow));
+        var settings = new Settings();
+        settings.Style.Background = "#101010";
+
+        const BindingFlags Flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        Type windowType = typeof(SettingsWindow);
+        windowType.GetField("_working", Flags).SetValue(window, settings);
+        windowType.GetField("_settingsDark", Flags).SetValue(window, true);
+        // 无 XAML 的窗口实例没有 Title 初值；_suppress = LoadUi 期间的静默态，避免 UiChanged 去摸 Title。
+        windowType.GetField("_suppress", Flags).SetValue(window, true);
+
+        var panel = new WrapPanel();
+        windowType.GetField("ColorsPanel", Flags).SetValue(window, panel);
+        FieldInfo fieldsField = windowType.GetField("_colorFields", Flags);
+        Type colorFieldType = windowType.GetNestedType("ColorField", BindingFlags.NonPublic);
+        var fields = (System.Collections.IList)Activator.CreateInstance(
+            typeof(List<>).MakeGenericType(colorFieldType));
+        fieldsField.SetValue(window, fields);
+
+        windowType.GetMethod("BuildColorMirrors", Flags).Invoke(window, null);
+        Assert.Equal(15, fields.Count);
+
+        CardColorPicker mirror = panel.Children.OfType<CardColorPicker>()
+            .Single(row => string.Equals(row.Label, "背景色", StringComparison.Ordinal));
+        var picker = new CardColorPicker(null, "");
+        windowType.GetMethod("RegisterColorSource", Flags)
+            .Invoke(window, new object[] { "背景色", picker });
+
+        // 登记时按设置树补初值：镜像与分区取色器是同一份设置的两个视图。
+        Assert.Equal("#101010", picker.Value);
+        Assert.Equal("#101010", mirror.Value);
+
+        // 分区 → 镜像（用户改原位置的取色器）。
+        picker.InnerTextBox.Text = "#223344";
+        Assert.Equal("#223344", mirror.Value);
+
+        // 镜像 → 分区，并写进当时的工作副本（保存链路读的就是这棵树）。
+        mirror.InnerTextBox.Text = "#445566";
+        Assert.Equal("#445566", picker.Value);
+        Assert.Equal("#445566", settings.Style.Background);
+
+        // 重复登记只记 Warn，不接第二份事件、也不改第二个取色器。
+        var duplicate = new CardColorPicker(null, "");
+        windowType.GetMethod("RegisterColorSource", Flags)
+            .Invoke(window, new object[] { "背景色", duplicate });
+        Assert.Equal("", duplicate.Value);
+        duplicate.InnerTextBox.Text = "#778899";
+        Assert.Equal("#445566", mirror.Value);
+    });
+
+    [Fact]
     public void AppearanceContextWiresGlassStateAndContextRefresh() => RunSta(() =>
     {
         var window = (SettingsWindow)RuntimeHelpers.GetUninitializedObject(typeof(SettingsWindow));
@@ -2579,6 +2835,13 @@ public sealed class SettingsSectionsTests
     /// <summary>滑块所在横向 StackPanel 里的数字框（外观「高级」分区的 Slider↔TextBox 行）。</summary>
     static TextBox NumberBoxOf(Slider slider) =>
         ((StackPanel)slider.Parent).Children.OfType<TextBox>().Single();
+
+    /// <summary>按表单行标题取「滑块 + 数字框」；图片不透明度等多控件行也只取唯一滑块。</summary>
+    static (Slider Slider, TextBox Box) NumberRow(DependencyObject root, string label)
+    {
+        Slider slider = FindAll<Slider>(RowByLabel(root, label)).Single();
+        return (slider, NumberBoxOf(slider));
+    }
 
     /// <summary>
     /// 沿逻辑父链求「等效可见」：测试里没有窗口，<c>UIElement.IsVisible</c> 恒为 false，

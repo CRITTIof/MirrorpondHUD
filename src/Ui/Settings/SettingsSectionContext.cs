@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using MirrorpondHUD.Core;
 using MirrorpondHUD.Ui.Controls;
 
@@ -78,6 +79,26 @@ internal sealed class SettingsSectionContext
     public SettingsSectionVisibilityHub VisibilityHub { get; init; } = new();
 
     /// <summary>
+    /// 页内分区展开态登记（阶段 2 M4c 修复 round 1，I-2）：迁移前「等高线」嵌在「装饰」折叠组里，
+    /// 折叠装饰会连带收起等高线；同级化后必须由页宿主把展开态送回来，等高线分区才能恢复旧语义。
+    ///
+    /// 为什么是共享登记表而不是 context 上的两个标量委托：四个页宿主共用同一份上下文，
+    /// 标量会被后创建的页宿主覆盖；按分区 Id 登记后，任意页宿主都能查到自己的分区。
+    /// 未登记的分区按「展开」兜底，与页宿主默认全展开一致。
+    /// </summary>
+    public SettingsSectionExpansionHub ExpansionHub { get; init; } = new();
+
+    /// <summary>分区是否处于展开态（页宿主登记；未登记按展开兜底）。</summary>
+    public Func<string, bool> IsSectionExpanded => ExpansionHub.IsExpanded;
+
+    /// <summary>分区展开态变化（页宿主在 Expander 的 Expanded / Collapsed 上转发）。</summary>
+    public event Action<string, bool> SectionExpansionChanged
+    {
+        add => ExpansionHub.Changed += value;
+        remove => ExpansionHub.Changed -= value;
+    }
+
+    /// <summary>
     /// 分区里的「原位置颜色框」登记：外观页「配色方案」还有一组同名镜像行，需要双向同步。
     /// 模块在 <c>CreateView</c> 末尾把控件交给窗口（按镜像行标题匹配），窗口负责接线、
     /// 应用当前取色器皮肤并同步初值；未登记时镜像行直接读写设置树（未创建分区不丢设置）。
@@ -102,4 +123,40 @@ internal sealed class SettingsSectionVisibilityHub
 
     /// <summary>条件已变化，通知所有订阅者重新求值。</summary>
     public void Notify() => Changed?.Invoke(this, EventArgs.Empty);
+}
+
+/// <summary>
+/// 页内分区展开态登记（见 <see cref="SettingsSectionContext.ExpansionHub"/>）。
+///
+/// 页宿主在创建 <see cref="SettingsSectionHost"/> 后登记一个「当前是否展开」的探针，并在
+/// <c>Expanded</c> / <c>Collapsed</c> 时 <see cref="Notify"/>；分区只查询自己关心的分区 Id，
+/// 不持有别的分区实例。登记表与窗口同生命周期，不做注销也不会泄漏。
+/// </summary>
+internal sealed class SettingsSectionExpansionHub
+{
+    readonly Dictionary<string, Func<bool>> _probes = new(StringComparer.Ordinal);
+
+    /// <summary>分区展开态变化；参数：分区 Id、变化后的展开态。</summary>
+    public event Action<string, bool> Changed;
+
+    /// <summary>页宿主登记探针；同一 Id 重复登记时覆盖（一个 Id 只会有一个容器）。</summary>
+    public void Register(string id, Func<bool> isExpanded)
+    {
+        if (string.IsNullOrEmpty(id) || isExpanded is null) return;
+        _probes[id] = isExpanded;
+    }
+
+    /// <summary>分区是否展开；未登记（例如扁平分区 / 测试桩）按展开兜底。</summary>
+    public bool IsExpanded(string id)
+    {
+        if (string.IsNullOrEmpty(id)) return true;
+        return !_probes.TryGetValue(id, out Func<bool> probe) || probe();
+    }
+
+    /// <summary>展开态已变化，广播给订阅者；值从探针重新读取，避免事件参数与控件状态不同步。</summary>
+    public void Notify(string id)
+    {
+        if (string.IsNullOrEmpty(id)) return;
+        Changed?.Invoke(id, IsExpanded(id));
+    }
 }

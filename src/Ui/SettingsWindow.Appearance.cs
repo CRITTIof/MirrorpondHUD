@@ -504,7 +504,10 @@ public partial class SettingsWindow
         }
         catch (Exception ex)
         {
+            // 对话框失败不能静默退回 null：模块会把 null 当成「用户取消」，用户会以为点了没反应。
+            // 失败原因进日志，同时写状态行（StatusText 已由 XAML 初始化；PickImageFile 只会在窗口打开后调用）。
             Log.Warn($"选择背景图片失败: {ex.Message}");
+            if (StatusText is not null) StatusText.Text = "选择背景图片失败，详情见日志";
             return null;
         }
     }
