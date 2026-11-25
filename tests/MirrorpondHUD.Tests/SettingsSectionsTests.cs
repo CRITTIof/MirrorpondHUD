@@ -37,6 +37,8 @@ namespace MirrorpondHUD.Tests;
 /// M4b 外观页：<c>appearance.motion</c>（Order 60）与 <c>appearance.endfield</c>（70）接在 legacy 之后、
 /// 「高级」（100）之前；两分区只走 <c>AppearanceChanged</c>，并把 M4a 的 legacy 子树提取抽成
 /// <see cref="SettingsWindow.TryExtractLegacyTabContent"/> 直接验证成功 / 失败形状。
+/// M4c 外观页：背景（30）/ 装饰（40）/ 等高线（50）三个分区；背景图选择走宿主回调、配色镜像通过
+/// <c>RegisterColorSource</c> 登记，等高线随装饰纹样整段显隐并用外边距补回迁移前的嵌套组间距。
 /// 修复 round 1（I-1）：卡片面板不再嵌在「全局」Expander 里——页宿主把扁平分区直接平铺成同级节点，
 /// 折叠「全局」后卡片组仍可见；保存前校验改为遍历所有已迁页宿主。
 /// WPF 元素有线程亲和性，与 <see cref="SettingsFormProfileTests"/> 一样在 STA 线程里跑。
@@ -1251,7 +1253,7 @@ public sealed class SettingsSectionsTests
     // ==================== 外观页（M4a 高级 / M4b 动效 + 终末地视觉） ====================
 
     [Fact]
-    public void CatalogRegistersAppearancePageWithMotionEndfieldAndAdvanced()
+    public void CatalogRegistersAppearancePageWithSixSectionsInVisualOrder()
     {
         SettingsPageDefinition page = SettingsSectionCatalog.Find(SettingsSectionCatalog.AppearancePageId);
         Assert.NotNull(page);
@@ -1260,8 +1262,29 @@ public sealed class SettingsSectionsTests
         Assert.Equal("\uE1DD", page.IconGlyph);
 
         List<ISettingsSection> sections = page.Sections.Select(factory => factory(CreateContext())).ToList();
-        Assert.Equal(3, sections.Count);
+        Assert.Equal(6, sections.Count);
         Assert.Collection(sections,
+            section =>
+            {
+                Assert.Equal("appearance.background", section.Id);
+                Assert.Equal("背景", section.Title);
+                Assert.Equal(30, section.Order);
+                Assert.False(section.IsFlat);
+            },
+            section =>
+            {
+                Assert.Equal("appearance.decoration", section.Id);
+                Assert.Equal("装饰", section.Title);
+                Assert.Equal(40, section.Order);
+                Assert.False(section.IsFlat);
+            },
+            section =>
+            {
+                Assert.Equal("appearance.contour", section.Id);
+                Assert.Equal("等高线", section.Title);
+                Assert.Equal(50, section.Order);
+                Assert.False(section.IsFlat);
+            },
             section =>
             {
                 Assert.Equal("appearance.motion", section.Id);
@@ -1298,16 +1321,25 @@ public sealed class SettingsSectionsTests
         var page = new SettingsPageHost(
             SettingsSectionCatalog.Find(SettingsSectionCatalog.AppearancePageId), CreateContext(), legacy);
 
-        // 外观页仍是大段 legacy XAML：三个已迁分区必须排在 legacy 子树之后，且按 Order 升序，
-        // 与迁移前的「动效 → 终末地视觉 → 高级」页面顺序一致。
+        // 外观页仍是大段 legacy XAML：六个已迁分区必须排在 legacy 子树之后，且按 Order 升序，
+        // 与迁移前的「背景 → 装饰 → 等高线 → 动效 → 终末地视觉 → 高级」页面顺序一致。
         Assert.Same(legacy, page.Panel.Children[0]);
-        Assert.Equal(4, page.Panel.Children.Count);
-        Assert.Equal(new[] { "appearance.motion", "appearance.endfield", "appearance.advanced" },
+        Assert.Equal(7, page.Panel.Children.Count);
+        Assert.Equal(new[]
+                     {
+                         "appearance.background", "appearance.decoration", "appearance.contour",
+                         "appearance.motion", "appearance.endfield", "appearance.advanced",
+                     },
                      page.Sections.Select(host => host.Section.Id).ToArray());
         Assert.All(page.Sections, host => Assert.IsType<SettingsSectionHost>(host));
-        Assert.Same(page.Sections[0], page.Panel.Children[1]);
-        Assert.Same(page.Sections[1], page.Panel.Children[2]);
-        Assert.Same(page.Sections[2], page.Panel.Children[3]);
+        for (int i = 0; i < page.Sections.Count; i++)
+            Assert.Same(page.Sections[i], page.Panel.Children[i + 1]);
+
+        // 等高线迁移前嵌在「装饰」折叠组里：同级化后用外边距补回嵌套时多出的组间距，
+        // 这条几何契约直接锁住（页顶 / 中段 / 页底截图逐字节一致的另一半证据）。
+        var contour = (SettingsSectionHost)page.Sections
+            .Single(host => host.Section.Id == "appearance.contour");
+        Assert.Equal(new Thickness(0, -12, 0, 24), contour.Margin);
     });
 
     [Fact]
@@ -2048,6 +2080,408 @@ public sealed class SettingsSectionsTests
     });
 
     [Fact]
+    public void AppearanceBackgroundWritesBackReloadsAndPicksImage() => RunSta(() =>
+    {
+        var settings = new Settings();
+        settings.Style.Background = "#101110";
+        settings.Style.BackgroundOpacity = 0.5;
+        settings.Style.BackgroundImage = "";
+        settings.Style.ImageOpacity = 0.8;
+        settings.Style.ImageStretch = "Uniform";
+        settings.Style.CornerStyle = "Round";
+        settings.Overlay.CornerRadius = 7;
+        settings.Style.ProgressShape = "Auto";
+        settings.Style.RingShape = "Auto";
+        settings.Style.EdgeBar = false;
+        settings.Style.EdgeBarWidth = 3;
+        settings.Style.EdgeBarColor = "";
+        settings.Style.EdgeBarWipe = false;
+        settings.Overlay.Shadow = true;
+
+        int changes = 0;
+        int appearanceChanges = 0;
+        string status = null;
+        string seenCurrent = null;
+        var registered = new List<string>();
+        var context = CreateContext(settings,
+            changed: () => changes++,
+            appearanceChanged: () => appearanceChanges++,
+            status: text => status = text,
+            registerColor: (label, picker) => registered.Add(label),
+            pickImage: current =>
+            {
+                seenCurrent = current;
+                return @"C:\pics\bg.png";
+            });
+        var page = new SettingsPageHost(
+            SettingsSectionCatalog.Find(SettingsSectionCatalog.AppearancePageId), context);
+        DependencyObject background = SectionBody(page, "appearance.background");
+
+        CardColorPicker bgColor = FindAll<CardColorPicker>(background).Single(picker => !picker.AllowEmpty);
+        CardColorPicker edgeColor = FindAll<CardColorPicker>(background).Single(picker => picker.AllowEmpty);
+        Slider bgOpacity = FindAll<Slider>(background)
+            .Single(slider => Math.Abs(slider.Width - 260) < 0.1 && Math.Abs(slider.Maximum - 1) < 0.0001);
+        Slider imageOpacity = FindAll<Slider>(background)
+            .Single(slider => Math.Abs(slider.Width - 130) < 0.1);
+        Slider edgeWidth = SliderByRange(background, 1, 10);
+        Slider cornerRadius = SliderByRange(background, 0, 60);
+        TextBox imagePath = FindAll<TextBox>(background)
+            .Single(box => Math.Abs(box.Width - 320) < 0.1);
+        ComboBox stretch = FindAll<ComboBox>(background).Single(combo => combo.Items.OfType<ComboBoxItem>()
+            .Any(item => string.Equals(item.Tag as string, "Uniform", StringComparison.Ordinal)));
+        ComboBox cornerStyle = FindAll<ComboBox>(background).Single(combo => combo.Items.OfType<ComboBoxItem>()
+            .Any(item => string.Equals(item.Tag as string, "Cut", StringComparison.Ordinal)));
+        List<ComboBox> shapes = FindAll<ComboBox>(background).Where(combo =>
+            combo.Items.OfType<ComboBoxItem>().Any(item => string.Equals(item.Tag as string, "Segmented",
+                                                                         StringComparison.Ordinal))).ToList();
+        Assert.Equal(2, shapes.Count);
+        CardToggle edgeBar = ToggleByText(background, "边缘条");
+        CardToggle edgeWipe = ToggleByText(background, "擦入出场");
+        CardToggle shadow = ToggleByText(background, "显示投影");
+
+        // 初始装载：控件跟随设置树。
+        Assert.Equal("#101110", bgColor.Value);
+        Assert.Equal(0.5, bgOpacity.Value);
+        Assert.Equal(0.8, imageOpacity.Value);
+        Assert.Equal(1, stretch.SelectedIndex);   // Uniform
+        Assert.Equal(7, cornerRadius.Value);
+        Assert.False(edgeBar.IsChecked);
+        Assert.False(edgeWipe.IsEnabled);
+        Assert.True(shadow.IsChecked);
+        Assert.False(EffectiveVisible(stretch));   // 没填背景图时选项组收起
+
+        // 背景色 / 不透明度 / 图片路径 / 拉伸 / 图片不透明度 → 写回 Style。
+        bgColor.InnerTextBox.Text = "#223344";
+        Assert.Equal("#223344", settings.Style.Background);
+        bgOpacity.Value = 0.75;
+        Assert.Equal(0.75, settings.Style.BackgroundOpacity);
+        imagePath.Text = "assets/bg.png";
+        Assert.Equal("assets/bg.png", settings.Style.BackgroundImage);
+        Assert.True(EffectiveVisible(stretch));    // 填了路径后展开
+        stretch.SelectedIndex = 2;
+        Assert.Equal("Fill", settings.Style.ImageStretch);
+        imageOpacity.Value = 0.4;
+        Assert.Equal(0.4, settings.Style.ImageOpacity);
+
+        // 选择 / 清除：对话框归宿主，模块只拿结果；当前路径作为初始目录参数传回去。
+        Button choose = FindAll<Button>(background)
+            .Single(button => button.Content as string == "选择…" && button.Parent is not CardColorPicker);
+        choose.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent, choose));
+        Assert.Equal("assets/bg.png", seenCurrent);
+        Assert.Equal(@"C:\pics\bg.png", imagePath.Text);
+        Assert.Equal(@"C:\pics\bg.png", settings.Style.BackgroundImage);
+        Assert.Contains("已选择背景图片", status);
+
+        Button clear = FindAll<Button>(background).Single(button => button.Content as string == "清除");
+        clear.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent, clear));
+        Assert.Equal("", imagePath.Text);
+        Assert.Equal("", settings.Style.BackgroundImage);
+        Assert.Contains("已清除背景图片", status);
+        Assert.False(EffectiveVisible(stretch));
+
+        // 角处理 / 进度条 / 圆环 / 边缘条 / 投影 → 写回 Style / Overlay。
+        cornerStyle.SelectedIndex = 1;
+        Assert.Equal("Cut", settings.Style.CornerStyle);
+        cornerRadius.Value = 18;
+        Assert.Equal(18, settings.Overlay.CornerRadius);
+        shapes[0].SelectedIndex = 3;
+        shapes[1].SelectedIndex = 2;
+        Assert.Equal("Segmented", settings.Style.ProgressShape);
+        Assert.Equal("Round", settings.Style.RingShape);
+        edgeBar.IsChecked = true;
+        Assert.True(settings.Style.EdgeBar);
+        Assert.True(edgeWipe.IsEnabled);
+        edgeWipe.IsChecked = true;
+        Assert.True(settings.Style.EdgeBarWipe);
+        edgeWidth.Value = 5;
+        Assert.Equal(5, settings.Style.EdgeBarWidth);
+        edgeColor.InnerTextBox.Text = "#445566";
+        Assert.Equal("#445566", settings.Style.EdgeBarColor);
+        shadow.IsChecked = false;
+        Assert.False(settings.Overlay.Shadow);
+
+        // 外观字段只走 AppearanceChanged，不叠加 Changed（阶段 2 修复 C-1）。
+        Assert.Equal(0, changes);
+        Assert.True(appearanceChanges > 0);
+
+        // 系统亚克力 → 角处理整行灰掉并显示提示；毛玻璃在「高级」分区，跨分区走 VisibilityHub。
+        settings.Style.Acrylic = true;
+        settings.Style.GlassMode = "System";
+        context.VisibilityHub.Notify();
+        CardFormRow cornerRow = RowByLabel(background, "角处理");
+        TextBlock cornerHint = FindAll<TextBlock>(background)
+            .Single(block => block.Text.Contains("系统亚克力"));
+        Assert.False(cornerRow.IsEnabled);
+        Assert.Equal(0.55, cornerRow.Opacity);
+        Assert.True(EffectiveVisible(cornerHint));
+
+        settings.Style.Acrylic = false;
+        context.VisibilityHub.Notify();
+        Assert.True(cornerRow.IsEnabled);
+        Assert.Equal(1.0, cornerRow.Opacity);
+        Assert.False(EffectiveVisible(cornerHint));
+
+        // 配色镜像登记：背景色 / 边缘条颜色（窗口按标题接双向同步）。
+        Assert.Contains("背景色", registered);
+        Assert.Contains("边缘条颜色", registered);
+
+        // Reload（保存换副本 / 恢复默认 / 导入主题）：控件跟随新树，旧树不变。
+        var next = new Settings();
+        next.Style.Background = "#010203";
+        next.Style.BackgroundOpacity = 0.2;
+        next.Style.BackgroundImage = "next.png";
+        next.Style.ImageOpacity = 0.3;
+        next.Style.ImageStretch = "None";
+        next.Style.CornerStyle = "Cut";
+        next.Overlay.CornerRadius = 30;
+        next.Style.ProgressShape = "Round";
+        next.Style.RingShape = "Square";
+        next.Style.EdgeBar = true;
+        next.Style.EdgeBarWidth = 8;
+        next.Style.EdgeBarColor = "#AABBCC";
+        next.Style.EdgeBarWipe = true;
+        next.Overlay.Shadow = true;
+        page.Reload(next);
+
+        Assert.Equal("#010203", bgColor.Value);
+        Assert.Equal(0.2, bgOpacity.Value);
+        Assert.Equal("next.png", imagePath.Text);
+        Assert.Equal(0.3, imageOpacity.Value);
+        Assert.Equal(3, stretch.SelectedIndex);
+        Assert.Equal(1, cornerStyle.SelectedIndex);
+        Assert.Equal(30, cornerRadius.Value);
+        Assert.Equal(2, shapes[0].SelectedIndex);
+        Assert.Equal(1, shapes[1].SelectedIndex);
+        Assert.True(edgeBar.IsChecked);
+        Assert.Equal(8, edgeWidth.Value);
+        Assert.Equal("#AABBCC", edgeColor.Value);
+        Assert.True(edgeWipe.IsChecked);
+        Assert.True(shadow.IsChecked);
+        Assert.Equal("#223344", settings.Style.Background);   // 旧树保持原值
+
+        // Reload 后继续编辑必须写进新树，而不是保存前的旧树。
+        bgColor.InnerTextBox.Text = "#0A0B0C";
+        Assert.Equal("#0A0B0C", next.Style.Background);
+        Assert.Equal("#223344", settings.Style.Background);
+
+        Assert.Null(page.Validate(next));
+    });
+
+    [Fact]
+    public void AppearanceBackgroundWithoutPickerShowsStatusInsteadOfCrashing() => RunSta(() =>
+    {
+        var settings = new Settings();
+        string status = null;
+        var page = new SettingsPageHost(
+            SettingsSectionCatalog.Find(SettingsSectionCatalog.AppearancePageId),
+            CreateContext(settings, status: text => status = text));
+        DependencyObject background = SectionBody(page, "appearance.background");
+
+        Button choose = FindAll<Button>(background)
+            .Single(button => button.Content as string == "选择…" && button.Parent is not CardColorPicker);
+        choose.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent, choose));
+
+        Assert.Contains("不支持选择背景图片", status);
+        // 没有回调时绝不写树：用户不会以为选成功了。
+        Assert.Equal("", settings.Style.BackgroundImage);
+    });
+
+    [Fact]
+    public void AppearanceDecorationWritesBackReloadsAndTogglesContour() => RunSta(() =>
+    {
+        var settings = new Settings();
+        settings.Style.Success = "#112233";
+        settings.Style.Warning = "";
+        settings.Style.Progress = "#445566";
+        settings.Style.Decoration = "Contour";
+        settings.Style.DecorationDensity = 0.8;
+
+        int changes = 0;
+        int appearanceChanges = 0;
+        var registered = new List<string>();
+        var context = CreateContext(settings,
+            changed: () => changes++,
+            appearanceChanged: () => appearanceChanges++,
+            registerColor: (label, picker) => registered.Add(label));
+        var page = new SettingsPageHost(
+            SettingsSectionCatalog.Find(SettingsSectionCatalog.AppearancePageId), context);
+        DependencyObject decoration = SectionBody(page, "appearance.decoration");
+
+        CardColorPicker success = FindAll<CardColorPicker>(decoration)
+            .Single(picker => picker.Hint.StartsWith("空 = 沿用", StringComparison.Ordinal));
+        CardColorPicker warning = FindAll<CardColorPicker>(decoration)
+            .Single(picker => picker.Hint.StartsWith("空 = 前景色", StringComparison.Ordinal));
+        CardColorPicker progress = FindAll<CardColorPicker>(decoration)
+            .Single(picker => picker.Hint.StartsWith("空 = 跟随", StringComparison.Ordinal));
+        ComboBox combo = FindAll<ComboBox>(decoration).Single();
+        Slider density = SliderByRange(decoration, 0, 2);
+        CardFormRow densityRow = RowByLabel(decoration, "纹样密度");
+        var contourHost = (SettingsSectionHost)page.Sections
+            .Single(host => host.Section.Id == "appearance.contour");
+
+        // 初始：等高线纹样 → 密度行收起、等高线分区显示。
+        Assert.Equal("Contour", settings.Style.Decoration);
+        Assert.Equal(0.8, density.Value);
+        Assert.False(EffectiveVisible(densityRow));
+        Assert.Equal(Visibility.Visible, contourHost.Visibility);
+        Assert.Equal("#112233", success.Value);
+        Assert.Equal("", warning.Value);
+        Assert.Equal("#445566", progress.Value);
+        Assert.NotNull(warning.EmptyPreviewBrush);   // 空 = 前景色 90% 的派生预览
+
+        // 颜色写回。
+        success.InnerTextBox.Text = "#AABBCC";
+        Assert.Equal("#AABBCC", settings.Style.Success);
+        warning.InnerTextBox.Text = "#DDEEFF";
+        Assert.Equal("#DDEEFF", settings.Style.Warning);
+        progress.InnerTextBox.Text = "#123123";
+        Assert.Equal("#123123", settings.Style.Progress);
+
+        // 纹样 / 密度写回；切到普通纹样时密度行展开、等高线分区收起。
+        combo.SelectedIndex = 1;
+        Assert.Equal("Grid", settings.Style.Decoration);
+        Assert.True(EffectiveVisible(densityRow));
+        Assert.Equal(Visibility.Collapsed, contourHost.Visibility);
+        density.Value = 1.5;
+        Assert.Equal(1.5, settings.Style.DecorationDensity);
+
+        // 切回等高线：密度行收起、等高线分区重新出现。
+        combo.SelectedIndex = 5;
+        Assert.Equal("Contour", settings.Style.Decoration);
+        Assert.False(EffectiveVisible(densityRow));
+        Assert.Equal(Visibility.Visible, contourHost.Visibility);
+
+        Assert.Equal(0, changes);
+        Assert.True(appearanceChanges > 0);
+        Assert.Contains("成功色", registered);
+        Assert.Contains("警告色", registered);
+        Assert.Contains("进度条颜色", registered);
+
+        // Reload：新树回填，旧树不变；显隐按新树的纹样重算。
+        var next = new Settings();
+        next.Style.Success = "";
+        next.Style.Warning = "#010203";
+        next.Style.Progress = "";
+        next.Style.Decoration = "None";
+        next.Style.DecorationDensity = 1.25;
+        page.Reload(next);
+
+        Assert.Equal("", success.Value);
+        Assert.Equal("#010203", warning.Value);
+        Assert.Equal("", progress.Value);
+        Assert.Equal(0, combo.SelectedIndex);   // None
+        Assert.Equal(1.25, density.Value);
+        Assert.True(EffectiveVisible(densityRow));
+        Assert.Equal(Visibility.Collapsed, contourHost.Visibility);
+        Assert.Equal("#AABBCC", settings.Style.Success);   // 旧树保持原值
+
+        // Reload 后继续编辑写新树。
+        warning.InnerTextBox.Text = "#0F0F0F";
+        Assert.Equal("#0F0F0F", next.Style.Warning);
+        Assert.Equal("#DDEEFF", settings.Style.Warning);
+
+        Assert.Null(page.Validate(next));
+    });
+
+    [Fact]
+    public void AppearanceContourWritesBackReloadsAndFollowsDecoration() => RunSta(() =>
+    {
+        var settings = new Settings();
+        settings.Style.Decoration = "Contour";
+        settings.Style.ContourLevels = 12;
+        settings.Style.ContourEvening = 0.72;
+        settings.Style.ContourRelief = 1.0;
+        settings.Style.ContourSmooth = 2;
+        settings.Style.ContourMinLoopArea = 26;
+
+        int changes = 0;
+        int appearanceChanges = 0;
+        var context = CreateContext(settings,
+            changed: () => changes++,
+            appearanceChanged: () => appearanceChanges++);
+        var page = new SettingsPageHost(
+            SettingsSectionCatalog.Find(SettingsSectionCatalog.AppearancePageId), context);
+        DependencyObject contour = SectionBody(page, "appearance.contour");
+        var contourHost = (SettingsSectionHost)page.Sections
+            .Single(host => host.Section.Id == "appearance.contour");
+        DependencyObject decoration = SectionBody(page, "appearance.decoration");
+        ComboBox decorationCombo = FindAll<ComboBox>(decoration).Single();
+        CardFormRow densityRow = RowByLabel(decoration, "纹样密度");
+
+        Slider levels = SliderByRange(contour, 3, 48);
+        Slider evening = SliderByRange(contour, 0, 1);
+        Slider relief = SliderByRange(contour, 0.2, 4.0);
+        Slider smooth = SliderByRange(contour, 0, 6);
+        Slider minLoop = SliderByRange(contour, 0, 5000);
+
+        // 初始装载 + 几何契约（嵌套改同级后的间距补偿）。
+        Assert.Equal(12, levels.Value);
+        Assert.Equal(0.72, evening.Value);
+        Assert.Equal(1.0, relief.Value);
+        Assert.Equal(2, smooth.Value);
+        Assert.Equal(26, minLoop.Value);
+        Assert.Equal(new Thickness(0, -12, 0, 24), contourHost.Margin);
+        Assert.Equal(Visibility.Visible, contourHost.Visibility);
+
+        // 五个参数 → 写回 Style（按旧 ReadUi 取整：整数 / 两位小数）。
+        levels.Value = 40;
+        Assert.Equal(40, settings.Style.ContourLevels);
+        evening.Value = 0.33;
+        Assert.Equal(0.33, settings.Style.ContourEvening);
+        relief.Value = 2.75;
+        Assert.Equal(2.75, settings.Style.ContourRelief);
+        smooth.Value = 4;
+        Assert.Equal(4, settings.Style.ContourSmooth);
+        minLoop.Value = 4321;
+        Assert.Equal(4321, settings.Style.ContourMinLoopArea);
+        Assert.Equal(0, changes);
+        Assert.True(appearanceChanges > 0);
+
+        // 数字框延迟提交：保存前收下，不额外触发标脏。
+        int appearanceBeforeCommit = appearanceChanges;
+        NumberBoxOf(levels).Text = "20.6";
+        page.CommitPendingEdits();
+        Assert.Equal(21, settings.Style.ContourLevels);   // 写回按旧 ReadUi 取整
+        Assert.Equal(20.6, levels.Value);                 // 滑块本身不吸附
+        Assert.Equal("21", NumberBoxOf(levels).Text);
+        Assert.Equal(appearanceBeforeCommit, appearanceChanges);
+
+        // 装饰纹样切走 → 等高线分区整段收起、密度行出现；切回后恢复。
+        decorationCombo.SelectedIndex = 0;
+        Assert.Equal("None", settings.Style.Decoration);
+        Assert.Equal(Visibility.Collapsed, contourHost.Visibility);
+        Assert.True(EffectiveVisible(densityRow));
+        decorationCombo.SelectedIndex = 5;
+        Assert.Equal("Contour", settings.Style.Decoration);
+        Assert.Equal(Visibility.Visible, contourHost.Visibility);
+        Assert.False(EffectiveVisible(densityRow));
+
+        // Reload：新树回填，旧树不变。
+        var next = new Settings();
+        next.Style.Decoration = "Contour";
+        next.Style.ContourLevels = 36;
+        next.Style.ContourEvening = 0.2;
+        next.Style.ContourRelief = 3.5;
+        next.Style.ContourSmooth = 5;
+        next.Style.ContourMinLoopArea = 1234;
+        page.Reload(next);
+
+        Assert.Equal(36, levels.Value);
+        Assert.Equal(0.2, evening.Value);
+        Assert.Equal(3.5, relief.Value);
+        Assert.Equal(5, smooth.Value);
+        Assert.Equal(1234, minLoop.Value);
+        Assert.Equal(21, settings.Style.ContourLevels);   // 旧树保持原值
+
+        // Reload 后继续编辑写新树。
+        levels.Value = 8;
+        Assert.Equal(8, next.Style.ContourLevels);
+        Assert.Equal(21, settings.Style.ContourLevels);
+
+        Assert.Null(page.Validate(next));
+    });
+
+    [Fact]
     public void AppearanceContextWiresGlassStateAndContextRefresh() => RunSta(() =>
     {
         var window = (SettingsWindow)RuntimeHelpers.GetUninitializedObject(typeof(SettingsWindow));
@@ -2174,7 +2608,9 @@ public sealed class SettingsSectionsTests
     static SettingsSectionContext CreateContext(Settings settings = null, Action changed = null,
                                                 Action appearanceChanged = null, Action<string> status = null,
                                                 ISettingsDeviceSource devices = null, Action clearKeys = null,
-                                                Action refreshContext = null, Func<GlassRuntimeState> glassState = null) => new()
+                                                Action refreshContext = null, Func<GlassRuntimeState> glassState = null,
+                                                Action<string, CardColorPicker> registerColor = null,
+                                                Func<string, string> pickImage = null) => new()
     {
         Settings = settings ?? new Settings(),
         Dark = true,
@@ -2187,6 +2623,8 @@ public sealed class SettingsSectionsTests
         OnPosition = (_, _, _) => { },
         ClearKeys = clearKeys,
         Devices = devices ?? new StubDeviceSource(),
+        RegisterColorSource = registerColor,
+        PickImageFile = pickImage,
     };
 
     sealed class StubDeviceSource : ISettingsDeviceSource

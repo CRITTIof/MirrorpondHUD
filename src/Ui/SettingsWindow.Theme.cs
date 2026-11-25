@@ -427,7 +427,6 @@ public partial class SettingsWindow
         }
 
         UpdateSwatches();
-        UpdateDecorationUiState();
         UpdateContextUiState();
         // 圆角令牌可能变了：边框裁切与卡片编辑器标题圆角同源，一起重算（几何已复用，不重建）。
         UpdateFrameClip();
@@ -451,7 +450,6 @@ public partial class SettingsWindow
     void PushAppearanceControls()
     {
         StyleSettings style = _working.Style;
-        OverlaySettings overlay = _working.Overlay ?? new OverlaySettings();
         BehaviorSettings behavior = _working.Behavior ?? new BehaviorSettings();
 
         bool wasApplyingTheme = _applyingTheme;
@@ -502,9 +500,11 @@ public partial class SettingsWindow
         string align = Settings.NormalizeCardAlign(style.CardAlign);
         CardAlignCombo.SelectedIndex = align == "Left" ? 1 : align == "Right" ? 2 : 0;
 
-        // 毛玻璃（外观·高级分区）已迁走：玻璃值属于外观，换主题 / 还原默认外观会整块替换
-        // <c>_working.Style</c>，因此这里把新树转发给页宿主重读；模块控件由它自己刷新。
-        // 这里不逐控件设置玻璃，避免窗口和模块各持一份状态（阶段 2 M4a）。
+        // 玻璃（高级）、动效 / 终末地视觉（M4b）、背景 / 装饰 / 等高线（M4c）都已迁进分区：
+        // 换主题 / 还原默认外观会整块替换 <c>_working.Style</c>，这里把新树转发给页宿主重读；
+        // 模块控件由它自己刷新，窗口和模块不各持一份状态（阶段 2 M4a）。
+        // 先同步明暗 / 外观令牌：分区里的取色器要在 Reload 时套用新的皮肤。
+        SyncSectionAppearance();
         _appearancePage?.Reload(_working);
 
         CliSettings cli = _working.Cli ?? new CliSettings();
@@ -517,42 +517,16 @@ public partial class SettingsWindow
         IconScaleSlider.Value = style.IconScale;
         BoldCheck.IsChecked = style.Bold;
         FgBox.Text = style.Foreground;
-        BgBox.Text = style.Background;
-        BgOpacitySlider.Value = style.BackgroundOpacity;
         AlignCombo.SelectedIndex = AlignmentIndex(style.TextAlignment);
         PaddingSlider.Value = style.Padding;
         LineHeightSlider.Value = style.LineHeight;
-        CornerSlider.Value = overlay.CornerRadius;
-        CornerStyleCombo.SelectedIndex = string.Equals(style.CornerStyle, "Cut", StringComparison.OrdinalIgnoreCase) ? 1 : 0;
-        ProgressShapeCombo.SelectedIndex = ShapeIndex(style.ProgressShape);
-        RingShapeCombo.SelectedIndex = ShapeIndex(style.RingShape);
-        EdgeBarCheck.IsChecked = style.EdgeBar;
-        EdgeBarWidthSlider.Value = style.EdgeBarWidth;
-        EdgeBarWidthValue.Text = style.EdgeBarWidth.ToString("0", System.Globalization.CultureInfo.InvariantCulture);
-        EdgeBarColorBox.Text = style.EdgeBarColor ?? "";
-        EdgeBarWipeCheck.IsChecked = style.EdgeBarWipe;
-        EdgeBarWipeCheck.IsEnabled = style.EdgeBar;
-        ProgressColorBox.Text = style.Progress ?? "";
-        ShadowCheck.IsChecked = overlay.Shadow;
         MonoReadoutsCheck.IsChecked = style.MonoReadouts;
-        // 动效 / 终末地视觉已迁到 appearance.motion / appearance.endfield：外观包导入后由
-        // _appearancePage.Reload 统一重读新树（与毛玻璃同一口径），这里不再逐控件设置。
-        DecorationCombo.SelectedIndex = DecorationIndex(style.Decoration);
-        DecorationDensitySlider.Value = style.DecorationDensity;
-        ContourLevelsSlider.Value = style.ContourLevels;
-        ContourEveningSlider.Value = style.ContourEvening;
-        ContourReliefSlider.Value = style.ContourRelief;
-        ContourSmoothSlider.Value = style.ContourSmooth;
-        ContourMinLoopSlider.Value = style.ContourMinLoopArea;
-        SuccessColorBox.Text = style.Success ?? "";
-        WarningColorBox.Text = style.Warning ?? "";
+        // 背景 / 装饰 / 等高线、动效 / 终末地视觉与毛玻璃都已迁到分区：换外观包后由
+        // _appearancePage.Reload 统一重读新树，这里不再逐控件设置。
 
         OutlineCheck.IsChecked = style.TextOutline;
         OutlineColorBox.Text = style.OutlineColor;
         OutlineSlider.Value = style.OutlineThickness;
-        ImagePathBox.Text = style.BackgroundImage ?? "";
-        ImageOpacitySlider.Value = style.ImageOpacity;
-        StretchCombo.SelectedIndex = StretchIndex(style.ImageStretch);
         // 固定宽度输入行已随行为·窗口分区迁走；这里只做外观级轻量刷新，不整页 Reload ——
         // Reload 会用旧值覆盖用户尚未失焦的 X/Y / 固定宽度输入，并重跑显示器枚举（阶段 2 修复 I-2）。
         _behaviorPage?.RefreshAppearance(style);
@@ -581,17 +555,14 @@ public partial class SettingsWindow
         style.IconScale = Math.Round(IconScaleSlider.Value, 2);
         style.Bold = BoldCheck.IsChecked == true;
         style.Foreground = (FgBox.Text ?? "").Trim();
-        style.Background = (BgBox.Text ?? "").Trim();
-        style.BackgroundOpacity = BgOpacitySlider.Value;
+        // 背景颜色 / 不透明度 / 圆角 / 投影已由 appearance.background 分区即时写回设置树，
+        // 这里不再从已迁走的控件抄一遍。
         style.TextAlignment = AlignmentTag();
         style.Padding = Math.Round(PaddingSlider.Value);
         style.LineHeight = Math.Round(LineHeightSlider.Value);
         style.TextOutline = OutlineCheck.IsChecked == true;
         style.OutlineColor = (OutlineColorBox.Text ?? "").Trim();
         style.OutlineThickness = Math.Round(OutlineSlider.Value, 2);
-
-        _working.Overlay.CornerRadius = Math.Round(CornerSlider.Value);
-        _working.Overlay.Shadow = ShadowCheck.IsChecked == true;
     }
 
     /// <summary>
@@ -802,8 +773,6 @@ public partial class SettingsWindow
         _previewBgTimer.Start();
     }
 
-    void CornerStyleChanged(object sender, SelectionChangedEventArgs e) => UiChanged();
-
     /// <summary>
     /// 「重置」把预览底色恢复成默认深蓝。程序化写值不会触发 CardColorPicker.ValueChanged
     /// （那是用户操作专用事件），所以显式调用同一处理：写树、判脏、防抖刷新设置页资源；
@@ -815,11 +784,6 @@ public partial class SettingsWindow
         ThemePreviewBgChanged("#0B1020");
         LoadColorFields();
     }
-
-    /// <summary>全局进度条 / 圆环形状下拉：只改 Style 字符串，由卡片控件在下次绘制时读取。</summary>
-    void ProgressShapeChanged(object sender, SelectionChangedEventArgs e) => UiChanged();
-
-    void RingShapeChanged(object sender, SelectionChangedEventArgs e) => UiChanged();
 
     // ==================== 卡片内部：AI 对话 ====================
     // （历史分区注释保留：那一节的输入框加密逻辑已迁到 CardEditor.cs。）

@@ -7,9 +7,10 @@ namespace MirrorpondHUD.Ui;
 /// 设置页分区注册表（设计 §5.3 / §6.3）。显式列出每个页的分区工厂，不从反射扫描：
 /// 反射会让「新增模块忘了注册」变成静默不可见，而显式列表在编译期就能发现类型被删 / 改名。
 ///
-/// 当前注册行为页（M1 试点）、热键页（M2）、数据源页（M3）与外观页（M4b：已迁「动效」「终末地视觉」
-/// 「高级」三个分区）；外观页其余 8 个分区仍是 TabItem 里的 legacy XAML，由窗口提取后作为页宿主的
-/// legacy 子树。内容页继续走 legacy XAML + <see cref="SettingsLegacySections"/>。
+/// 当前注册行为页（M1 试点）、热键页（M2）、数据源页（M3）与外观页（M4c：已迁「背景」「装饰」
+/// 「等高线」「动效」「终末地视觉」「高级」六个分区）；外观页其余 5 个分区仍是 TabItem 里的
+/// legacy XAML，由窗口提取后作为页宿主的 legacy 子树。内容页继续走 legacy XAML +
+/// <see cref="SettingsLegacySections"/>。
 /// </summary>
 internal static class SettingsSectionCatalog
 {
@@ -47,14 +48,18 @@ internal static class SettingsSectionCatalog
     }
 
     /// <summary>
-    /// 外观页自下而上迁移（M4a → M4b）：已迁「高级」（Order 100）、「动效」（60）与「终末地视觉」（70）。
-    /// 三者都曾排在页面 StackPanel 尾部；Order 60 / 70 / 100 保证它们仍按迁移前顺序接在 legacy 之后
-    /// （动效在终末地之前、终末地在高级之前），后续新迁分区按 10 的间隔插入即可。
+    /// 外观页自下而上迁移（M4a → M4c）：已迁「背景」（30）、「装饰」（40）、「等高线」（50）、
+    /// 「动效」（60）、「终末地视觉」（70）与「高级」（100）。它们都曾排在页面 StackPanel 尾部；
+    /// Order 按迁移前页面顺序递增，保证仍接在 legacy 之后（背景 → 装饰 → 等高线 → 动效 →
+    /// 终末地 → 高级），后续新迁分区按 10 的间隔插入即可。
     /// </summary>
     static SettingsPageDefinition CreateAppearancePage() => new(
         AppearancePageId,
         "外观",
         "\uE1DD",
+        _ => new AppearanceBackgroundSection(),
+        _ => new AppearanceDecorationSection(),
+        _ => new AppearanceContourSection(),
         _ => new AppearanceMotionSection(),
         _ => new AppearanceEndfieldSection(),
         _ => new AppearanceAdvancedSection());

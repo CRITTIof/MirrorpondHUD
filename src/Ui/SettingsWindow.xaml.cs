@@ -441,44 +441,22 @@ public partial class SettingsWindow : Window
         // 颜色输入已由 CardColorPicker 自己校验 / 标红 / 归一化：这里只订阅「值真的变了」用于标脏，
         // 原来每个控件各挂一条 ValidateColorBox 的写法随旧颜色行一起删除。
         FgBox.ValueChanged += _ => UiChanged();
-        BgBox.ValueChanged += _ => UiChanged();
         // 预览底色除了标脏还要改写设置页资源（防抖见 Theme.cs），事件在那边单独处理。
         ThemePreviewBgBox.ValueChanged += ThemePreviewBgChanged;
-        BgOpacitySlider.ValueChanged += (s, e) => UiChanged();
         IconScaleSlider.ValueChanged += (s, e) => UiChanged();
         FontFilterBox.TextChanged += (s, e) => FilterFonts(FontFilterBox.Text);
         AlignCombo.SelectionChanged += (s, e) => UiChanged();
         PaddingSlider.ValueChanged += (s, e) => UiChanged();
         LineHeightSlider.ValueChanged += (s, e) => UiChanged();
-        CornerSlider.ValueChanged += (s, e) => UiChanged();
-        EdgeBarCheck.Checked += (s, e) => { UiChanged(); EdgeBarWipeCheck.IsEnabled = true; };
-        EdgeBarCheck.Unchecked += (s, e) => { UiChanged(); EdgeBarWipeCheck.IsEnabled = false; };
-        EdgeBarWipeCheck.Checked += (s, e) => UiChanged();
-        EdgeBarWipeCheck.Unchecked += (s, e) => UiChanged();
-        EdgeBarWidthSlider.ValueChanged += (s, e) => UiChanged();
-        EdgeBarColorBox.ValueChanged += _ => UiChanged();
-        ProgressColorBox.ValueChanged += _ => UiChanged();
-        ShadowCheck.Checked += (s, e) => UiChanged();
-        ShadowCheck.Unchecked += (s, e) => UiChanged();
         MonoReadoutsCheck.Checked += (s, e) => UiChanged();
         MonoReadoutsCheck.Unchecked += (s, e) => UiChanged();
-        DecorationCombo.SelectionChanged += (s, e) => { UiChanged(); UpdateDecorationUiState(); };
-        DecorationDensitySlider.ValueChanged += (s, e) => UiChanged();
-        ContourLevelsSlider.ValueChanged += (s, e) => UiChanged();
-        ContourEveningSlider.ValueChanged += (s, e) => UiChanged();
-        ContourReliefSlider.ValueChanged += (s, e) => UiChanged();
-        ContourSmoothSlider.ValueChanged += (s, e) => UiChanged();
-        ContourMinLoopSlider.ValueChanged += (s, e) => UiChanged();
-        SuccessColorBox.ValueChanged += _ => UiChanged();
-        WarningColorBox.ValueChanged += _ => UiChanged();
 
+        // 背景 / 装饰 / 等高线的控件与事件已随分区迁走（阶段 2 M4c）：模块直接写回设置树
+        // 并调 context.AppearanceChanged，窗口不再持有这些控件。
         OutlineCheck.Checked += (s, e) => { UiChanged(); UpdateContextUiState(); };
         OutlineCheck.Unchecked += (s, e) => { UiChanged(); UpdateContextUiState(); };
         OutlineColorBox.ValueChanged += _ => UiChanged();
         OutlineSlider.ValueChanged += (s, e) => UiChanged();
-        ImagePathBox.TextChanged += (s, e) => { UiChanged(); UpdateContextUiState(); };
-        ImageOpacitySlider.ValueChanged += (s, e) => UiChanged();
-        StretchCombo.SelectionChanged += (s, e) => UiChanged();
     }
 
     public bool Reload(Settings live)

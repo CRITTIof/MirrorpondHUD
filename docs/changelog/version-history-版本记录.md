@@ -1474,13 +1474,24 @@ P2 87 项与 P3 62 项覆盖玻璃线程、媒体状态机、文本布局、插�
   （旧页这两个输入框没有事件订阅，只在保存 `ReadUi` 时读取）；经旧 `SettingsWindow.xaml.cs` 逐条核对，
   启动动画 / 减少动效 / 整体动效 / 滑入方向 / 光标样式 / 光标闪烁与全部动效 `Style.*` 仍走 `AppearanceChanged`；
   脉冲 / 扫描线粗细行补 `IsEnabled` 跟随循环可用性；数字框提交逻辑抽 `ApplyNumberText` 公共方法。
+- M4c：外观页新增 `appearance.background`（背景 / 30）、`appearance.decoration`（装饰 / 40）与
+  `appearance.contour`（等高线 / 50）。背景分区接管背景色 / 不透明度 / 图片路径与选择清除 / 拉伸 /
+  图片不透明度 / 角处理（系统亚克力灰掉 + 提示）/ 进度条与圆环形状 / 边缘条 / 投影；装饰分区接管
+  成功 / 警告 / 进度条颜色、纹样与密度；等高线分区接管级数 / 均衡 / 起伏 / 平滑 / 最小闭合环。
+  三个分区只写当前工作副本并走 `AppearanceChanged`，数字框提交不标脏；旧 `UpdateDecorationUiState`
+  拆成装饰分区的密度行显隐与等高线分区的 `ISettingsSectionVisibility`，由 `VisibilityHub` 联动；
+  等高线迁移前嵌在「装饰」组里，用 `ISettingsSectionHostMargin(0,-12,0,24)` 补回嵌套组间距。
+  窗口删除对应 Load/Read、事件、`PickBackgroundImageClick` / `ClearBackgroundImageClick`、
+  `UpdateDecorationUiState` 与 `PushAppearanceControls` 逐控件回填；新增 `context.RegisterColorSource`
+  让分区里的原位置取色器与「配色方案」镜像行双向同步，`context.PickImageFile` 把文件对话框留在宿主。
+  外观 XAML 删除「背景」「装饰」「等高线」三段（裸 CheckBox 7→4）。
 
 ### 版本与验证
 
 - 宿主 **2.51.1**；账号卡 1.7.0，歌词 1.4.0，数据 1.2.0，音频 1.0.0。
-- `dotnet build -c Release` 0 警告 0 错误；`--selftest --isolated` 退出 0；TestRunner 135/135；
-  `dotnet format --verify-no-changes` 通过；空 catch 27/27；控件棘轮 7/0/0（外观「动效 / 终末地视觉」迁移后裸 CheckBox 20→7）。
-- 截图：设置页 5 页 exit 0，M4b 后外观页与迁移前逐字节一致（默认 / 五种循环效果 / 四种动效档位 / 粒子聚字 /
-  减少动效 / 启动动画关闭 / 三组终末地开关组合，页顶 + 滚到底共 170 张；另加 7 种状态 × 3 个滚动偏移的中段图
-  21 张，逐字节一致；终末地 / 明日方舟 / 五菱三套外观包同样一致）。
+- `dotnet build -c Release` 0 警告 0 错误；`--selftest --isolated` 退出 0；TestRunner 139/139；
+  `dotnet format --verify-no-changes` 通过；空 catch 27/27；控件棘轮 4/0/0（外观「背景 / 装饰 / 等高线」迁移后裸 CheckBox 7→4）。
+- 截图：设置页 5 页 exit 0，M4c 后外观页与迁移前逐字节一致（默认 / 七种装饰纹样 / 等高线参数变化 /
+  背景图选项展开 / 系统亚克力角处理灰掉 / 终末地·明日方舟·五菱三套外观包，13 种状态 × 页顶 / 滚到底 /
+  1200 / 1600 / 2000 中段共 65 张，逐字节一致）。
 - 未真机验证：本轮只改 deferred scrolling 属性，实际鼠标拖拽滚动条需人工复核。

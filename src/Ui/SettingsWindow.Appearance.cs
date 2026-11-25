@@ -19,11 +19,12 @@ namespace MirrorpondHUD.Ui;
 
 /// <summary>
 /// 设置窗「外观」页：字体列表 / 筛选、字号 / 图标 / 对齐 / 内边距 / 行高 / 描边、
-/// CLI 面板尺寸、背景图片，以及滑块旁数字框的绑定。
+/// CLI 面板尺寸，以及滑块旁数字框的绑定。
 ///
-/// 主题列表、导入导出、预览与色板在 <c>SettingsWindow.Theme.cs</c>；
-/// 拉伸取值辅助方法也在这里（只服务外观页）。毛玻璃（「高级」分区）已迁到
-/// <c>src/Ui/Settings/Sections/AppearanceAdvancedSection.cs</c>，本文件不再持有玻璃控件。
+/// 主题列表、导入导出、预览与色板在 <c>SettingsWindow.Theme.cs</c>。
+/// 毛玻璃（「高级」）、背景 / 装饰 / 等高线已迁到 <c>src/Ui/Settings/Sections/</c>；
+/// 本文件只剩仍属 legacy 的文字 / CLI 字段，另保留背景图片对话框的宿主回调
+/// <see cref="PickImageFile"/>（owner 与异常处理归窗口，模块只拿路径）。
 /// </summary>
 public partial class SettingsWindow
 {
@@ -56,21 +57,12 @@ public partial class SettingsWindow
     void BindNumberBoxes()
     {
         BindNumberBox(FontSizeValue, FontSizeSlider, "0");
-        BindNumberBox(BgOpacityValue, BgOpacitySlider, "0.00");
         BindNumberBox(PaddingValue, PaddingSlider, "0");
         BindNumberBox(LineHeightValue, LineHeightSlider, "0");
-        BindNumberBox(CornerValue, CornerSlider, "0");
-        BindNumberBox(EdgeBarWidthValue, EdgeBarWidthSlider, "0");
         BindNumberBox(OutlineValue, OutlineSlider, "0.0");
-        BindNumberBox(ImageOpacityValue, ImageOpacitySlider, "0.00");
         BindNumberBox(IconScaleValue, IconScaleSlider, "0.00");
-        // 动效 / 循环效果的滑块已迁到 appearance.motion：窗口不再为它们建数字框绑定。
-        BindNumberBox(DecorationDensityValue, DecorationDensitySlider, "0.00");
-        BindNumberBox(ContourLevelsValue, ContourLevelsSlider, "0");
-        BindNumberBox(ContourEveningValue, ContourEveningSlider, "0.00");
-        BindNumberBox(ContourReliefValue, ContourReliefSlider, "0.00");
-        BindNumberBox(ContourSmoothValue, ContourSmoothSlider, "0");
-        BindNumberBox(ContourMinLoopValue, ContourMinLoopSlider, "0");
+        // 背景 / 装饰 / 等高线的数字框随分区迁走（M4c），动效 / 循环效果随 M4b 迁走：
+        // 窗口不再为这些滑块建数字框绑定，模块自己维护提交语义。
         BindCliBoxes();
     }
 
@@ -477,7 +469,12 @@ public partial class SettingsWindow
 
     // ==================== 背景图片 ====================
 
-    void PickBackgroundImageClick(object sender, RoutedEventArgs e)
+    /// <summary>
+    /// 背景分区的「选择…」回调（阶段 2 M4c）：对话框仍归窗口（需要 owner、统一异常处理），
+    /// 模块只拿选中的路径，不直接创建 <see cref="Microsoft.Win32.OpenFileDialog"/>。
+    /// 返回 null = 用户取消或对话框失败；失败原因已记日志，状态行由模块在成功时更新。
+    /// </summary>
+    string PickImageFile(string current)
     {
         try
         {
@@ -488,12 +485,12 @@ public partial class SettingsWindow
                 CheckFileExists = true
             };
 
-            string current = (ImagePathBox.Text ?? "").Trim();
-            if (current.Length > 0)
+            string path = (current ?? "").Trim();
+            if (path.Length > 0)
             {
                 try
                 {
-                    dialog.InitialDirectory = System.IO.Path.GetDirectoryName(current);
+                    dialog.InitialDirectory = System.IO.Path.GetDirectoryName(path);
                 }
                 catch (Exception ex)
                 {
@@ -503,22 +500,13 @@ public partial class SettingsWindow
                 }
             }
 
-            if (dialog.ShowDialog(this) == true)
-            {
-                ImagePathBox.Text = dialog.FileName;
-                StatusText.Text = "已选择背景图片，点击“保存并应用”生效";
-            }
+            return dialog.ShowDialog(this) == true ? dialog.FileName : null;
         }
         catch (Exception ex)
         {
             Log.Warn($"选择背景图片失败: {ex.Message}");
+            return null;
         }
-    }
-
-    void ClearBackgroundImageClick(object sender, RoutedEventArgs e)
-    {
-        ImagePathBox.Text = "";
-        StatusText.Text = "已清除背景图片";
     }
 
     // ==================== 色板 ====================
@@ -544,14 +532,16 @@ public partial class SettingsWindow
 
         // 状态色允许留空表示“沿用派生值”，所以预览必须走 ThemeResolver，
         // 不能直接 ParseColor(空串)（那会显示成白色，和卡片上的实际颜色不符）。
-        // 用控件里的即时值做一份轻量副本：用户还没保存时预览也要跟手。
+        // 背景 / 状态色控件已迁进分区且即时写回设置树，这里直接读工作副本；
+        // 仍在窗口里的前景 / 描边继续读控件（用户输入未保存时也要跟手）。
         string foreground = (FgBox.Text ?? "").Trim();
-        string background = (BgBox.Text ?? "").Trim();
         string outline = (OutlineColorBox.Text ?? "").Trim();
-        string success = (SuccessColorBox.Text ?? "").Trim();
-        string warning = (WarningColorBox.Text ?? "").Trim();
-        string progress = (ProgressColorBox.Text ?? "").Trim();
-        string accent = _working is null ? new StyleSettings().Accent : _working.Style.Accent;
+        StyleSettings current = _working?.Style;
+        string background = current?.Background ?? "";
+        string success = current?.Success ?? "";
+        string warning = current?.Warning ?? "";
+        string progress = current?.Progress ?? "";
+        string accent = current?.Accent ?? new StyleSettings().Accent;
 
         // P1-02：颜色字段一个都没变就什么都不做。UiChanged 每 tick 都调这里（拖字号 /
         // 圆角 / 模糊都算），但色板与这些字段无关——过去每个 tick 都新建 4–6 个画刷、
@@ -561,8 +551,9 @@ public partial class SettingsWindow
         _swatchSignature = signature;
 
         ApplySwatch(FgSwatch, OverlaySurface.ParseColor(foreground), null);
-        ApplySwatch(BgSwatch, OverlaySurface.ParseColor(background), null);
         ApplySwatch(OutlineSwatch, OverlaySurface.ParseColor(outline), null);
+        // 背景 / 状态色 / 进度条三块独立 Swatch 随分区一起删除：CardColorPicker 自带色块，
+        // 旧 XAML 里它们本来就是 Collapsed。
 
         var preview = new StyleSettings
         {
@@ -573,35 +564,15 @@ public partial class SettingsWindow
             Progress = progress
         };
         ThemeTokens tokens = ThemeResolver.Resolve(preview);
-        ApplySwatch(ProgressSwatch, tokens.Progress, tokens.ProgressExplicit
-            ? $"进度条颜色预览（{tokens.Progress}）"
-            : $"空 = 跟随强调色（{tokens.Progress}）");
-        ApplySwatch(SuccessSwatch, tokens.Success, string.IsNullOrWhiteSpace(preview.Success)
-            ? $"空 = 沿用强调色（{tokens.Success}）"
-            : $"成功色预览（{tokens.Success}）");
-        ApplySwatch(WarningSwatch, tokens.Warning, string.IsNullOrWhiteSpace(preview.Warning)
-            ? $"空 = 前景色 90%（{tokens.Warning}）"
-            : $"警告色预览（{tokens.Warning}）");
 
-        // Task 6 评审 I-2：上面三块独立 Swatch 已 Collapsed（8 组原位行改由 CardColorPicker 自带预览），
-        // 「空 = 派生」的三行状态色必须把派生色交给颜色行自己画，否则用户留空后看到的是「没有颜色」。
-        // 原位行与「配色方案」镜像行是同一份设置的两种视图，两边都给派生色，不恢复旧 Swatch 可见性。
-        SetEmptyPreview(SuccessColorBox, tokens.Success);
-        SetEmptyPreview(WarningColorBox, tokens.Warning);
-        SetEmptyPreview(ProgressColorBox, tokens.Progress);
+        // Task 6 评审 I-2：「空 = 派生」的三行状态色必须把派生色交给颜色行自己画，
+        // 否则用户留空后看到的是「没有颜色」。原位行（appearance.decoration）与镜像行
+        // 是同一份设置的两种视图，两边都给派生色：镜像行在这里刷，分区控件由页宿主
+        // RefreshAppearance 转发（模块按当前树计算）。
         SetEmptyPreview("成功色", tokens.Success);
         SetEmptyPreview("警告色", tokens.Warning);
         SetEmptyPreview("进度条颜色", tokens.Progress);
-    }
-
-    /// <summary>
-    /// 「空 = 派生」的色块预览：直接把派生色挂在颜色行上，由 CardColorPicker 在留空时显示
-    /// （<see cref="CardColorPicker.EmptyPreviewBrush"/>）。
-    /// </summary>
-    void SetEmptyPreview(CardColorPicker picker, Color color)
-    {
-        if (picker is null) return;
-        picker.EmptyPreviewBrush = CardPalette.Brush(color);
+        _appearancePage?.RefreshAppearance(_working?.Style);
     }
 
     /// <summary>

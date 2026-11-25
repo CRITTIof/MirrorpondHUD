@@ -62,6 +62,13 @@
   外观 XAML 删除「动效」「终末地视觉」两段（裸 CheckBox 20→7）；M4a 的 legacy 提取抽成
   `SettingsWindow.TryExtractLegacyTabContent(TabItem, out StackPanel)` 并用 STA 测试锁住成功 / 失败形状。
   剩余 8 个分区（等高线 → 装饰 → 背景 → CLI → 文字 → 卡片 → 配色 → 主题）继续按自下而上顺序迁移。
+- **已完成 M4c**：`appearance.background`（背景 / 30）、`appearance.decoration`（装饰 / 40）与
+  `appearance.contour`（等高线 / 50）接在 legacy 之后、动效（60）之前；背景图选择走
+  `context.PickImageFile` 宿主回调，颜色框通过 `context.RegisterColorSource` 与「配色方案」镜像行
+  双向同步；旧 `UpdateDecorationUiState` 拆成装饰分区密度行显隐 + 等高线分区可见性（`VisibilityHub`），
+  等高线用 `ISettingsSectionHostMargin(0,-12,0,24)` 补回迁移前嵌套组间距；窗口删除对应 Load/Read、
+  事件与 `PushAppearanceControls` 逐控件回填，外观 XAML 删除三段（裸 CheckBox 7→4）。
+  剩余 5 个分区（CLI → 文字 → 卡片 → 配色 → 主题）继续按自下而上顺序迁移。
 - **前置（阶段 2 fix round 1 记录）**：当前 `SettingsPageHost` 的混排模型是「legacy 全部在前、模块按 `Order` 接在其后」，不支持按 `Order` 插进 legacy 中间。外观页要按分区顺序从上到下混排迁移，M4 开工前必须先支持 legacy 段按 `Order` 插入，或改为自下而上迁移；不要靠重排 `Order` / 整体重写 XAML 绕过。M4a 采用后者。
 
 ### M5 内容页外壳

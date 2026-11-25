@@ -1,5 +1,6 @@
 using System;
 using MirrorpondHUD.Core;
+using MirrorpondHUD.Ui.Controls;
 
 namespace MirrorpondHUD.Ui;
 
@@ -70,10 +71,24 @@ internal sealed class SettingsSectionContext
 
     /// <summary>
     /// 页内可见性联动枢纽：数据源页「设备数据」开关一变，GPU / 磁盘 / 网卡三个分区的整段显隐
-    /// 就要重算。分区之间没有直接引用（目录按工厂各自创建），所以由上下文挂一个页面级轻量事件；
+    /// 就要重算；外观页「装饰纹样」切到等高线时，「等高线」分区也要跟着整段显隐。
+    /// 分区之间没有直接引用（目录按工厂各自创建），所以由上下文挂一个页面级轻量事件；
     /// 生命周期与窗口一致，不做注销也不会泄漏。
     /// </summary>
     public SettingsSectionVisibilityHub VisibilityHub { get; init; } = new();
+
+    /// <summary>
+    /// 分区里的「原位置颜色框」登记：外观页「配色方案」还有一组同名镜像行，需要双向同步。
+    /// 模块在 <c>CreateView</c> 末尾把控件交给窗口（按镜像行标题匹配），窗口负责接线、
+    /// 应用当前取色器皮肤并同步初值；未登记时镜像行直接读写设置树（未创建分区不丢设置）。
+    /// </summary>
+    public Action<string, CardColorPicker> RegisterColorSource { get; init; }
+
+    /// <summary>
+    /// 选背景图片：参数是当前路径（用于初始目录），返回选中的绝对路径；取消 / 失败返回 null。
+    /// 文件对话框归宿主（需要 owner 窗口与统一异常处理），模块只拿结果，不直接创建对话框。
+    /// </summary>
+    public Func<string, string> PickImageFile { get; init; }
 }
 
 /// <summary>

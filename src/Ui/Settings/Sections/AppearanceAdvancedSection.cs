@@ -280,8 +280,11 @@ internal sealed class AppearanceAdvancedSection : SettingsSectionBase
         if (_options is not null)
             _options.Visibility = _acrylic?.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
 
-        // 窗口按设置树重算圆角行；模块不持有那张行，也不回读设置。
+        // 窗口按设置树重算仍在 legacy 的联动（描边选项）。
         _context?.RefreshContextUiState?.Invoke();
+        // 「圆角」行已随外观·背景分区迁走（M4c）：跨分区联动改走页内可见性枢纽，
+        // 背景分区订阅后按当前树重算「系统亚克力 → 圆角行灰掉」。
+        _context?.VisibilityHub?.Notify();
     }
 
     /// <summary>

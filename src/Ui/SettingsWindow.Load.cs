@@ -95,42 +95,15 @@ public partial class SettingsWindow
             IconScaleSlider.Value = s.Style.IconScale;
             BoldCheck.IsChecked = s.Style.Bold;
             FgBox.Text = s.Style.Foreground;
-            BgBox.Text = s.Style.Background;
-            BgOpacitySlider.Value = s.Style.BackgroundOpacity;
             AlignCombo.SelectedIndex = AlignmentIndex(s.Style.TextAlignment);
             PaddingSlider.Value = s.Style.Padding;
             LineHeightSlider.Value = s.Style.LineHeight;
-            CornerSlider.Value = s.Overlay.CornerRadius;
-            CornerStyleCombo.SelectedIndex = string.Equals(s.Style.CornerStyle, "Cut", StringComparison.OrdinalIgnoreCase) ? 1 : 0;
-            ProgressShapeCombo.SelectedIndex = ShapeIndex(s.Style.ProgressShape);
-            RingShapeCombo.SelectedIndex = ShapeIndex(s.Style.RingShape);
-            EdgeBarCheck.IsChecked = s.Style.EdgeBar;
-            EdgeBarWidthSlider.Value = s.Style.EdgeBarWidth;
-            EdgeBarWidthValue.Text = s.Style.EdgeBarWidth.ToString("0", CultureInfo.InvariantCulture);
-            EdgeBarColorBox.Text = s.Style.EdgeBarColor ?? "";
-            EdgeBarWipeCheck.IsChecked = s.Style.EdgeBarWipe;
-            EdgeBarWipeCheck.IsEnabled = s.Style.EdgeBar;
-            ProgressColorBox.Text = s.Style.Progress ?? "";
-            ShadowCheck.IsChecked = s.Overlay.Shadow;
             MonoReadoutsCheck.IsChecked = s.Style.MonoReadouts;
-            DecorationCombo.SelectedIndex = DecorationIndex(s.Style.Decoration);
-            DecorationDensitySlider.Value = s.Style.DecorationDensity;
-            ContourLevelsSlider.Value = s.Style.ContourLevels;
-            ContourEveningSlider.Value = s.Style.ContourEvening;
-            ContourReliefSlider.Value = s.Style.ContourRelief;
-            ContourSmoothSlider.Value = s.Style.ContourSmooth;
-            ContourMinLoopSlider.Value = s.Style.ContourMinLoopArea;
-            // 动效与终末地视觉已迁到 appearance.motion / appearance.endfield：窗口不再装载这些控件，
-            // 由页宿主转发 Reload（与毛玻璃同一口径）。
-            SuccessColorBox.Text = s.Style.Success ?? "";
-            WarningColorBox.Text = s.Style.Warning ?? "";
-
+            // 背景 / 装饰 / 等高线与动效 / 终末地视觉 / 高级一样已迁到分区：窗口不再装载这些控件，
+            // 由页宿主转发 Reload；窗口只留文字、CLI、主题等 legacy 字段。
             OutlineCheck.IsChecked = s.Style.TextOutline;
             OutlineColorBox.Text = s.Style.OutlineColor;
             OutlineSlider.Value = s.Style.OutlineThickness;
-            ImagePathBox.Text = s.Style.BackgroundImage ?? "";
-            ImageOpacitySlider.Value = s.Style.ImageOpacity;
-            StretchCombo.SelectedIndex = StretchIndex(s.Style.ImageStretch);
 
             // 颜色合法性已由 CardColorPicker 自己标红；这里只做镜像行回填（含程序化赋值后的同步）。
             LoadColorFields();
@@ -173,7 +146,6 @@ public partial class SettingsWindow
         }
 
         UpdateSwatches();
-        UpdateDecorationUiState();
         UpdateContextUiState();
         RebuildCardList();
         RenderThemePreview();
@@ -201,111 +173,22 @@ public partial class SettingsWindow
         return Settings.NormalizeTextAlign(item is null ? "Left" : item.Tag as string);
     }
 
-    /// <summary>进度条 / 圆环形状两个下拉共用：Auto=0 / Square=1 / Round=2 / Segmented=3。</summary>
-    static int ShapeIndex(string value)
-    {
-        switch (Settings.NormalizeShape(value))
-        {
-            case "Square": return 1;
-            case "Round": return 2;
-            case "Segmented": return 3;
-            default: return 0;
-        }
-    }
-
-    /// <summary>从下拉项 Tag 取规范值；没有选中项时按 Auto 处理（与 Normalize 回落一致）。</summary>
-    static string ShapeTag(ComboBox combo)
-    {
-        var item = combo is null ? null : combo.SelectedItem as ComboBoxItem;
-        return Settings.NormalizeShape(item is null ? null : item.Tag as string);
-    }
-
-    static int DecorationIndex(string value)
-    {
-        switch (Settings.NormalizeDecoration(value))
-        {
-            case "Grid": return 1;
-            case "Scanline": return 2;
-            case "Hatch": return 3;
-            case "Halftone": return 4;
-            case "Contour": return 5;
-            // 2.50：武陵纸纹（宣纸纤维 + 淡墨短笔触）；顺序与 XAML 的 DecorationCombo 一致。
-            case "Wuling": return 6;
-            default: return 0;
-        }
-    }
-
-    string DecorationTag()
-    {
-        var item = DecorationCombo is null ? null : DecorationCombo.SelectedItem as ComboBoxItem;
-        return Settings.NormalizeDecoration(item is null ? null : item.Tag as string);
-    }
-
-    /// <summary>只有选择“等高线”才展示五项等高线参数；否则展示纹样密度。</summary>
-    void UpdateDecorationUiState()
-    {
-        if (DecorationDensityRow is null || ContourOptionsPanel is null) return;
-
-        bool contour = string.Equals(DecorationTag(), "Contour", StringComparison.OrdinalIgnoreCase);
-        DecorationDensityRow.Visibility = contour ? System.Windows.Visibility.Collapsed : System.Windows.Visibility.Visible;
-        ContourOptionsPanel.Visibility = contour ? System.Windows.Visibility.Visible : System.Windows.Visibility.Collapsed;
-    }
-
     /// <summary>
     /// 外观里仍留在 legacy XAML 的「子设置只在父选项打开时才有意义」的显隐。
     /// 统一放在一处，避免每个事件各写一套、漏掉某个入口（LoadUi / 主题应用 / 手动切换）。
     ///
-    /// 已迁分区不再由这里操作：数据源页 7 个分区、外观「高级」（毛玻璃选项）与 M4b 的
-    /// 「动效」/「终末地视觉」都由模块自己维护显隐与启用关系；本方法只剩系统亚克力 → 圆角行、
-    /// 描边选项、背景图选项三块 legacy 控件。
-    ///
-    /// 玻璃仍在这里出现一次：系统亚克力会禁用「圆角」行，而圆角行还是外观页 legacy 控件。
-    /// 读数从设置树取、不从模块控件取（阶段 2 M4a）：模块改完玻璃字段后通过
-    /// <c>SettingsSectionContext.RefreshContextUiState</c> 喊一声，窗口按树重算即可。
+    /// 已迁分区不再由这里操作：数据源页 7 个分区、外观「高级」「动效」「终末地视觉」以及
+    /// M4c 的「背景」「装饰」「等高线」都由模块自己维护显隐与启用关系；本方法只剩
+    /// 「描边选项」这一块 legacy 控件（文字分区尚未迁移）。
     ///
     /// 注意：这里只控制显示与可用性，不改值。隐藏项仍在设置树里保留原值，
     /// 所以关掉父选项再打开，用户之前的子设置不会丢。
     /// </summary>
     void UpdateContextUiState()
     {
-        StyleSettings style = _working?.Style;
-        if (style is null) return;
-
-        // 系统亚克力的圆角由 DWM 底板决定；此时圆角滑块灰掉，避免用户以为改了会生效。
-        bool systemAcrylic = style.Acrylic
-            && string.Equals(Settings.NormalizeGlassMode(style.GlassMode), "System", StringComparison.OrdinalIgnoreCase);
-        if (CornerRow is not null)
-        {
-            CornerRow.IsEnabled = !systemAcrylic;
-            CornerRow.Opacity = systemAcrylic ? 0.55 : 1.0;
-        }
-        if (CornerHint is not null)
-            CornerHint.Visibility = systemAcrylic ? System.Windows.Visibility.Visible : System.Windows.Visibility.Collapsed;
-
         if (OutlineOptionsRow is not null)
             OutlineOptionsRow.Visibility = OutlineCheck is not null && OutlineCheck.IsChecked == true
                 ? System.Windows.Visibility.Visible : System.Windows.Visibility.Collapsed;
-
-        if (ImageOptionsRow is not null)
-            ImageOptionsRow.Visibility = !string.IsNullOrWhiteSpace(ImagePathBox is null ? null : ImagePathBox.Text)
-                ? System.Windows.Visibility.Visible : System.Windows.Visibility.Collapsed;
-    }
-
-    static int StretchIndex(string value)
-    {
-        switch (Settings.NormalizeStretch(value))
-        {
-            case "Uniform": return 1;
-            case "Fill": return 2;
-            case "None": return 3;
-            default: return 0;
-        }
-    }
-
-    string StretchTag()
-    {
-        var item = StretchCombo.SelectedItem as ComboBoxItem;
-        return item is null ? "UniformToFill" : Settings.NormalizeStretch(item.Tag as string);
     }
 
     // ==================== 读取 ====================
@@ -351,40 +234,16 @@ public partial class SettingsWindow
             s.Style.IconScale = Math.Round(IconScaleSlider.Value, 2);
             s.Style.Bold = BoldCheck.IsChecked == true;
             s.Style.Foreground = (FgBox.Text ?? "").Trim();
-            s.Style.Background = (BgBox.Text ?? "").Trim();
-            s.Style.BackgroundOpacity = BgOpacitySlider.Value;
-            // 毛玻璃字段（Acrylic / GlassMode / GlassSource / BlurRadius / BlurFps）由
-            // appearance.advanced 分区直接写回设置树；窗口不再逐控件读取。
+            // 毛玻璃（appearance.advanced）、背景 / 装饰 / 等高线（M4c）、动效 / 终末地视觉（M4b）
+            // 全部由分区直接写回设置树；窗口不再逐控件读取。
             s.Style.TextAlignment = AlignmentTag();
             s.Style.Padding = Math.Round(PaddingSlider.Value);
             s.Style.LineHeight = Math.Round(LineHeightSlider.Value);
-            s.Overlay.CornerRadius = Math.Round(CornerSlider.Value);
-            s.Style.CornerStyle = (CornerStyleCombo.SelectedItem as ComboBoxItem)?.Tag as string ?? "Round";
-            s.Style.ProgressShape = ShapeTag(ProgressShapeCombo);
-            s.Style.RingShape = ShapeTag(RingShapeCombo);
-            s.Style.EdgeBar = EdgeBarCheck.IsChecked == true;
-            s.Style.EdgeBarWidth = Math.Round(EdgeBarWidthSlider.Value);
-            s.Style.EdgeBarColor = (EdgeBarColorBox.Text ?? "").Trim();
-            s.Style.EdgeBarWipe = EdgeBarWipeCheck.IsChecked == true;
-            s.Style.Progress = (ProgressColorBox.Text ?? "").Trim();
-            s.Overlay.Shadow = ShadowCheck.IsChecked == true;
             s.Style.MonoReadouts = MonoReadoutsCheck.IsChecked == true;
-            s.Style.Decoration = DecorationTag();
-            s.Style.DecorationDensity = Math.Round(DecorationDensitySlider.Value, 2);
-            s.Style.ContourLevels = (int)Math.Round(ContourLevelsSlider.Value);
-            s.Style.ContourEvening = Math.Round(ContourEveningSlider.Value, 2);
-            s.Style.ContourRelief = Math.Round(ContourReliefSlider.Value, 2);
-            s.Style.ContourSmooth = (int)Math.Round(ContourSmoothSlider.Value);
-            s.Style.ContourMinLoopArea = Math.Round(ContourMinLoopSlider.Value);
-            s.Style.Success = (SuccessColorBox.Text ?? "").Trim();
-            s.Style.Warning = (WarningColorBox.Text ?? "").Trim();
 
             s.Style.TextOutline = OutlineCheck.IsChecked == true;
             s.Style.OutlineColor = (OutlineColorBox.Text ?? "").Trim();
             s.Style.OutlineThickness = Math.Round(OutlineSlider.Value, 2);
-            s.Style.BackgroundImage = (ImagePathBox.Text ?? "").Trim();
-            s.Style.ImageOpacity = ImageOpacitySlider.Value;
-            s.Style.ImageStretch = StretchTag();
 
             s.Behavior.SettingsTheme = _settingsDark ? "Dark" : "Light";
             s.Behavior.SettingsPreviewBg = _previewBg;
@@ -410,11 +269,9 @@ public partial class SettingsWindow
     /// </summary>
     void CommitColorFields()
     {
-        CardColorPicker[] originals =
-        {
-            ThemePreviewBgBox, FgBox, BgBox, OutlineColorBox, EdgeBarColorBox,
-            SuccessColorBox, WarningColorBox, ProgressColorBox
-        };
+        // 已迁分区的原位置颜色框由各自模块 CommitPendingEdits 提交（页宿主在 ReadUi 前转发）；
+        // 这里只收仍留在窗口里的三行与全部配色镜像行。
+        CardColorPicker[] originals = { ThemePreviewBgBox, FgBox, OutlineColorBox };
         foreach (CardColorPicker picker in originals)
             picker?.CommitPendingEdits();
         foreach (ColorField field in _colorFields)
@@ -460,21 +317,28 @@ public partial class SettingsWindow
         // 有原控件的行直接引用原控件本身（Task 6 评审 I-1：XAML 已直写 CardColorPicker，
         // 不再有宿主外壳，也就没有 .Picker 转发属性）。
         AddColorMirror("文字颜色", FgBox, false, "7 位 #RRGGBB", null, null, ColorTextMode.StrictRgb);
-        AddColorMirror("背景色", BgBox, false, "7 位 #RRGGBB，透明度用背景不透明度", null, null, ColorTextMode.StrictRgb);
+        // 背景 / 装饰的颜色框已迁进分区：这里先按「没有原控件」直接读写设置树，
+        // 分区创建时会把自己的取色器登记回来（RegisterColorSource），再切换成双向同步。
+        AddColorMirror("背景色", null, false, "7 位 #RRGGBB，透明度用背景不透明度",
+                       s => s.Background, (s, v) => s.Background = v, ColorTextMode.StrictRgb);
         AddColorMirror("强调色", null, false, "#RRGGBB / #AARRGGBB；选中态、主按钮与强调元素",
                        s => s.Accent, (s, v) => s.Accent = v);
         AddColorMirror("危险色", null, false, "#RRGGBB / #AARRGGBB；错误文字与危险按钮",
                        s => s.Danger, (s, v) => s.Danger = v);
-        AddColorMirror("成功色", SuccessColorBox, true, "空 = 沿用强调色", null, null);
-        AddColorMirror("警告色", WarningColorBox, true, "空 = 前景色 90%", null, null);
-        AddColorMirror("进度条颜色", ProgressColorBox, true, "空 = 跟随强调色", null, null);
+        AddColorMirror("成功色", null, true, "空 = 沿用强调色",
+                       s => s.Success, (s, v) => s.Success = v);
+        AddColorMirror("警告色", null, true, "空 = 前景色 90%",
+                       s => s.Warning, (s, v) => s.Warning = v);
+        AddColorMirror("进度条颜色", null, true, "空 = 跟随强调色",
+                       s => s.Progress, (s, v) => s.Progress = v);
         AddColorMirror("弱化色", null, true, "空 = 前景色 45%", s => s.Muted, (s, v) => s.Muted = v);
         AddColorMirror("边框色", null, true, "空 = 前景色 10%", s => s.Border, (s, v) => s.Border = v);
         AddColorMirror("面板色", null, true, "空 = 前景色 4.5%", s => s.Panel, (s, v) => s.Panel = v);
         AddColorMirror("滚动条", null, true, "空 = 前景色 18%", s => s.Scrollbar, (s, v) => s.Scrollbar = v);
         AddColorMirror("滚动条悬停", null, true, "空 = 前景色 40%", s => s.ScrollbarHot, (s, v) => s.ScrollbarHot = v);
         AddColorMirror("描边颜色", OutlineColorBox, true, "空 = 不描边", null, null);
-        AddColorMirror("边缘条颜色", EdgeBarColorBox, true, "空 = 跟随强调色", null, null);
+        AddColorMirror("边缘条颜色", null, true, "空 = 跟随强调色",
+                       s => s.EdgeBarColor, (s, v) => s.EdgeBarColor = v);
         AddColorMirror("预览底色", ThemePreviewBgBox, false, "设置窗主题缩略图的衬底色", null, null, ColorTextMode.StrictRgb);
     }
 
@@ -501,19 +365,21 @@ public partial class SettingsWindow
             Layout = ColorFieldLayout.Fixed248,
             Dark = _settingsDark,
         };
-        _colorFields.Add(new ColorField { Row = row, Source = source, Read = read, Write = write });
+        var field = new ColorField { Row = row, Source = source, Read = read, Write = write };
+        _colorFields.Add(field);
         ColorsPanel.Children.Add(row);
 
         row.ValueChanged += value =>
         {
             if (_colorSyncing) return;
 
-            if (source is null)
+            // 原控件在分区里时才为空；未创建分区 / 纯令牌行按设置树直接写回。
+            // ValueChanged 只给归一化后的合法值；空串在这里也合法（AllowEmpty），由 s.Normalize() 兜底。
+            ColorField current = field;
+            if (current.Source is null)
             {
-                // 原来没有 UI 的令牌：即时写进工作副本，主题缩略图才跟手（ReadUi 会再统一收一次，幂等）。
-                // ValueChanged 只给归一化后的合法值；空串在这里也合法（AllowEmpty），由 s.Normalize() 兜底。
-                if (write is not null && _working is not null && _working.Style is not null)
-                    write(_working.Style, value);
+                if (current.Write is not null && _working?.Style is not null)
+                    current.Write(_working.Style, value);
 
                 // 再补上原控件那条事件链：标脏、刷新预览、主题名失效。
                 // LoadUi 回填时 _suppress 为真，UiChanged 会自己早退，不会误标脏。
@@ -522,14 +388,17 @@ public partial class SettingsWindow
             }
 
             // 镜像 → 原控件：写的是归一化后的合法值。CardColorPicker 的程序化赋值不会触发
-            // 自己的 ValueChanged，所以这里显式补上原控件原先由 TextChanged 承担的那一步
-            // （普通颜色标脏 / 刷新预览；预览底色写设置树 + 防抖重刷设置页资源）。
+            // 自己的 ValueChanged，所以这里显式补上原控件原先由 TextChanged 承担的那一步：
+            // 已登记的颜色由分区自己写设置树，这里用 Write 兜底（普通颜色没有 Write）。
             // _colorSyncing 只是防御性保险，和迁移前 TextChanged 的做法一致。
             _colorSyncing = true;
-            try { source.Value = value; }
+            try { current.Source.Value = value; }
             finally { _colorSyncing = false; }
 
-            if (ReferenceEquals(source, ThemePreviewBgBox))
+            if (current.Write is not null && _working?.Style is not null)
+                current.Write(_working.Style, value);
+
+            if (ReferenceEquals(current.Source, ThemePreviewBgBox))
                 ThemePreviewBgChanged(value);
             else
                 UiChanged();
@@ -538,14 +407,69 @@ public partial class SettingsWindow
         if (source is null) return;
 
         // 原控件 → 镜像：只跟用户操作，程序化回填统一走 LoadColorFields（见下）。
+        WireColorSource(field, source);
+        row.Value = source.Value;
+    }
+
+    /// <summary>原控件 → 镜像的单项接线；分区登记自己的取色器时复用同一实现。</summary>
+    void WireColorSource(ColorField field, CardColorPicker source) =>
         source.ValueChanged += value =>
         {
             if (_colorSyncing) return;
             _colorSyncing = true;
-            try { row.Value = value; }
+            try { field.Row.Value = value; }
             finally { _colorSyncing = false; }
         };
-        row.Value = source.Value;
+
+    /// <summary>
+    /// 分区创建后登记原位置颜色框（阶段 2 M4c）：按镜像行标题找到同一颜色字段，切到双向同步，
+    /// 并补一次取色器皮肤与初值。重复登记只记 Warn，不接第二份事件（避免一次输入同步两次）。
+    /// </summary>
+    void RegisterColorSource(string label, CardColorPicker picker)
+    {
+        if (picker is null || string.IsNullOrEmpty(label)) return;
+
+        ColorField field = null;
+        foreach (ColorField candidate in _colorFields)
+        {
+            if (candidate.Row is not null &&
+                string.Equals(candidate.Row.Label, label, StringComparison.Ordinal))
+            {
+                field = candidate;
+                break;
+            }
+        }
+
+        if (field is null)
+        {
+            Log.Warn($"分区登记的颜色行「{label}」不在配色方案镜像里，已忽略");
+            return;
+        }
+
+        if (field.Source is not null)
+        {
+            Log.Warn($"颜色行「{label}」已经登记过原控件，忽略重复登记");
+            return;
+        }
+
+        field.Source = picker;
+        WireColorSource(field, picker);
+
+        string value = field.Read is not null && _working?.Style is not null
+            ? field.Read(_working.Style)
+            : picker.Value;
+        _colorSyncing = true;
+        try
+        {
+            picker.Value = value ?? "";
+            field.Row.Value = picker.Value;
+        }
+        finally
+        {
+            _colorSyncing = false;
+        }
+
+        ApplyColorPickerSkin(picker, _working?.Style);
     }
 
     /// <summary>
@@ -609,12 +533,8 @@ public partial class SettingsWindow
         StyleSettings style = _working?.Style;
         ApplyColorPickerSkin(ThemePreviewBgBox, style);
         ApplyColorPickerSkin(FgBox, style);
-        ApplyColorPickerSkin(BgBox, style);
         ApplyColorPickerSkin(OutlineColorBox, style);
-        ApplyColorPickerSkin(EdgeBarColorBox, style);
-        ApplyColorPickerSkin(SuccessColorBox, style);
-        ApplyColorPickerSkin(WarningColorBox, style);
-        ApplyColorPickerSkin(ProgressColorBox, style);
+        // 背景 / 装饰分区的取色器由模块在 Reload / RefreshAppearance 里自己套皮肤。
         foreach (ColorField field in _colorFields) ApplyColorPickerSkin(field.Row, style);
     }
 
