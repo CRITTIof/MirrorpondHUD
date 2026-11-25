@@ -64,20 +64,13 @@ public partial class SettingsWindow
         BindNumberBox(OutlineValue, OutlineSlider, "0.0");
         BindNumberBox(ImageOpacityValue, ImageOpacitySlider, "0.00");
         BindNumberBox(IconScaleValue, IconScaleSlider, "0.00");
-        BindNumberBox(LoopDurationValue, LoopDurationSlider, "0");
-        BindNumberBox(LoopAmplitudeValue, LoopAmplitudeSlider, "0.00");
-        BindNumberBox(PulseThicknessValue, PulseThicknessSlider, "0");
-        BindNumberBox(ScanlineThicknessValue, ScanlineThicknessSlider, "0");
+        // 动效 / 循环效果的滑块已迁到 appearance.motion：窗口不再为它们建数字框绑定。
         BindNumberBox(DecorationDensityValue, DecorationDensitySlider, "0.00");
         BindNumberBox(ContourLevelsValue, ContourLevelsSlider, "0");
         BindNumberBox(ContourEveningValue, ContourEveningSlider, "0.00");
         BindNumberBox(ContourReliefValue, ContourReliefSlider, "0.00");
         BindNumberBox(ContourSmoothValue, ContourSmoothSlider, "0");
         BindNumberBox(ContourMinLoopValue, ContourMinLoopSlider, "0");
-        BindNumberBox(ContourSpeedValue, ContourSpeedSlider, "0.00");
-        BindNumberBox(TextParticleSizeValue, TextParticleSizeSlider, "0.0");
-        BindNumberBox(TextParticleCountValue, TextParticleCountSlider, "0");
-        BindNumberBox(TextParticleSpeedValue, TextParticleSpeedSlider, "0.0");
         BindCliBoxes();
     }
 

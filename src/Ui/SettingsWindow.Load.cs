@@ -113,7 +113,6 @@ public partial class SettingsWindow
             ProgressColorBox.Text = s.Style.Progress ?? "";
             ShadowCheck.IsChecked = s.Overlay.Shadow;
             MonoReadoutsCheck.IsChecked = s.Style.MonoReadouts;
-            LoadEndfieldUi(s.Style);
             DecorationCombo.SelectedIndex = DecorationIndex(s.Style.Decoration);
             DecorationDensitySlider.Value = s.Style.DecorationDensity;
             ContourLevelsSlider.Value = s.Style.ContourLevels;
@@ -121,19 +120,8 @@ public partial class SettingsWindow
             ContourReliefSlider.Value = s.Style.ContourRelief;
             ContourSmoothSlider.Value = s.Style.ContourSmooth;
             ContourMinLoopSlider.Value = s.Style.ContourMinLoopArea;
-            MotionProfileCombo.SelectedIndex = MotionProfileIndex(s.Style.MotionProfile);
-            TextEffectCombo.SelectedIndex = TextEffectIndex(s.Style.TextEffect);
-            TextParticleSizeSlider.Value = s.Style.TextParticleSize;
-            TextParticleCountSlider.Value = s.Style.TextParticleCount;
-            TextParticleSpeedSlider.Value = s.Style.TextParticleSpeed;
-            TextParticleNearestCheck.IsChecked = s.Style.TextParticleNearest;
-            TextParticleGeometryCheck.IsChecked = s.Style.TextParticleGeometry;
-            LoopEffectCombo.SelectedIndex = LoopEffectIndex(s.Style.LoopEffect);
-            ContourSpeedSlider.Value = s.Style.ContourSpeed;
-            LoopDurationSlider.Value = s.Style.LoopDurationMs;
-            LoopAmplitudeSlider.Value = s.Style.LoopAmplitude;
-            PulseThicknessSlider.Value = s.Style.LoopPulseThickness;
-            ScanlineThicknessSlider.Value = s.Style.LoopScanlineThickness;
+            // 动效与终末地视觉已迁到 appearance.motion / appearance.endfield：窗口不再装载这些控件，
+            // 由页宿主转发 Reload（与毛玻璃同一口径）。
             SuccessColorBox.Text = s.Style.Success ?? "";
             WarningColorBox.Text = s.Style.Warning ?? "";
 
@@ -143,15 +131,6 @@ public partial class SettingsWindow
             ImagePathBox.Text = s.Style.BackgroundImage ?? "";
             ImageOpacitySlider.Value = s.Style.ImageOpacity;
             StretchCombo.SelectedIndex = StretchIndex(s.Style.ImageStretch);
-
-            IntroCheck.IsChecked = s.Behavior.IntroEnabled;
-            ReduceMotionCheck.IsChecked = s.Behavior.ReduceMotion;
-            OverallMotionCheck.IsChecked = s.Behavior.OverallMotion;
-            CardSlideCombo.SelectedIndex = CardSlideIndex(s.Behavior.CardSlide);
-            WelcomeBox.Text = string.IsNullOrEmpty(s.Behavior.WelcomeText) ? "Welcome Back" : s.Behavior.WelcomeText;
-            TypeSpeedBox.Text = s.Behavior.TypeSpeedMs.ToString(CultureInfo.InvariantCulture);
-            CursorStyleCombo.SelectedIndex = CursorIndex(s.Behavior.CursorStyle);
-            CursorBlinkCheck.IsChecked = s.Behavior.CursorBlink;
 
             // 颜色合法性已由 CardColorPicker 自己标红；这里只做镜像行回填（含程序化赋值后的同步）。
             LoadColorFields();
@@ -195,7 +174,6 @@ public partial class SettingsWindow
 
         UpdateSwatches();
         UpdateDecorationUiState();
-        UpdateLoopUiState();
         UpdateContextUiState();
         RebuildCardList();
         RenderThemePreview();
@@ -263,53 +241,6 @@ public partial class SettingsWindow
         return Settings.NormalizeDecoration(item is null ? null : item.Tag as string);
     }
 
-    static int MotionProfileIndex(string value)
-    {
-        switch (Settings.NormalizeMotionProfile(value))
-        {
-            case "Industrial": return 1;
-            case "Cut": return 2;
-            case "Off": return 3;
-            default: return 0;
-        }
-    }
-
-    string MotionProfileTag()
-    {
-        var item = MotionProfileCombo is null ? null : MotionProfileCombo.SelectedItem as ComboBoxItem;
-        return Settings.NormalizeMotionProfile(item is null ? null : item.Tag as string);
-    }
-
-    static int LoopEffectIndex(string value)
-    {
-        switch (Settings.NormalizeLoopEffect(value, false))
-        {
-            case "Breath": return 1;
-            case "Scanline": return 2;
-            case "Pulse": return 3;
-            case "Contour": return 4;
-            default: return 0;
-        }
-    }
-
-    static int TextEffectIndex(string value) =>
-        string.Equals(Settings.NormalizeTextEffect(value), "Particle", StringComparison.Ordinal) ? 1 : 0;
-
-    string TextEffectTag()
-    {
-        var item = TextEffectCombo is null ? null : TextEffectCombo.SelectedItem as ComboBoxItem;
-        return Settings.NormalizeTextEffect(item is null ? null : item.Tag as string);
-    }
-
-    bool ParticleTextSelected() =>
-        string.Equals(TextEffectTag(), "Particle", StringComparison.OrdinalIgnoreCase);
-
-    string LoopEffectTag()
-    {
-        var item = LoopEffectCombo is null ? null : LoopEffectCombo.SelectedItem as ComboBoxItem;
-        return Settings.NormalizeLoopEffect(item is null ? null : item.Tag as string, false);
-    }
-
     /// <summary>只有选择“等高线”才展示五项等高线参数；否则展示纹样密度。</summary>
     void UpdateDecorationUiState()
     {
@@ -321,18 +252,18 @@ public partial class SettingsWindow
     }
 
     /// <summary>
-    /// 外观 / 行为里所有“子设置只在父选项打开时才有意义”的显隐。
+    /// 外观里仍留在 legacy XAML 的「子设置只在父选项打开时才有意义」的显隐。
     /// 统一放在一处，避免每个事件各写一套、漏掉某个入口（LoadUi / 主题应用 / 手动切换）。
     ///
-    /// 数据源页的显隐已随 7 个分区迁走（GPU / 磁盘 / 网卡整段由 <c>ISettingsSectionVisibility</c>
-    /// 控制，键盘 / NVIDIA 的子选项由分区自己维护）；外观页「高级」分区也已迁走（毛玻璃选项显隐
-    /// 由模块自己维护），这里不再操作任何已迁控件。
+    /// 已迁分区不再由这里操作：数据源页 7 个分区、外观「高级」（毛玻璃选项）与 M4b 的
+    /// 「动效」/「终末地视觉」都由模块自己维护显隐与启用关系；本方法只剩系统亚克力 → 圆角行、
+    /// 描边选项、背景图选项三块 legacy 控件。
     ///
     /// 玻璃仍在这里出现一次：系统亚克力会禁用「圆角」行，而圆角行还是外观页 legacy 控件。
     /// 读数从设置树取、不从模块控件取（阶段 2 M4a）：模块改完玻璃字段后通过
     /// <c>SettingsSectionContext.RefreshContextUiState</c> 喊一声，窗口按树重算即可。
     ///
-    /// 注意：这里只控制显示与可用性，不改值。隐藏项仍会被 ReadUi 读回原值，
+    /// 注意：这里只控制显示与可用性，不改值。隐藏项仍在设置树里保留原值，
     /// 所以关掉父选项再打开，用户之前的子设置不会丢。
     /// </summary>
     void UpdateContextUiState()
@@ -358,69 +289,6 @@ public partial class SettingsWindow
         if (ImageOptionsRow is not null)
             ImageOptionsRow.Visibility = !string.IsNullOrWhiteSpace(ImagePathBox is null ? null : ImagePathBox.Text)
                 ? System.Windows.Visibility.Visible : System.Windows.Visibility.Collapsed;
-
-        // 粒子聚字与启动打字动画互斥：选了粒子就把打字动画入口整段收起，
-        // 不留下“勾着却不生效”的控件；切回“无”后原值和入口都回来。
-        bool reduceMotionNow = ReduceMotionCheck is not null && ReduceMotionCheck.IsChecked == true;
-        bool motionOffNow = string.Equals(MotionProfileTag(), "Off", StringComparison.OrdinalIgnoreCase);
-        bool particleText = ParticleTextSelected() && !reduceMotionNow && !motionOffNow;
-        if (IntroCheck is not null)
-            IntroCheck.Visibility = particleText
-                ? System.Windows.Visibility.Collapsed : System.Windows.Visibility.Visible;
-        if (IntroOptionsPanel is not null)
-            IntroOptionsPanel.Visibility = !particleText && IntroCheck is not null && IntroCheck.IsChecked == true
-                ? System.Windows.Visibility.Visible : System.Windows.Visibility.Collapsed;
-
-        // 减少动效 / 动效档位关闭时，循环效果不会运行：灰掉而不是隐藏，
-        // 让用户看得到自己之前选的效果，关掉覆盖后还能原样恢复。
-        bool reduceMotion = ReduceMotionCheck is not null && ReduceMotionCheck.IsChecked == true;
-        bool motionOff = string.Equals(MotionProfileTag(), "Off", StringComparison.OrdinalIgnoreCase);
-        bool loopUsable = !reduceMotion && !motionOff;
-        if (MotionProfileCombo is not null) MotionProfileCombo.IsEnabled = !reduceMotion;
-        if (LoopEffectCombo is not null) LoopEffectCombo.IsEnabled = loopUsable;
-        if (LoopDurationRow is not null) LoopDurationRow.IsEnabled = loopUsable;
-        if (LoopAmplitudeRow is not null) LoopAmplitudeRow.IsEnabled = loopUsable;
-        if (ContourSpeedRow is not null) ContourSpeedRow.IsEnabled = loopUsable;
-
-        bool motionUsable = !reduceMotion && !motionOff;
-        if (OverallMotionCheck is not null) OverallMotionCheck.IsEnabled = motionUsable;
-        if (CardSlideCombo is not null) CardSlideCombo.IsEnabled = motionUsable;
-        if (TextEffectCombo is not null) TextEffectCombo.IsEnabled = motionUsable;
-        UpdateTextEffectUiState();
-        UpdateEndfieldUiState();
-    }
-
-    void UpdateTextEffectUiState()
-    {
-        if (TextEffectHint is null) return;
-        bool particle = ParticleTextSelected();
-        TextEffectHint.Visibility = particle
-            ? System.Windows.Visibility.Visible
-            : System.Windows.Visibility.Collapsed;
-        if (TextParticlePanel is not null)
-        {
-            TextParticlePanel.Visibility = particle
-                ? System.Windows.Visibility.Visible
-                : System.Windows.Visibility.Collapsed;
-            TextParticlePanel.IsEnabled = TextEffectCombo is null || TextEffectCombo.IsEnabled;
-        }
-    }
-
-    /// <summary>
-    /// 循环时长用于 Breath / Scanline / Pulse；呼吸幅度只在 Breath 出现；
-    /// Contour 是原地形变，用“变化速度”而不是时长/幅度。
-    /// </summary>
-    void UpdateLoopUiState()
-    {
-        if (LoopDurationRow is null || LoopAmplitudeRow is null || ContourSpeedRow is null) return;
-
-        string effect = LoopEffectTag();
-        bool timed = effect == "Breath" || effect == "Scanline" || effect == "Pulse";
-        LoopDurationRow.Visibility = timed ? System.Windows.Visibility.Visible : System.Windows.Visibility.Collapsed;
-        LoopAmplitudeRow.Visibility = effect == "Breath" ? System.Windows.Visibility.Visible : System.Windows.Visibility.Collapsed;
-        PulseThicknessRow.Visibility = effect == "Pulse" ? System.Windows.Visibility.Visible : System.Windows.Visibility.Collapsed;
-        ScanlineThicknessRow.Visibility = effect == "Scanline" ? System.Windows.Visibility.Visible : System.Windows.Visibility.Collapsed;
-        ContourSpeedRow.Visibility = effect == "Contour" ? System.Windows.Visibility.Visible : System.Windows.Visibility.Collapsed;
     }
 
     static int StretchIndex(string value)
@@ -501,7 +369,6 @@ public partial class SettingsWindow
             s.Style.Progress = (ProgressColorBox.Text ?? "").Trim();
             s.Overlay.Shadow = ShadowCheck.IsChecked == true;
             s.Style.MonoReadouts = MonoReadoutsCheck.IsChecked == true;
-            ReadEndfieldUi(s.Style);
             s.Style.Decoration = DecorationTag();
             s.Style.DecorationDensity = Math.Round(DecorationDensitySlider.Value, 2);
             s.Style.ContourLevels = (int)Math.Round(ContourLevelsSlider.Value);
@@ -509,19 +376,6 @@ public partial class SettingsWindow
             s.Style.ContourRelief = Math.Round(ContourReliefSlider.Value, 2);
             s.Style.ContourSmooth = (int)Math.Round(ContourSmoothSlider.Value);
             s.Style.ContourMinLoopArea = Math.Round(ContourMinLoopSlider.Value);
-            s.Style.ContourSpeed = Math.Round(ContourSpeedSlider.Value, 2);
-            s.Style.MotionProfile = MotionProfileTag();
-            s.Style.TextEffect = TextEffectTag();
-            s.Style.TextParticleSize = Math.Round(TextParticleSizeSlider.Value, 2);
-            s.Style.TextParticleCount = (int)Math.Round(TextParticleCountSlider.Value);
-            s.Style.TextParticleSpeed = Math.Round(TextParticleSpeedSlider.Value, 2);
-            s.Style.TextParticleNearest = TextParticleNearestCheck.IsChecked == true;
-            s.Style.TextParticleGeometry = TextParticleGeometryCheck.IsChecked == true;
-            s.Style.LoopEffect = LoopEffectTag();
-            s.Style.LoopDurationMs = (int)Math.Round(LoopDurationSlider.Value);
-            s.Style.LoopAmplitude = Math.Round(LoopAmplitudeSlider.Value, 2);
-            s.Style.LoopPulseThickness = (int)Math.Round(PulseThicknessSlider.Value);
-            s.Style.LoopScanlineThickness = (int)Math.Round(ScanlineThicknessSlider.Value);
             s.Style.Success = (SuccessColorBox.Text ?? "").Trim();
             s.Style.Warning = (WarningColorBox.Text ?? "").Trim();
 
@@ -532,17 +386,8 @@ public partial class SettingsWindow
             s.Style.ImageOpacity = ImageOpacitySlider.Value;
             s.Style.ImageStretch = StretchTag();
 
-            s.Behavior.IntroEnabled = IntroCheck.IsChecked == true;
-            s.Behavior.ReduceMotion = ReduceMotionCheck.IsChecked == true;
-            s.Behavior.OverallMotion = OverallMotionCheck.IsChecked == true;
-            s.Behavior.CardSlide = CardSlideTag();
             s.Behavior.SettingsTheme = _settingsDark ? "Dark" : "Light";
             s.Behavior.SettingsPreviewBg = _previewBg;
-            s.Behavior.WelcomeText = (WelcomeBox.Text ?? "").Trim();
-            if (s.Behavior.WelcomeText.Length == 0) s.Behavior.WelcomeText = "Welcome Back";
-            s.Behavior.TypeSpeedMs = Math.Max(8, ParseInt(TypeSpeedBox.Text, s.Behavior.TypeSpeedMs));
-            s.Behavior.CursorStyle = CursorTag();
-            s.Behavior.CursorBlink = CursorBlinkCheck.IsChecked == true;
 
             s.Style.CardAlign = CardAlignCombo.SelectedIndex == 1 ? "Left"
                                : CardAlignCombo.SelectedIndex == 2 ? "Right" : "Auto";

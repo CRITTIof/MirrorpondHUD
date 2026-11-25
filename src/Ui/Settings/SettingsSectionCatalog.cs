@@ -47,14 +47,16 @@ internal static class SettingsSectionCatalog
     }
 
     /// <summary>
-    /// 外观页自下而上迁移（M4a）：先注册「高级」（Order 100）。迁移前它是页面 StackPanel 的
-    /// 最后一个 <c>SectionTitle</c> 组；现在改用页宿主承载，legacy 的其余 10 个分组仍排在它前面，
-    /// 所以「高级」仍在页底，组顺序 / 间距不变。
+    /// 外观页自下而上迁移（M4a → M4b）：已迁「高级」（Order 100）、「动效」（60）与「终末地视觉」（70）。
+    /// 三者都曾排在页面 StackPanel 尾部；Order 60 / 70 / 100 保证它们仍按迁移前顺序接在 legacy 之后
+    /// （动效在终末地之前、终末地在高级之前），后续新迁分区按 10 的间隔插入即可。
     /// </summary>
     static SettingsPageDefinition CreateAppearancePage() => new(
         AppearancePageId,
         "外观",
         "\uE1DD",
+        _ => new AppearanceMotionSection(),
+        _ => new AppearanceEndfieldSection(),
         _ => new AppearanceAdvancedSection());
 
     static SettingsPageDefinition CreateBehaviorPage() => new(

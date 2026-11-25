@@ -238,7 +238,7 @@ public sealed class SettingsPageDefinition
 - `SettingsPageHost : UserControl`：`ScrollViewer + StackPanel`；按 `SettingsPageDefinition.Sections` 顺序创建 `SettingsSectionHost`。
 - `SettingsWindow.xaml` 保留导航/标题/状态行；每个 `TabItem` 的内容改为 `<ContentControl x:Name="...PageHost" />` 或由代码注入 `SettingsPageHost`。
 - 迁移期混排：`SettingsPageHost` 支持 `legacyContent`（旧 XAML 片段）与模块分区共存；模块按 Order 插入，`BuildCollapsibleSections` 只处理 legacy 子树。每迁一个分区，删除对应 XAML 段落并下调门禁基线，避免整页一次切换。
-- 外观页（M4）是自下而上迁移：`Order` 接在 legacy 之后的模型正好够用，所以不先改造按 `Order` 插进 legacy 中间。页 XAML 暂不换成 `ContentControl`，窗口在创建页宿主时从外观 `TabItem` 的 `ScrollViewer` 提取内层 `StackPanel`（先从父级摘下、页边距清零），作为 `legacyContent` 传进去，再把 `TabItem.Content` 换成页宿主。`BuildCollapsibleSections` 在提取之前已把 legacy 的 `SectionTitle` 组包成 Expander，页宿主 `EnsureLegacyWrapped` 对同一棵子树是 0 命中，不会二次包裹；等 11 个分区全部迁完，再把 XAML 的页内容换成 `ContentControl`。
+- 外观页（M4）是自下而上迁移：`Order` 接在 legacy 之后的模型正好够用，所以不先改造按 `Order` 插进 legacy 中间。页 XAML 暂不换成 `ContentControl`，窗口在创建页宿主时从外观 `TabItem` 的 `ScrollViewer` 提取内层 `StackPanel`（先从父级摘下、页边距清零），作为 `legacyContent` 传进去，再把 `TabItem.Content` 换成页宿主。`BuildCollapsibleSections` 在提取之前已把 legacy 的 `SectionTitle` 组包成 Expander，页宿主 `EnsureLegacyWrapped` 对同一棵子树是 0 命中，不会二次包裹；等 11 个分区全部迁完，再把 XAML 的页内容换成 `ContentControl`。M4b 起提取逻辑抽成 `SettingsWindow.TryExtractLegacyTabContent(TabItem, out StackPanel)`（只摘子树 / 清零边距，结构不符返回 false 且不动原树），由 STA 测试直接锁住成功 / 失败形状；已迁分区按 `Order` 接在 legacy 之后，保持迁移前的页面顺序。
 - 懒创建与保存：
   - 已创建分区：保存前 `CommitPendingEdits()`，校验 `Validate(_working)`。
   - 未创建分区：用户没编辑过，`_working` 保持 Load 时的值；保存时跳过，不存在“读不到控件”的问题。

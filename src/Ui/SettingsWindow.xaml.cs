@@ -177,10 +177,6 @@ public partial class SettingsWindow : Window
         else
             _statusTextDescriptor.AddValueChanged(StatusText, (sender, e) => SettingsMotion.FadeStatusIn(StatusText));
 
-        // 本窗口内勾选「减少动效」立刻生效，不必等保存（与卡片动效的实时性一致）。
-        ReduceMotionCheck.Checked += (sender, e) => SettingsMotion.SyncReduceMotion(true);
-        ReduceMotionCheck.Unchecked += (sender, e) => SettingsMotion.SyncReduceMotion(false);
-
         NavList.Loaded += (sender, e) => HookNavMotion();
     }
 
@@ -464,11 +460,6 @@ public partial class SettingsWindow : Window
         ProgressColorBox.ValueChanged += _ => UiChanged();
         ShadowCheck.Checked += (s, e) => UiChanged();
         ShadowCheck.Unchecked += (s, e) => UiChanged();
-        IntroCheck.Checked += (s, e) => { UiChanged(); UpdateContextUiState(); };
-        IntroCheck.Unchecked += (s, e) => { UiChanged(); UpdateContextUiState(); };
-        OverallMotionCheck.Checked += (s, e) => UiChanged();
-        OverallMotionCheck.Unchecked += (s, e) => UiChanged();
-        CardSlideCombo.SelectionChanged += (s, e) => UiChanged();
         MonoReadoutsCheck.Checked += (s, e) => UiChanged();
         MonoReadoutsCheck.Unchecked += (s, e) => UiChanged();
         DecorationCombo.SelectionChanged += (s, e) => { UiChanged(); UpdateDecorationUiState(); };
@@ -478,22 +469,6 @@ public partial class SettingsWindow : Window
         ContourReliefSlider.ValueChanged += (s, e) => UiChanged();
         ContourSmoothSlider.ValueChanged += (s, e) => UiChanged();
         ContourMinLoopSlider.ValueChanged += (s, e) => UiChanged();
-        MotionProfileCombo.SelectionChanged += (s, e) => { UiChanged(); UpdateContextUiState(); };
-        TextEffectCombo.SelectionChanged += (s, e) => { UiChanged(); UpdateContextUiState(); };
-        TextParticleSizeSlider.ValueChanged += (s, e) => UiChanged();
-        TextParticleCountSlider.ValueChanged += (s, e) => UiChanged();
-        TextParticleSpeedSlider.ValueChanged += (s, e) => UiChanged();
-        TextParticleNearestCheck.Checked += (s, e) => UiChanged();
-        TextParticleNearestCheck.Unchecked += (s, e) => UiChanged();
-        TextParticleGeometryCheck.Checked += (s, e) => UiChanged();
-        TextParticleGeometryCheck.Unchecked += (s, e) => UiChanged();
-        ReduceMotionCheck.Checked += (s, e) => { UiChanged(); UpdateContextUiState(); };
-        ReduceMotionCheck.Unchecked += (s, e) => { UiChanged(); UpdateContextUiState(); };
-        LoopEffectCombo.SelectionChanged += (s, e) => { UiChanged(); UpdateLoopUiState(); };
-        LoopDurationSlider.ValueChanged += (s, e) => UiChanged();
-        LoopAmplitudeSlider.ValueChanged += (s, e) => UiChanged();
-        PulseThicknessSlider.ValueChanged += (s, e) => UiChanged();
-        ScanlineThicknessSlider.ValueChanged += (s, e) => UiChanged();
         SuccessColorBox.ValueChanged += _ => UiChanged();
         WarningColorBox.ValueChanged += _ => UiChanged();
 
@@ -504,10 +479,6 @@ public partial class SettingsWindow : Window
         ImagePathBox.TextChanged += (s, e) => { UiChanged(); UpdateContextUiState(); };
         ImageOpacitySlider.ValueChanged += (s, e) => UiChanged();
         StretchCombo.SelectionChanged += (s, e) => UiChanged();
-        CursorStyleCombo.SelectionChanged += (s, e) => UiChanged();
-        CursorBlinkCheck.Checked += (s, e) => UiChanged();
-        CursorBlinkCheck.Unchecked += (s, e) => UiChanged();
-        HookEndfieldEvents();
     }
 
     public bool Reload(Settings live)
@@ -876,8 +847,6 @@ public partial class SettingsWindow : Window
         }
         return clone is not null;
     }
-
-    static int ParseInt(string text, int fallback) => int.TryParse((text ?? "").Trim(), NumberStyles.Integer, CultureInfo.CurrentCulture, out var v) ? v : fallback;
 
     static double ParseDouble(string text, double fallback) => double.TryParse((text ?? "").Trim(), NumberStyles.Float, CultureInfo.CurrentCulture, out var v) ? v : fallback;
 }

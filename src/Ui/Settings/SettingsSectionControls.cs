@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
+using MirrorpondHUD.Core;
 using MirrorpondHUD.Ui.Controls;
 
 namespace MirrorpondHUD.Ui;
@@ -66,6 +67,29 @@ internal static class SettingsSectionControls
         toggle.ClearValue(Control.ForegroundProperty);
         return toggle;
     }
+
+    /// <summary>
+    /// 旧页 <c>StaticResource Hint</c> 说明文字：取同一个样式实例，迁移前后字号 / 颜色 / 换行口径一致。
+    /// 样式缺失属于良性降级（测试环境没有 Application 资源），但原因必须留痕；每个分区只记一次，
+    /// 避免每次建分区都往日志里刷同一条。
+    /// </summary>
+    internal static TextBlock HostHint(string text, Thickness margin)
+    {
+        var block = new TextBlock { Text = text ?? "", TextWrapping = TextWrapping.Wrap, Margin = margin };
+        if (block.TryFindResource("Hint") is Style style)
+        {
+            block.Style = style;
+        }
+        else if (!_missingHintStyleLogged)
+        {
+            _missingHintStyleLogged = true;
+            Log.Debug("设置页缺少 Hint 样式，分区说明文字改用默认样式");
+        }
+        return block;
+    }
+
+    /// <summary>Hint 样式缺失只记一次 Debug：每个说明文字都记会刷屏，而这个降级是良性的。</summary>
+    static bool _missingHintStyleLogged;
 
     /// <summary>
     /// 旧页的「整行」控件（横向 StackPanel / 整行复选框）不是宿主表单的 110px 标签列结构。

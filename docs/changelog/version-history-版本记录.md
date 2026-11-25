@@ -1462,13 +1462,21 @@ P2 87 项与 P3 62 项覆盖玻璃线程、媒体状态机、文本布局、插�
   毛玻璃开关 / 玻璃实现 / 模糊强度 / 刷新帧率 / 取图方式改写 `Style.Acrylic` / `GlassMode` / `GlassSource` / `BlurRadius` / `BlurFps`，
   走 `context.AppearanceChanged`；`UpdateContextUiState` 不再摸玻璃控件，改为按设置树重算「系统亚克力 → 圆角行灰掉」，
   由新增的 `context.RefreshContextUiState` 触发；窗口删除全部玻璃字段 Load/Read、事件与 `UpdateGlassUiState`。
+- M4b：外观页新增 `appearance.motion`（动效 / Order 60）与 `appearance.endfield`（终末地视觉 / Order 70），
+  接在 legacy 之后、「高级」之前；动效分区的启动动画 / 减少动效 / 整体动效 / 滑入方向 / 粒子参数 / 动效档位 /
+  循环效果（时长 / 幅度 / 脉冲 / 扫描线 / 等高线速度）直接写回 `Style.*` 与 `Behavior.*`，终末地分区写回
+  `Style.Endfield` 与 `Style.ScrollbarStyle` / `Style.BracketStyle`，两者只走 `AppearanceChanged`；
+  旧 `UpdateContextUiState` / `UpdateTextEffectUiState` / `UpdateLoopUiState` / `UpdateEndfieldUiState` 的显隐与
+  启用关系随分区合并，窗口删除对应 Load/Read、事件订阅、`SettingsWindow.Endfield.cs` 与 `SettingsWindow.Behavior.cs`；
+  外观 XAML 删除「动效」「终末地视觉」两段（裸 CheckBox 20→7）。M4a 的 legacy 子树提取抽成可直测的
+  `SettingsWindow.TryExtractLegacyTabContent(TabItem, out StackPanel)`（摘下 + 页边距清零，失败不动原树）。
 
 ### 版本与验证
 
 - 宿主 **2.51.1**；账号卡 1.7.0，歌词 1.4.0，数据 1.2.0，音频 1.0.0。
-- `dotnet build -c Release` 0 警告 0 错误；`--selftest --isolated` 退出 0；TestRunner 128/128；
-  `dotnet format --verify-no-changes` 通过；空 catch 27/27；控件棘轮 20/0/0（外观「高级」迁移后裸 CheckBox 21→20）。
-- 截图：设置页 5 页 exit 0，M4a 后与迁移前逐字节一致（含毛玻璃关闭 / 系统亚克力 / 桌面取样 / 兼容四种状态，
-  以及终末地 / 明日方舟 / 五菱三套外观包；修复 `MIRRORPOND_SETTINGS_SCROLL=1` 从导航滚动器改为页内 `ScrollViewer` 后，
-  「滚到底」截图首次能覆盖长页面底部）。
+- `dotnet build -c Release` 0 警告 0 错误；`--selftest --isolated` 退出 0；TestRunner 134/134；
+  `dotnet format --verify-no-changes` 通过；空 catch 27/27；控件棘轮 7/0/0（外观「动效 / 终末地视觉」迁移后裸 CheckBox 20→7）。
+- 截图：设置页 5 页 exit 0，M4b 后外观页与迁移前逐字节一致（默认 / 五种循环效果 / 四种动效档位 / 粒子聚字 /
+  减少动效 / 启动动画关闭 / 三组终末地开关组合，页顶 + 滚到底共 170 张；另加 7 种状态 × 3 个滚动偏移的中段图
+  21 张，逐字节一致；终末地 / 明日方舟 / 五菱三套外观包同样一致）。
 - 未真机验证：本轮只改 deferred scrolling 属性，实际鼠标拖拽滚动条需人工复核。

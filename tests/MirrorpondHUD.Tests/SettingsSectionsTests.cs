@@ -34,6 +34,9 @@ namespace MirrorpondHUD.Tests;
 /// M2 热键页：目录注册 <c>hotkeys.global</c>（Title=全局 / Order=10）与扁平
 /// <c>hotkeys.cards</c>（Order=20 / IsFlat=true）；录制 / 清空立即写回 <c>Settings.Hotkeys</c>，
 /// Reload 换树后仍写进当前副本；卡片动作面板按当前卡片 Kind 重建，写回走 <c>Hotkeys.SetCardAction</c>。
+/// M4b 外观页：<c>appearance.motion</c>（Order 60）与 <c>appearance.endfield</c>（70）接在 legacy 之后、
+/// 「高级」（100）之前；两分区只走 <c>AppearanceChanged</c>，并把 M4a 的 legacy 子树提取抽成
+/// <see cref="SettingsWindow.TryExtractLegacyTabContent"/> 直接验证成功 / 失败形状。
 /// 修复 round 1（I-1）：卡片面板不再嵌在「全局」Expander 里——页宿主把扁平分区直接平铺成同级节点，
 /// 折叠「全局」后卡片组仍可见；保存前校验改为遍历所有已迁页宿主。
 /// WPF 元素有线程亲和性，与 <see cref="SettingsFormProfileTests"/> 一样在 STA 线程里跑。
@@ -1245,10 +1248,10 @@ public sealed class SettingsSectionsTests
         Assert.Equal("网卡 B", settings.Data.NetworkAdapter);
     });
 
-    // ==================== M4a：外观页（appearance.advanced） ====================
+    // ==================== 外观页（M4a 高级 / M4b 动效 + 终末地视觉） ====================
 
     [Fact]
-    public void CatalogRegistersAppearancePageWithAdvancedSection()
+    public void CatalogRegistersAppearancePageWithMotionEndfieldAndAdvanced()
     {
         SettingsPageDefinition page = SettingsSectionCatalog.Find(SettingsSectionCatalog.AppearancePageId);
         Assert.NotNull(page);
@@ -1257,11 +1260,29 @@ public sealed class SettingsSectionsTests
         Assert.Equal("\uE1DD", page.IconGlyph);
 
         List<ISettingsSection> sections = page.Sections.Select(factory => factory(CreateContext())).ToList();
-        ISettingsSection section = Assert.Single(sections);
-        Assert.Equal("appearance.advanced", section.Id);
-        Assert.Equal("高级", section.Title);
-        Assert.Equal(100, section.Order);
-        Assert.False(section.IsFlat);
+        Assert.Equal(3, sections.Count);
+        Assert.Collection(sections,
+            section =>
+            {
+                Assert.Equal("appearance.motion", section.Id);
+                Assert.Equal("动效", section.Title);
+                Assert.Equal(60, section.Order);
+                Assert.False(section.IsFlat);
+            },
+            section =>
+            {
+                Assert.Equal("appearance.endfield", section.Id);
+                Assert.Equal("终末地视觉", section.Title);
+                Assert.Equal(70, section.Order);
+                Assert.False(section.IsFlat);
+            },
+            section =>
+            {
+                Assert.Equal("appearance.advanced", section.Id);
+                Assert.Equal("高级", section.Title);
+                Assert.Equal(100, section.Order);
+                Assert.False(section.IsFlat);
+            });
 
         // 显式注册：能按 Id 查回，且不与其它页串号。
         Assert.Contains(page, SettingsSectionCatalog.Pages);
@@ -1269,7 +1290,7 @@ public sealed class SettingsSectionsTests
     }
 
     [Fact]
-    public void AppearancePageHostKeepsAdvancedSectionAfterLegacyContent() => RunSta(() =>
+    public void AppearancePageHostKeepsLegacyFirstThenOrderedSections() => RunSta(() =>
     {
         var legacy = new StackPanel();
         legacy.Children.Add(new TextBlock { Text = "legacy" });
@@ -1277,12 +1298,16 @@ public sealed class SettingsSectionsTests
         var page = new SettingsPageHost(
             SettingsSectionCatalog.Find(SettingsSectionCatalog.AppearancePageId), CreateContext(), legacy);
 
-        // 外观页仍是大段 legacy XAML：高级分区必须排在 legacy 子树之后（页底），顺序不能翻。
+        // 外观页仍是大段 legacy XAML：三个已迁分区必须排在 legacy 子树之后，且按 Order 升序，
+        // 与迁移前的「动效 → 终末地视觉 → 高级」页面顺序一致。
         Assert.Same(legacy, page.Panel.Children[0]);
-        Assert.Equal(2, page.Panel.Children.Count);
-        Assert.Equal("appearance.advanced", page.Sections.Single().Section.Id);
-        Assert.Same(page.Sections.Single(), page.Panel.Children[1]);
-        Assert.IsType<SettingsSectionHost>(page.Panel.Children[1]);
+        Assert.Equal(4, page.Panel.Children.Count);
+        Assert.Equal(new[] { "appearance.motion", "appearance.endfield", "appearance.advanced" },
+                     page.Sections.Select(host => host.Section.Id).ToArray());
+        Assert.All(page.Sections, host => Assert.IsType<SettingsSectionHost>(host));
+        Assert.Same(page.Sections[0], page.Panel.Children[1]);
+        Assert.Same(page.Sections[1], page.Panel.Children[2]);
+        Assert.Same(page.Sections[2], page.Panel.Children[3]);
     });
 
     [Fact]
@@ -1304,13 +1329,14 @@ public sealed class SettingsSectionsTests
             refreshContext: () => contextRefreshes++);
         var page = new SettingsPageHost(
             SettingsSectionCatalog.Find(SettingsSectionCatalog.AppearancePageId), context);
+        DependencyObject advanced = SectionBody(page, "appearance.advanced");
 
-        CardToggle acrylic = Assert.Single(FindAll<CardToggle>(page));
-        ComboBox mode = FindAll<ComboBox>(page)
+        CardToggle acrylic = Assert.Single(FindAll<CardToggle>(advanced));
+        ComboBox mode = FindAll<ComboBox>(advanced)
             .Single(combo => (combo.Items[0] as ComboBoxItem)?.Tag as string == "System");
-        ComboBox source = FindAll<ComboBox>(page)
+        ComboBox source = FindAll<ComboBox>(advanced)
             .Single(combo => (combo.Items[0] as ComboBoxItem)?.Tag as string == "Auto");
-        List<Slider> sliders = FindAll<Slider>(page).ToList();
+        List<Slider> sliders = FindAll<Slider>(advanced).ToList();
         Assert.Equal(2, sliders.Count);
         Slider blur = sliders.Single(slider => Math.Abs(slider.Maximum - 60) < 0.1);
         Slider fps = sliders.Single(slider => Math.Abs(slider.Maximum - 30) < 0.1);
@@ -1339,7 +1365,7 @@ public sealed class SettingsSectionsTests
         Assert.True(EffectiveVisible(source));
         source.SelectedIndex = 1;
         Assert.Equal("Gpu", settings.Style.GlassSource);
-        TextBlock sourceHint = FindAll<TextBlock>(page).Single(block => block.Text.Contains("DXGI"));
+        TextBlock sourceHint = FindAll<TextBlock>(advanced).Single(block => block.Text.Contains("DXGI"));
         Assert.True(EffectiveVisible(sourceHint));
 
         // 滑块 → 设置树 + 数字框同步。
@@ -1406,17 +1432,18 @@ public sealed class SettingsSectionsTests
 
         var page = new SettingsPageHost(
             SettingsSectionCatalog.Find(SettingsSectionCatalog.AppearancePageId), CreateContext(settings));
+        DependencyObject advanced = SectionBody(page, "appearance.advanced");
 
-        CardToggle acrylic = Assert.Single(FindAll<CardToggle>(page));
-        ComboBox mode = FindAll<ComboBox>(page)
+        CardToggle acrylic = Assert.Single(FindAll<CardToggle>(advanced));
+        ComboBox mode = FindAll<ComboBox>(advanced)
             .Single(combo => (combo.Items[0] as ComboBoxItem)?.Tag as string == "System");
-        ComboBox source = FindAll<ComboBox>(page)
+        ComboBox source = FindAll<ComboBox>(advanced)
             .Single(combo => (combo.Items[0] as ComboBoxItem)?.Tag as string == "Auto");
-        List<Slider> sliders = FindAll<Slider>(page).ToList();
+        List<Slider> sliders = FindAll<Slider>(advanced).ToList();
         Slider blur = sliders.Single(slider => Math.Abs(slider.Maximum - 60) < 0.1);
         Slider fps = sliders.Single(slider => Math.Abs(slider.Maximum - 30) < 0.1);
-        TextBlock modeHint = FindAll<TextBlock>(page).Single(block => block.Text.Contains("独立底板"));
-        TextBlock fpsHint = FindAll<TextBlock>(page).Single(block => block.Text.Contains("桌面静止时可降到 5 帧"));
+        TextBlock modeHint = FindAll<TextBlock>(advanced).Single(block => block.Text.Contains("独立底板"));
+        TextBlock fpsHint = FindAll<TextBlock>(advanced).Single(block => block.Text.Contains("桌面静止时可降到 5 帧"));
 
         // 系统亚克力：模糊强度 / 帧率 / 取图方式都不可调，提示解释「由系统决定」。
         Assert.True(EffectiveVisible(acrylic));
@@ -1437,7 +1464,7 @@ public sealed class SettingsSectionsTests
 
         // 取图方式提示随选择切换（旧 UpdateGlassUiState 的三段文案）。
         source.SelectedIndex = 2;
-        TextBlock sourceHint = FindAll<TextBlock>(page).Single(block => block.Text.Contains("GDI BitBlt"));
+        TextBlock sourceHint = FindAll<TextBlock>(advanced).Single(block => block.Text.Contains("GDI BitBlt"));
         Assert.True(EffectiveVisible(sourceHint));
 
         // 兼容：可调模糊 / 帧率，但不抓屏，所以不显示取图方式。
@@ -1454,6 +1481,489 @@ public sealed class SettingsSectionsTests
         Assert.False(EffectiveVisible(blur));
         acrylic.IsChecked = true;
         Assert.True(EffectiveVisible(blur));
+    });
+
+    [Fact]
+    public void AppearanceMotionWritesBackAndReloadsStyleAndBehavior() => RunSta(() =>
+    {
+        var settings = new Settings();
+        settings.Style.MotionProfile = "Industrial";
+        settings.Style.TextEffect = "Particle";
+        settings.Style.TextParticleSize = 1.5;
+        settings.Style.TextParticleCount = 800;
+        settings.Style.TextParticleSpeed = 1.2;
+        settings.Style.TextParticleNearest = true;
+        settings.Style.TextParticleGeometry = false;
+        settings.Style.LoopEffect = "Pulse";
+        settings.Style.LoopDurationMs = 4000;
+        settings.Style.LoopAmplitude = 0.2;
+        settings.Style.LoopPulseThickness = 3;
+        settings.Style.LoopScanlineThickness = 2;
+        settings.Style.ContourSpeed = 1.5;
+        settings.Behavior.IntroEnabled = false;
+        settings.Behavior.ReduceMotion = false;
+        settings.Behavior.OverallMotion = true;
+        settings.Behavior.CardSlide = "Follow";
+        settings.Behavior.WelcomeText = "Hi";
+        settings.Behavior.TypeSpeedMs = 40;
+        settings.Behavior.CursorStyle = "Bar";
+        settings.Behavior.CursorBlink = false;
+
+        int changes = 0;
+        int appearanceChanges = 0;
+        var context = CreateContext(settings,
+            changed: () => changes++,
+            appearanceChanged: () => appearanceChanges++);
+        var page = new SettingsPageHost(
+            SettingsSectionCatalog.Find(SettingsSectionCatalog.AppearancePageId), context);
+        DependencyObject motion = SectionBody(page, "appearance.motion");
+
+        CardToggle intro = ToggleByText(motion, "启动时播放打字动画");
+        CardToggle reduce = ToggleByText(motion, "减少动效");
+        CardToggle overall = ToggleByText(motion, "显示和隐藏全部时播放整体动效");
+        CardToggle nearest = ToggleByText(motion, "就近分配目标");
+        CardToggle geometry = ToggleByText(motion, "几何采样");
+        CardToggle blink = ToggleByText(motion, "光标闪烁");
+        ComboBox cardSlide = ComboByTag(motion, "Follow");
+        ComboBox textEffect = ComboByTag(motion, "Particle");
+        ComboBox motionProfile = ComboByTag(motion, "Off");
+        ComboBox loopEffect = ComboByTag(motion, "Contour");
+        ComboBox cursorStyle = ComboByTag(motion, "Outline");
+        TextBox welcome = FindAll<TextBox>(motion).Single(box => box.Text == "Hi");
+        TextBox typeSpeed = FindAll<TextBox>(motion).Single(box => box.Text == "40");
+
+        Slider particleSize = SliderByRange(motion, 0.8, 4.0);
+        Slider particleCount = SliderByRange(motion, 200, 3000);
+        Slider particleSpeed = SliderByRange(motion, 0.2, 4.0);
+        Slider duration = SliderByRange(motion, 600, 20000);
+        Slider pulse = SliderByRange(motion, 1, 8);
+        Slider scanline = SliderByRange(motion, 1, 10);
+        Slider amplitude = SliderByRange(motion, 0.02, 0.8);
+        Slider contourSpeed = SliderByRange(motion, 0.1, 4.0);
+
+        // 初始装载：控件跟随设置树（Style.* 与 Behavior.* 两类字段）。
+        Assert.False(intro.IsChecked);
+        Assert.False(reduce.IsChecked);
+        Assert.True(overall.IsChecked);
+        Assert.Equal(3, cardSlide.SelectedIndex);
+        Assert.Equal(1, textEffect.SelectedIndex);
+        Assert.Equal(1, motionProfile.SelectedIndex);
+        Assert.Equal(3, loopEffect.SelectedIndex);
+        Assert.Equal(2, cursorStyle.SelectedIndex);
+        Assert.Equal("Hi", welcome.Text);
+        Assert.Equal("40", typeSpeed.Text);
+        Assert.True(nearest.IsChecked);
+        Assert.False(geometry.IsChecked);
+        Assert.False(blink.IsChecked);
+        Assert.Equal(1.5, particleSize.Value);
+        Assert.Equal(800, particleCount.Value);
+        Assert.Equal(1.2, particleSpeed.Value);
+        Assert.Equal(4000, duration.Value);
+        Assert.Equal(3, pulse.Value);
+        Assert.Equal(2, scanline.Value);
+        Assert.Equal(0.2, amplitude.Value);
+        Assert.Equal(1.5, contourSpeed.Value);
+
+        // 开关 / 下拉 → 写回 Behavior / Style；动效属于外观，只走 AppearanceChanged（C-1）。
+        intro.IsChecked = true;
+        Assert.True(settings.Behavior.IntroEnabled);
+        reduce.IsChecked = true;
+        Assert.True(settings.Behavior.ReduceMotion);
+        overall.IsChecked = false;
+        Assert.False(settings.Behavior.OverallMotion);
+        blink.IsChecked = true;
+        Assert.True(settings.Behavior.CursorBlink);
+        nearest.IsChecked = false;
+        Assert.False(settings.Style.TextParticleNearest);
+        geometry.IsChecked = true;
+        Assert.True(settings.Style.TextParticleGeometry);
+        cardSlide.SelectedIndex = 1;
+        Assert.Equal("Left", settings.Behavior.CardSlide);
+        textEffect.SelectedIndex = 0;
+        Assert.Equal("None", settings.Style.TextEffect);
+        motionProfile.SelectedIndex = 2;
+        Assert.Equal("Cut", settings.Style.MotionProfile);
+        loopEffect.SelectedIndex = 1;
+        Assert.Equal("Breath", settings.Style.LoopEffect);
+        cursorStyle.SelectedIndex = 0;
+        Assert.Equal("None", settings.Behavior.CursorStyle);
+        Assert.Equal(0, changes);
+        Assert.True(appearanceChanges > 0);
+
+        // 欢迎语 / 速度：旧 ReadUi 的 Trim 与最小 8ms 口径保留。
+        welcome.Text = "  Hey  ";
+        Assert.Equal("Hey", settings.Behavior.WelcomeText);
+        typeSpeed.Text = "2";
+        Assert.Equal(8, settings.Behavior.TypeSpeedMs);
+        typeSpeed.Text = "50";
+        Assert.Equal(50, settings.Behavior.TypeSpeedMs);
+
+        // 滑块 → 设置树（按旧 ReadUi 的取整口径：两位小数 / 整数）。
+        particleSize.Value = 2.5;
+        Assert.Equal(2.5, settings.Style.TextParticleSize);
+        particleCount.Value = 950;
+        Assert.Equal(950, settings.Style.TextParticleCount);
+        particleSpeed.Value = 2.0;
+        Assert.Equal(2.0, settings.Style.TextParticleSpeed);
+        duration.Value = 5000;
+        Assert.Equal(5000, settings.Style.LoopDurationMs);
+        pulse.Value = 4;
+        Assert.Equal(4, settings.Style.LoopPulseThickness);
+        scanline.Value = 5;
+        Assert.Equal(5, settings.Style.LoopScanlineThickness);
+        amplitude.Value = 0.3;
+        Assert.Equal(0.3, settings.Style.LoopAmplitude);
+        contourSpeed.Value = 2.5;
+        Assert.Equal(2.5, settings.Style.ContourSpeed);
+
+        // 数字框是延迟提交：直接点保存时由 CommitPendingEdits 收下，且不触发标脏 / 清主题身份。
+        int appearanceBeforeCommit = appearanceChanges;
+        TextBox particleSizeBox = NumberBoxOf(particleSize);
+        particleSizeBox.Text = "2.2";
+        page.CommitPendingEdits();
+        Assert.Equal(2.2, settings.Style.TextParticleSize);
+        Assert.Equal(2.2, particleSize.Value);
+        Assert.Equal("2.2", particleSizeBox.Text);
+        Assert.Equal(appearanceBeforeCommit, appearanceChanges);
+
+        // Reload（保存换副本 / 恢复默认 / 导入主题都走这条）：控件与新树一致，旧树不变。
+        var next = new Settings();
+        next.Style.MotionProfile = "Cut";
+        next.Style.TextEffect = "None";
+        next.Style.TextParticleSize = 1.1;
+        next.Style.TextParticleCount = 700;
+        next.Style.TextParticleSpeed = 0.5;
+        next.Style.TextParticleNearest = false;
+        next.Style.TextParticleGeometry = true;
+        next.Style.LoopEffect = "Contour";
+        next.Style.LoopDurationMs = 1000;
+        next.Style.LoopAmplitude = 0.05;
+        next.Style.LoopPulseThickness = 6;
+        next.Style.LoopScanlineThickness = 7;
+        next.Style.ContourSpeed = 0.5;
+        next.Behavior.IntroEnabled = true;
+        next.Behavior.ReduceMotion = true;
+        next.Behavior.OverallMotion = false;
+        next.Behavior.CardSlide = "Right";
+        next.Behavior.WelcomeText = "Welcome Back";
+        next.Behavior.TypeSpeedMs = 20;
+        next.Behavior.CursorStyle = "Underline";
+        next.Behavior.CursorBlink = true;
+        page.Reload(next);
+
+        Assert.True(intro.IsChecked);
+        Assert.True(reduce.IsChecked);
+        Assert.False(overall.IsChecked);
+        Assert.Equal(2, cardSlide.SelectedIndex);
+        Assert.Equal(0, textEffect.SelectedIndex);
+        Assert.Equal(2, motionProfile.SelectedIndex);
+        Assert.Equal(4, loopEffect.SelectedIndex);
+        Assert.Equal(3, cursorStyle.SelectedIndex);
+        Assert.Equal("Welcome Back", welcome.Text);
+        Assert.Equal("20", typeSpeed.Text);
+        Assert.False(nearest.IsChecked);
+        Assert.True(geometry.IsChecked);
+        Assert.True(blink.IsChecked);
+        Assert.Equal(1.1, particleSize.Value);
+        Assert.Equal(700, particleCount.Value);
+        Assert.Equal(0.5, particleSpeed.Value);
+        Assert.Equal(1000, duration.Value);
+        Assert.Equal(6, pulse.Value);
+        Assert.Equal(7, scanline.Value);
+        Assert.Equal(0.05, amplitude.Value);
+        Assert.Equal(0.5, contourSpeed.Value);
+        Assert.Equal(2.2, settings.Style.TextParticleSize);  // 旧树保持原值
+
+        // Reload 后继续编辑必须写进新树，而不是保存前的旧树。
+        loopEffect.SelectedIndex = 3;
+        Assert.Equal("Pulse", next.Style.LoopEffect);
+        Assert.Equal("Breath", settings.Style.LoopEffect);
+
+        // 外观·动效没有额外校验规则：保存前 Validate 不挡保存。
+        Assert.Null(page.Validate(next));
+    });
+
+    [Fact]
+    public void AppearanceMotionVisibilityFollowsMotionAndLoopState() => RunSta(() =>
+    {
+        var settings = new Settings();
+        settings.Style.MotionProfile = "Current";
+        settings.Style.TextEffect = "None";
+        settings.Style.LoopEffect = "None";
+        settings.Behavior.IntroEnabled = true;
+        settings.Behavior.ReduceMotion = false;
+
+        var page = new SettingsPageHost(
+            SettingsSectionCatalog.Find(SettingsSectionCatalog.AppearancePageId), CreateContext(settings));
+        DependencyObject motion = SectionBody(page, "appearance.motion");
+
+        CardToggle intro = ToggleByText(motion, "启动时播放打字动画");
+        CardToggle reduce = ToggleByText(motion, "减少动效");
+        CardToggle overall = ToggleByText(motion, "显示和隐藏全部时播放整体动效");
+        ComboBox cardSlide = ComboByTag(motion, "Follow");
+        ComboBox textEffect = ComboByTag(motion, "Particle");
+        ComboBox motionProfile = ComboByTag(motion, "Off");
+        ComboBox loopEffect = ComboByTag(motion, "Contour");
+        TextBox welcome = FindAll<TextBox>(motion).Single(box => box.Text == "Welcome Back");
+        TextBlock particleHint = FindAll<TextBlock>(motion).Single(block => block.Text.Contains("粒子只在预设"));
+        Slider particleSize = SliderByRange(motion, 0.8, 4.0);
+        CardFormRow durationRow = RowByLabel(motion, "循环时长");
+        CardFormRow amplitudeRow = RowByLabel(motion, "呼吸幅度");
+        CardFormRow pulseRow = RowByLabel(motion, "脉冲粗细");
+        CardFormRow scanlineRow = RowByLabel(motion, "扫描线粗细");
+        CardFormRow contourSpeedRow = RowByLabel(motion, "变化速度");
+
+        // 默认（无粒子、动效开）：启动动画入口与选项组可见，粒子面板 / 说明隐藏。
+        Assert.True(EffectiveVisible(intro));
+        Assert.True(EffectiveVisible(welcome));
+        Assert.False(EffectiveVisible(particleHint));
+        Assert.False(EffectiveVisible(particleSize));
+
+        // 粒子聚字：启动打字动画入口收起，粒子说明与参数面板出现。
+        textEffect.SelectedIndex = 1;
+        Assert.False(EffectiveVisible(intro));
+        Assert.False(EffectiveVisible(welcome));
+        Assert.True(EffectiveVisible(particleHint));
+        Assert.True(EffectiveVisible(particleSize));
+        Assert.True(particleSize.IsEnabled);
+
+        // 减少动效：整体动效 / 滑入 / 文字动效 / 循环效果全部灰掉，但已选值仍可见；
+        // 粒子面板保留显示但一起禁用；启动动画入口回来（粒子在减少动效下不生效）。
+        reduce.IsChecked = true;
+        Assert.False(overall.IsEnabled);
+        Assert.False(cardSlide.IsEnabled);
+        Assert.False(textEffect.IsEnabled);
+        Assert.False(loopEffect.IsEnabled);
+        Assert.False(motionProfile.IsEnabled);  // 旧页：档位本身也只剩「减少动效」一个禁用条件
+        Assert.True(EffectiveVisible(intro));
+        Assert.True(EffectiveVisible(welcome));
+        Assert.False(particleSize.IsEnabled);
+
+        // 关掉减少动效后按当前档位 / 文字动效恢复。
+        reduce.IsChecked = false;
+        textEffect.SelectedIndex = 0;
+        Assert.True(overall.IsEnabled);
+        Assert.True(particleSize.IsEnabled);
+
+        // 循环效果决定五个参数行里哪几个可见（旧 UpdateLoopUiState）。
+        loopEffect.SelectedIndex = 1;   // Breath
+        Assert.True(EffectiveVisible(durationRow));
+        Assert.True(EffectiveVisible(amplitudeRow));
+        Assert.False(EffectiveVisible(pulseRow));
+        Assert.False(EffectiveVisible(scanlineRow));
+        Assert.False(EffectiveVisible(contourSpeedRow));
+        loopEffect.SelectedIndex = 2;   // Scanline
+        Assert.True(EffectiveVisible(durationRow));
+        Assert.False(EffectiveVisible(amplitudeRow));
+        Assert.True(EffectiveVisible(scanlineRow));
+        loopEffect.SelectedIndex = 3;   // Pulse
+        Assert.True(EffectiveVisible(durationRow));
+        Assert.True(EffectiveVisible(pulseRow));
+        Assert.False(EffectiveVisible(scanlineRow));
+        loopEffect.SelectedIndex = 4;   // Contour
+        Assert.False(EffectiveVisible(durationRow));
+        Assert.False(EffectiveVisible(amplitudeRow));
+        Assert.True(EffectiveVisible(contourSpeedRow));
+        loopEffect.SelectedIndex = 0;   // None
+        Assert.False(EffectiveVisible(durationRow));
+        Assert.False(EffectiveVisible(amplitudeRow));
+        Assert.False(EffectiveVisible(pulseRow));
+        Assert.False(EffectiveVisible(scanlineRow));
+        Assert.False(EffectiveVisible(contourSpeedRow));
+
+        // 动效档位「无」：循环 / 整体 / 滑入 / 文字动效不可用；粒子在档位关闭时不生效，
+        // 启动动画入口重新出现（与旧 UpdateContextUiState 的 motionOff 判断一致）。
+        motionProfile.SelectedIndex = 3;
+        Assert.False(loopEffect.IsEnabled);
+        Assert.False(overall.IsEnabled);
+        Assert.False(cardSlide.IsEnabled);
+        Assert.False(textEffect.IsEnabled);
+        textEffect.SelectedIndex = 1;
+        Assert.True(EffectiveVisible(intro));
+        Assert.True(EffectiveVisible(welcome));
+        Assert.True(EffectiveVisible(particleSize));
+        Assert.False(particleSize.IsEnabled);
+    });
+
+    [Fact]
+    public void AppearanceEndfieldWritesBackAndReloadsFlagsAndStyles() => RunSta(() =>
+    {
+        var settings = new Settings();
+        settings.Style.Endfield = new EndfieldStyleSettings
+        {
+            Shadow = true,
+            SelectionBar = false,
+            Buttons = true,
+            SegmentProgress = false,
+            Meta = true,
+            CornerBrackets = false,
+            CutCorners = true,
+            FooterText = "v{version}",
+        };
+        settings.Style.ScrollbarStyle = "Chat";
+        settings.Style.BracketStyle = "Default";
+
+        int changes = 0;
+        int appearanceChanges = 0;
+        var context = CreateContext(settings,
+            changed: () => changes++,
+            appearanceChanged: () => appearanceChanges++);
+        var page = new SettingsPageHost(
+            SettingsSectionCatalog.Find(SettingsSectionCatalog.AppearancePageId), context);
+        DependencyObject endfield = SectionBody(page, "appearance.endfield");
+
+        List<CardToggle> toggles = FindAll<CardToggle>(endfield).ToList();
+        Assert.Equal(7, toggles.Count);
+        CardToggle shadow = ToggleByText(endfield, "环境阴影");
+        CardToggle selection = ToggleByText(endfield, "选中左条");
+        CardToggle buttons = ToggleByText(endfield, "工业按钮");
+        CardToggle segment = ToggleByText(endfield, "分段进度");
+        CardToggle meta = ToggleByText(endfield, "编号与页脚");
+        CardToggle brackets = ToggleByText(endfield, "角括号");
+        CardToggle cut = ToggleByText(endfield, "切角");
+        ComboBox scrollbar = FindAll<ComboBox>(endfield).Single(combo => Math.Abs(combo.Width - 120) < 0.1);
+        ComboBox bracket = FindAll<ComboBox>(endfield).Single(combo => Math.Abs(combo.Width - 150) < 0.1);
+        TextBox footer = FindAll<TextBox>(endfield).Single(box => Math.Abs(box.Width - 360) < 0.1);
+        CardFormRow footerRow = RowByLabel(endfield, "页脚内容");
+
+        // 初始装载：七个开关 / 两套皮肤 / 页脚文案都跟随设置树。
+        Assert.True(shadow.IsChecked);
+        Assert.False(selection.IsChecked);
+        Assert.True(buttons.IsChecked);
+        Assert.False(segment.IsChecked);
+        Assert.True(meta.IsChecked);
+        Assert.False(brackets.IsChecked);
+        Assert.True(cut.IsChecked);
+        Assert.Equal(1, scrollbar.SelectedIndex);
+        Assert.Equal(0, bracket.SelectedIndex);
+        Assert.Equal("v{version}", footer.Text);
+        Assert.True(EffectiveVisible(footerRow));
+
+        // 开关 / 下拉 / 页脚文案 → 写回 Style.Endfield / ScrollbarStyle / BracketStyle；
+        // 终末地属于外观，只走 AppearanceChanged（C-1）。
+        shadow.IsChecked = false;
+        Assert.False(settings.Style.Endfield.Shadow);
+        selection.IsChecked = true;
+        Assert.True(settings.Style.Endfield.SelectionBar);
+        buttons.IsChecked = false;
+        Assert.False(settings.Style.Endfield.Buttons);
+        segment.IsChecked = true;
+        Assert.True(settings.Style.Endfield.SegmentProgress);
+        brackets.IsChecked = true;
+        Assert.True(settings.Style.Endfield.CornerBrackets);
+        cut.IsChecked = false;
+        Assert.False(settings.Style.Endfield.CutCorners);
+        scrollbar.SelectedIndex = 0;
+        Assert.Equal("Default", settings.Style.ScrollbarStyle);
+        bracket.SelectedIndex = 1;
+        Assert.Equal("Chat", settings.Style.BracketStyle);
+        footer.Text = "  x{code}  ";
+        Assert.Equal("x{code}", settings.Style.Endfield.FooterText);
+        Assert.Equal(0, changes);
+        Assert.True(appearanceChanges > 0);
+
+        // 「编号与页脚」关闭：页脚行整行收起（旧 UpdateEndfieldUiState），文案仍保留在树里。
+        meta.IsChecked = false;
+        Assert.False(settings.Style.Endfield.Meta);
+        Assert.False(EffectiveVisible(footerRow));
+        meta.IsChecked = true;
+        Assert.True(EffectiveVisible(footerRow));
+        Assert.Equal("x{code}", settings.Style.Endfield.FooterText);
+
+        // Reload（保存换副本 / 恢复默认 / 导入主题都走这条）：控件与新树一致，旧树不变。
+        var next = new Settings();
+        next.Style.Endfield = new EndfieldStyleSettings
+        {
+            Shadow = false,
+            SelectionBar = false,
+            Buttons = false,
+            SegmentProgress = false,
+            Meta = false,
+            CornerBrackets = false,
+            CutCorners = false,
+            FooterText = "footer",
+        };
+        next.Style.ScrollbarStyle = "Default";
+        next.Style.BracketStyle = "Chat";
+        page.Reload(next);
+
+        Assert.False(shadow.IsChecked);
+        Assert.False(selection.IsChecked);
+        Assert.False(buttons.IsChecked);
+        Assert.False(segment.IsChecked);
+        Assert.False(meta.IsChecked);
+        Assert.False(brackets.IsChecked);
+        Assert.False(cut.IsChecked);
+        Assert.Equal(0, scrollbar.SelectedIndex);
+        Assert.Equal(1, bracket.SelectedIndex);
+        Assert.Equal("footer", footer.Text);
+        Assert.False(EffectiveVisible(footerRow));
+        Assert.Equal("x{code}", settings.Style.Endfield.FooterText);  // 旧树保持原值
+
+        // Reload 后继续编辑必须写进新树，而不是保存前的旧树。
+        shadow.IsChecked = true;
+        Assert.True(next.Style.Endfield.Shadow);
+        Assert.False(settings.Style.Endfield.Shadow);
+
+        // 外观·终末地没有额外校验规则：保存前 Validate 不挡保存。
+        Assert.Null(page.Validate(next));
+    });
+
+    [Fact]
+    public void AppearanceEndfieldReloadToleratesMissingFlags() => RunSta(() =>
+    {
+        var settings = new Settings();
+        settings.Style.Endfield = null;
+
+        var page = new SettingsPageHost(
+            SettingsSectionCatalog.Find(SettingsSectionCatalog.AppearancePageId), CreateContext(settings));
+        DependencyObject endfield = SectionBody(page, "appearance.endfield");
+
+        // 旧 LoadEndfieldUi 在 Endfield 为空时按「全部开启」兜底，不把异常甩给打开设置窗的调用方。
+        Assert.All(FindAll<CardToggle>(endfield), toggle => Assert.True(toggle.IsChecked));
+        CardFormRow footerRow = RowByLabel(endfield, "页脚内容");
+        Assert.True(EffectiveVisible(footerRow));
+    });
+
+    [Fact]
+    public void TryExtractLegacyTabContentDetachesStackPanelAndClearsMargin() => RunSta(() =>
+    {
+        var panel = new StackPanel { Margin = new Thickness(18, 16, 18, 24) };
+        panel.Children.Add(new TextBlock { Text = "legacy" });
+        var scroller = new ScrollViewer { Content = panel };
+        var tab = new TabItem { Content = scroller };
+
+        Assert.True(SettingsWindow.TryExtractLegacyTabContent(tab, out StackPanel extracted));
+
+        // 成功形状：返回同一棵子树、先从 ScrollViewer 摘下（一个元素只能有一个父级）、页边距清零；
+        // TabItem 外壳留给调用方替换，方法本身不碰。
+        Assert.Same(panel, extracted);
+        Assert.Null(scroller.Content);
+        Assert.Equal(new Thickness(0), extracted.Margin);
+        Assert.Same(scroller, tab.Content);
+        Assert.Single(extracted.Children);
+    });
+
+    [Fact]
+    public void TryExtractLegacyTabContentRejectsUnexpectedShape() => RunSta(() =>
+    {
+        // 失败形状 1：TabItem 内容不是 ScrollViewer —— 返回 false、out 为 null、原树不动。
+        var tab = new TabItem { Content = new Border() };
+        Assert.False(SettingsWindow.TryExtractLegacyTabContent(tab, out StackPanel panel));
+        Assert.Null(panel);
+        Assert.IsType<Border>(tab.Content);
+
+        // 失败形状 2：ScrollViewer 内容不是 StackPanel —— 同样不动原树，调用方保留旧页。
+        var scroller = new ScrollViewer { Content = new Border() };
+        var wrapped = new TabItem { Content = scroller };
+        Assert.False(SettingsWindow.TryExtractLegacyTabContent(wrapped, out StackPanel none));
+        Assert.Null(none);
+        Assert.Same(scroller, wrapped.Content);
+        Assert.IsType<Border>(scroller.Content);
+
+        // null 标签按失败处理，不抛异常。
+        Assert.False(SettingsWindow.TryExtractLegacyTabContent(null, out StackPanel nothing));
+        Assert.Null(nothing);
     });
 
     [Fact]
@@ -1499,6 +2009,28 @@ public sealed class SettingsSectionsTests
 
     static ISettingsSectionHost DataSectionHost(SettingsPageHost page, string id) =>
         page.Sections.Single(host => host.Section.Id == id);
+
+    /// <summary>取某个外观分区的已创建主体（Expander.Content）：测试只在自己的分区里找控件，
+    /// 不会被同页其它分区的同名 / 同类控件串号。</summary>
+    static DependencyObject SectionBody(SettingsPageHost page, string id)
+    {
+        ISettingsSectionHost host = page.Sections.Single(entry => entry.Section.Id == id);
+        return ((ContentControl)host).Content as DependencyObject;
+    }
+
+    static CardToggle ToggleByText(DependencyObject root, string text) =>
+        FindAll<CardToggle>(root).Single(toggle => toggle.Text == text);
+
+    static ComboBox ComboByTag(DependencyObject root, string tag) =>
+        FindAll<ComboBox>(root).Single(combo => combo.Items.OfType<ComboBoxItem>()
+            .Any(item => string.Equals(item.Tag as string, tag, StringComparison.Ordinal)));
+
+    static Slider SliderByRange(DependencyObject root, double minimum, double maximum) =>
+        FindAll<Slider>(root).Single(slider =>
+            Math.Abs(slider.Minimum - minimum) < 0.0001 && Math.Abs(slider.Maximum - maximum) < 0.0001);
+
+    static CardFormRow RowByLabel(DependencyObject root, string label) =>
+        FindAll<CardFormRow>(root).Single(row => row.Label == label);
 
     static bool PanelHasChild<T>(Panel panel, Func<T, bool> predicate) where T : DependencyObject
     {

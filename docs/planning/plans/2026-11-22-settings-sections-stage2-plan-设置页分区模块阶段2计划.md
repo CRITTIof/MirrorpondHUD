@@ -56,6 +56,12 @@
   `EnsureLegacyWrapped` 对已包裹子树 0 命中。玻璃五个字段全部移入模块（走 `AppearanceChanged`），
   窗口删除玻璃 Load/Read、事件与 `UpdateGlassUiState`；`UpdateContextUiState` 改为按设置树重算圆角行，
   由新增的 `context.RefreshContextUiState` 触发。剩余 10 个分区继续按自下而上顺序迁移。
+- **已完成 M4b**：`appearance.motion`（动效 / 60）与 `appearance.endfield`（终末地视觉 / 70）接在 legacy 之后、
+  `appearance.advanced`（100）之前；两个分区只走 `AppearanceChanged`，窗口删除对应 Load/Read、事件订阅与
+  `SettingsWindow.Endfield.cs` / `SettingsWindow.Behavior.cs`，`UpdateContextUiState` 只保留圆角 / 描边 / 背景图；
+  外观 XAML 删除「动效」「终末地视觉」两段（裸 CheckBox 20→7）；M4a 的 legacy 提取抽成
+  `SettingsWindow.TryExtractLegacyTabContent(TabItem, out StackPanel)` 并用 STA 测试锁住成功 / 失败形状。
+  剩余 8 个分区（等高线 → 装饰 → 背景 → CLI → 文字 → 卡片 → 配色 → 主题）继续按自下而上顺序迁移。
 - **前置（阶段 2 fix round 1 记录）**：当前 `SettingsPageHost` 的混排模型是「legacy 全部在前、模块按 `Order` 接在其后」，不支持按 `Order` 插进 legacy 中间。外观页要按分区顺序从上到下混排迁移，M4 开工前必须先支持 legacy 段按 `Order` 插入，或改为自下而上迁移；不要靠重排 `Order` / 整体重写 XAML 绕过。M4a 采用后者。
 
 ### M5 内容页外壳

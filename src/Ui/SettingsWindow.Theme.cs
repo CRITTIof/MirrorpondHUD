@@ -428,7 +428,6 @@ public partial class SettingsWindow
 
         UpdateSwatches();
         UpdateDecorationUiState();
-        UpdateLoopUiState();
         UpdateContextUiState();
         // 圆角令牌可能变了：边框裁切与卡片编辑器标题圆角同源，一起重算（几何已复用，不重建）。
         UpdateFrameClip();
@@ -536,7 +535,8 @@ public partial class SettingsWindow
         ProgressColorBox.Text = style.Progress ?? "";
         ShadowCheck.IsChecked = overlay.Shadow;
         MonoReadoutsCheck.IsChecked = style.MonoReadouts;
-        LoadEndfieldUi(style);
+        // 动效 / 终末地视觉已迁到 appearance.motion / appearance.endfield：外观包导入后由
+        // _appearancePage.Reload 统一重读新树（与毛玻璃同一口径），这里不再逐控件设置。
         DecorationCombo.SelectedIndex = DecorationIndex(style.Decoration);
         DecorationDensitySlider.Value = style.DecorationDensity;
         ContourLevelsSlider.Value = style.ContourLevels;
@@ -544,19 +544,6 @@ public partial class SettingsWindow
         ContourReliefSlider.Value = style.ContourRelief;
         ContourSmoothSlider.Value = style.ContourSmooth;
         ContourMinLoopSlider.Value = style.ContourMinLoopArea;
-        MotionProfileCombo.SelectedIndex = MotionProfileIndex(style.MotionProfile);
-        TextEffectCombo.SelectedIndex = TextEffectIndex(style.TextEffect);
-        TextParticleSizeSlider.Value = style.TextParticleSize;
-        TextParticleCountSlider.Value = style.TextParticleCount;
-        TextParticleSpeedSlider.Value = style.TextParticleSpeed;
-        TextParticleNearestCheck.IsChecked = style.TextParticleNearest;
-        TextParticleGeometryCheck.IsChecked = style.TextParticleGeometry;
-        LoopEffectCombo.SelectedIndex = LoopEffectIndex(style.LoopEffect);
-        ContourSpeedSlider.Value = style.ContourSpeed;
-        LoopDurationSlider.Value = style.LoopDurationMs;
-        LoopAmplitudeSlider.Value = style.LoopAmplitude;
-        PulseThicknessSlider.Value = style.LoopPulseThickness;
-        ScanlineThicknessSlider.Value = style.LoopScanlineThickness;
         SuccessColorBox.Text = style.Success ?? "";
         WarningColorBox.Text = style.Warning ?? "";
 
