@@ -18,14 +18,18 @@ namespace MirrorpondHUD.Ui;
 ///
 /// 几何逐像素照抄迁移前 XAML：三个整行复选框（下边距 8）、110px 标签列的下拉 / 滑块行、
 /// 两处 110 缩进提示、粒子面板（下边距 8、内部行距 8、两个 110 缩进的复选框）、
-/// 动效档位 / 循环效果两行（下边距 10）、五个循环参数行（默认只有时长与呼吸幅度显示）、
+/// 动效档位 / 循环效果两行（下边距 10）、五个循环参数行（None 全收起，Contour 只显示变化速度）、
 /// 末条 110 缩进提示（下边距 10）与启动动画选项组（欢迎语 / 速度 / 光标样式 / 闪烁）。
 ///
-/// 写回：动效属于外观，改动走 <see cref="SettingsSectionContext.AppearanceChanged"/>
-/// （标脏 + 清主题身份 + 重建预览），不另建第二套脏标记。设置树字段分两类：
+/// 写回按旧页证据分流，不按「动效 = 外观」一刀切。设置树字段仍是两类：
 /// <c>Style.*</c>（MotionProfile / TextEffect / TextParticle* / LoopEffect / Loop* / ContourSpeed）
 /// 与 <c>Behavior.*</c>（IntroEnabled / ReduceMotion / OverallMotion / CardSlide / WelcomeText /
-/// TypeSpeedMs / CursorStyle / CursorBlink）。窗口不再逐控件 Load / Read 这些字段。
+/// TypeSpeedMs / CursorStyle / CursorBlink）。
+/// · 旧页订阅过 <c>UiChanged</c> 的控件走 <see cref="SettingsSectionContext.AppearanceChanged"/>
+///   （标脏 + 清主题身份 + 重建预览）；除欢迎语 / 速度外的全部控件都属于这一类。
+/// · 旧页没有任何事件订阅、只在保存 <c>ReadUi</c> 时读取的「欢迎语 / 速度」走
+///   <see cref="SettingsSectionContext.Changed"/> 只标脏：输入文案不该清掉用户已选主题
+///   （阶段 2 修复 round 1）。窗口不再逐控件 Load / Read 这些字段。
 ///
 /// 联动（迁移前散在 <c>UpdateContextUiState</c> / <c>UpdateTextEffectUiState</c> /
 /// <c>UpdateLoopUiState</c> 三个方法里，按事件被分别调用）：粒子聚字与启动打字动画互斥；
@@ -386,25 +390,7 @@ internal sealed class AppearanceMotionSection : SettingsSectionBase
     {
         void Commit()
         {
-            if (!double.TryParse((row.Box.Text ?? "").Trim(), NumberStyles.Float,
-                    CultureInfo.CurrentCulture, out double value))
-            {
-                row.Box.Text = row.Slider.Value.ToString(row.Format, CultureInfo.InvariantCulture);
-                return;
-            }
-
-            value = Math.Max(row.Slider.Minimum, Math.Min(row.Slider.Maximum, value));
-            _syncing = true;
-            try
-            {
-                row.Slider.Value = value;
-                row.Box.Text = row.Slider.Value.ToString(row.Format, CultureInfo.InvariantCulture);
-            }
-            finally
-            {
-                _syncing = false;
-            }
-
+            if (ApplyNumberText(row) is not double value) return;
             row.Write(value, true);
         }
 
@@ -435,13 +421,24 @@ internal sealed class AppearanceMotionSection : SettingsSectionBase
     /// <summary>把数字框文本按滑块区间钳制后写进滑块（不触发标脏）。</summary>
     void CommitNumberBox(NumberRow row)
     {
-        if (row?.Box is null || row.Slider is null) return;
+        if (ApplyNumberText(row) is not double value) return;
+        row.Write(value, false);
+    }
+
+    /// <summary>
+    /// 数字框文本 → 滑块（两条提交路径共用）：解析失败时把框内文本回落到滑块当前值并返回 null，
+    /// 成功则钳制到滑块区间、同步滑块与格式化文本（<see cref="_syncing"/> 抑制滑块事件），
+    /// 返回值交给调用方决定是否写树。抽成一处是为了失焦 / 回车与保存前提交不出现两套钳制口径。
+    /// </summary>
+    double? ApplyNumberText(NumberRow row)
+    {
+        if (row?.Box is null || row.Slider is null) return null;
 
         if (!double.TryParse((row.Box.Text ?? "").Trim(), NumberStyles.Float,
                 CultureInfo.CurrentCulture, out double value))
         {
             row.Box.Text = row.Slider.Value.ToString(row.Format, CultureInfo.InvariantCulture);
-            return;
+            return null;
         }
 
         value = Math.Max(row.Slider.Minimum, Math.Min(row.Slider.Maximum, value));
@@ -456,11 +453,22 @@ internal sealed class AppearanceMotionSection : SettingsSectionBase
             _syncing = false;
         }
 
-        row.Write(value, false);
+        return value;
     }
 
     // ==================== 写回 ====================
+    //
+    // 口径来自旧 SettingsWindow.xaml.cs 的事件订阅（修复 round 1 逐条核对）：本分区除欢迎语 / 速度外的
+    // 每个控件在旧页都挂了 UiChanged（标脏 + 清主题身份 + 重建预览），因此保留 AppearanceChanged；
+    // 只有 WelcomeBox / TypeSpeedBox 没有任何订阅，改走 Changed。不能按「Behavior 字段 = 只标脏」
+    // 一刀切，否则会改变旧页清理主题身份的时机。
 
+    /// <summary>
+    /// 启动动画 / 整体动效 / 光标闪烁三个开关。旧页 <c>IntroCheck</c> / <c>OverallMotionCheck</c> /
+    /// <c>CursorBlinkCheck</c> 都订阅了 <c>UiChanged</c>，所以保留
+    /// <see cref="SettingsSectionContext.AppearanceChanged"/>；只有欢迎语 / 速度是例外，见
+    /// <see cref="WriteIntroText"/>。
+    /// </summary>
     void WriteBehaviorFlags()
     {
         if (_syncing) return;
@@ -482,7 +490,8 @@ internal sealed class AppearanceMotionSection : SettingsSectionBase
 
         behavior.ReduceMotion = _reduceMotion?.IsChecked == true;
         // 迁移前这条订阅在 SettingsWindow.HookSettingsMotion 里：勾选后本窗口动效立即停，
-        // 不必等保存。模块化后分区自己通知，语义与原窗口一致。
+        // 不必等保存。模块化后分区自己通知，语义与原窗口一致；旧页同时还挂了 UiChanged，
+        // 所以写回仍走 AppearanceChanged。
         SettingsMotion.SyncReduceMotion(behavior.ReduceMotion);
         _context.AppearanceChanged?.Invoke();
         ApplyMotionState();
@@ -498,9 +507,13 @@ internal sealed class AppearanceMotionSection : SettingsSectionBase
         string welcome = (_welcome?.Text ?? "").Trim();
         behavior.WelcomeText = welcome.Length == 0 ? "Welcome Back" : welcome;
         behavior.TypeSpeedMs = Math.Max(8, ParseInt(_typeSpeed?.Text, behavior.TypeSpeedMs));
-        _context.AppearanceChanged?.Invoke();
+        // 这两个框在旧页没有任何事件订阅（保存时才 ReadUi）：只标脏，不能走 AppearanceChanged，
+        // 否则输入欢迎语就会把用户的 Style.ThemeName / Style.AppearanceId 清空并随保存落盘
+        // （阶段 2 修复 round 1）。
+        _context.Changed?.Invoke();
     }
 
+    /// <summary>旧页 <c>CardSlideCombo.SelectionChanged</c> 订阅 UiChanged，保留外观语义。</summary>
     void CardSlideChanged()
     {
         if (_syncing) return;
@@ -512,6 +525,7 @@ internal sealed class AppearanceMotionSection : SettingsSectionBase
         ApplyMotionState();
     }
 
+    /// <summary>旧页 <c>CursorStyleCombo.SelectionChanged</c> 订阅 UiChanged，保留外观语义。</summary>
     void CursorStyleChanged()
     {
         if (_syncing) return;
@@ -675,6 +689,8 @@ internal sealed class AppearanceMotionSection : SettingsSectionBase
         _loopEffect.IsEnabled = loopUsable;
         _loopDurationRow.IsEnabled = loopUsable;
         _loopAmplitudeRow.IsEnabled = loopUsable;
+        _pulseThicknessRow.IsEnabled = loopUsable;
+        _scanlineThicknessRow.IsEnabled = loopUsable;
         _contourSpeedRow.IsEnabled = loopUsable;
 
         bool motionUsable = !reduceMotion && !motionOff;

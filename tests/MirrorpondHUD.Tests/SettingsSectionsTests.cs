@@ -1564,7 +1564,8 @@ public sealed class SettingsSectionsTests
         Assert.Equal(0.2, amplitude.Value);
         Assert.Equal(1.5, contourSpeed.Value);
 
-        // 开关 / 下拉 → 写回 Behavior / Style；动效属于外观，只走 AppearanceChanged（C-1）。
+        // 开关 / 下拉 → 写回 Behavior / Style；这些控件在旧页都订阅了 UiChanged，
+        // 所以只走 AppearanceChanged（标脏 + 清主题身份 + 重建预览，C-1），不叠加 Changed。
         intro.IsChecked = true;
         Assert.True(settings.Behavior.IntroEnabled);
         reduce.IsChecked = true;
@@ -1590,13 +1591,22 @@ public sealed class SettingsSectionsTests
         Assert.Equal(0, changes);
         Assert.True(appearanceChanges > 0);
 
-        // 欢迎语 / 速度：旧 ReadUi 的 Trim 与最小 8ms 口径保留。
+        // 欢迎语 / 速度是唯一例外：旧页这两个框没有任何事件订阅（保存 ReadUi 时才读），
+        // 分区化后立即写回但只标脏——输入文案不能清掉用户的主题 / 外观包身份（阶段 2 修复 round 1）。
+        int appearanceBeforeText = appearanceChanges;
+        int changesBeforeText = changes;
         welcome.Text = "  Hey  ";
         Assert.Equal("Hey", settings.Behavior.WelcomeText);
+        Assert.Equal(changesBeforeText + 1, changes);
+        Assert.Equal(appearanceBeforeText, appearanceChanges);
         typeSpeed.Text = "2";
         Assert.Equal(8, settings.Behavior.TypeSpeedMs);
+        Assert.Equal(changesBeforeText + 2, changes);
+        Assert.Equal(appearanceBeforeText, appearanceChanges);
         typeSpeed.Text = "50";
         Assert.Equal(50, settings.Behavior.TypeSpeedMs);
+        Assert.Equal(changesBeforeText + 3, changes);
+        Assert.Equal(appearanceBeforeText, appearanceChanges);
 
         // 滑块 → 设置树（按旧 ReadUi 的取整口径：两位小数 / 整数）。
         particleSize.Value = 2.5;
@@ -1683,6 +1693,44 @@ public sealed class SettingsSectionsTests
         Assert.Null(page.Validate(next));
     });
 
+    /// <summary>
+    /// 阶段 2 M4b 修复 round 1：欢迎语 / 速度在旧页没有事件订阅，分区化后立即写回也只能走
+    /// <see cref="SettingsSectionContext.Changed"/>——若接到 AppearanceChanged，输入文案会清掉
+    /// <c>Style.ThemeName</c> / <c>Style.AppearanceId</c> 并随保存落盘。
+    /// </summary>
+    [Fact]
+    public void AppearanceMotionIntroTextOnlyMarksDirtyAndKeepsThemeIdentity() => RunSta(() =>
+    {
+        var settings = new Settings();
+        settings.Style.ThemeName = "终末地";
+        settings.Style.AppearanceId = "endfield";
+        settings.Behavior.WelcomeText = "Hello";
+        settings.Behavior.TypeSpeedMs = 30;
+
+        int changes = 0;
+        int appearanceChanges = 0;
+        var context = CreateContext(settings,
+            changed: () => changes++,
+            appearanceChanged: () => appearanceChanges++);
+        var page = new SettingsPageHost(
+            SettingsSectionCatalog.Find(SettingsSectionCatalog.AppearancePageId), context);
+        DependencyObject motion = SectionBody(page, "appearance.motion");
+
+        TextBox welcome = FindAll<TextBox>(motion).Single(box => box.Text == "Hello");
+        TextBox typeSpeed = FindAll<TextBox>(motion).Single(box => box.Text == "30");
+
+        welcome.Text = "  Hi  ";
+        typeSpeed.Text = "45";
+
+        Assert.Equal("Hi", settings.Behavior.WelcomeText);
+        Assert.Equal(45, settings.Behavior.TypeSpeedMs);
+        Assert.Equal(2, changes);
+        Assert.Equal(0, appearanceChanges);
+        // 主题 / 外观包身份必须原样保留（回归点：M4b 首版走 AppearanceChanged 会清空）。
+        Assert.Equal("终末地", settings.Style.ThemeName);
+        Assert.Equal("endfield", settings.Style.AppearanceId);
+    });
+
     [Fact]
     public void AppearanceMotionVisibilityFollowsMotionAndLoopState() => RunSta(() =>
     {
@@ -1735,15 +1783,26 @@ public sealed class SettingsSectionsTests
         Assert.False(textEffect.IsEnabled);
         Assert.False(loopEffect.IsEnabled);
         Assert.False(motionProfile.IsEnabled);  // 旧页：档位本身也只剩「减少动效」一个禁用条件
+        // 五个循环参数行都跟 loopUsable 走：脉冲 / 扫描线行虽然此时隐藏，IsEnabled 也不能漏。
+        Assert.False(durationRow.IsEnabled);
+        Assert.False(amplitudeRow.IsEnabled);
+        Assert.False(pulseRow.IsEnabled);
+        Assert.False(scanlineRow.IsEnabled);
+        Assert.False(contourSpeedRow.IsEnabled);
         Assert.True(EffectiveVisible(intro));
         Assert.True(EffectiveVisible(welcome));
         Assert.False(particleSize.IsEnabled);
 
-        // 关掉减少动效后按当前档位 / 文字动效恢复。
+        // 关掉减少动效后按当前档位 / 文字动效恢复（五个参数行一起恢复可用）。
         reduce.IsChecked = false;
         textEffect.SelectedIndex = 0;
         Assert.True(overall.IsEnabled);
         Assert.True(particleSize.IsEnabled);
+        Assert.True(durationRow.IsEnabled);
+        Assert.True(amplitudeRow.IsEnabled);
+        Assert.True(pulseRow.IsEnabled);
+        Assert.True(scanlineRow.IsEnabled);
+        Assert.True(contourSpeedRow.IsEnabled);
 
         // 循环效果决定五个参数行里哪几个可见（旧 UpdateLoopUiState）。
         loopEffect.SelectedIndex = 1;   // Breath
@@ -1778,6 +1837,8 @@ public sealed class SettingsSectionsTests
         Assert.False(overall.IsEnabled);
         Assert.False(cardSlide.IsEnabled);
         Assert.False(textEffect.IsEnabled);
+        Assert.False(pulseRow.IsEnabled);
+        Assert.False(scanlineRow.IsEnabled);
         textEffect.SelectedIndex = 1;
         Assert.True(EffectiveVisible(intro));
         Assert.True(EffectiveVisible(welcome));

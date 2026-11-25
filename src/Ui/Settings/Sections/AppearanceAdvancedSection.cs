@@ -56,8 +56,9 @@ internal sealed class AppearanceAdvancedSection : SettingsSectionBase
     public override string Title => "高级";
 
     /// <summary>
-    /// 自下而上迁移的起点：外观页其余 10 个分区仍是 legacy XAML，统一排在页宿主 legacy 子树里，
-    /// Order 100 保证「高级」永远接在它们后面（迁移前的页底位置）。
+    /// 自下而上迁移的起点：外观页其余 8 个分区仍是 legacy XAML，统一排在页宿主 legacy 子树里；
+    /// Order 100 保证「高级」永远接在它们与已迁的「动效」（60）/「终末地视觉」（70）后面
+    /// （迁移前的页底位置）。
     /// </summary>
     public override int Order => 100;
 

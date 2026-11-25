@@ -1470,11 +1470,15 @@ P2 87 项与 P3 62 项覆盖玻璃线程、媒体状态机、文本布局、插�
   启用关系随分区合并，窗口删除对应 Load/Read、事件订阅、`SettingsWindow.Endfield.cs` 与 `SettingsWindow.Behavior.cs`；
   外观 XAML 删除「动效」「终末地视觉」两段（裸 CheckBox 20→7）。M4a 的 legacy 子树提取抽成可直测的
   `SettingsWindow.TryExtractLegacyTabContent(TabItem, out StackPanel)`（摘下 + 页边距清零，失败不动原树）。
+- M4b 修复 round 1：欢迎语 / 速度写回改走 `context.Changed` 只标脏，不再清 `Style.ThemeName` / `Style.AppearanceId`
+  （旧页这两个输入框没有事件订阅，只在保存 `ReadUi` 时读取）；经旧 `SettingsWindow.xaml.cs` 逐条核对，
+  启动动画 / 减少动效 / 整体动效 / 滑入方向 / 光标样式 / 光标闪烁与全部动效 `Style.*` 仍走 `AppearanceChanged`；
+  脉冲 / 扫描线粗细行补 `IsEnabled` 跟随循环可用性；数字框提交逻辑抽 `ApplyNumberText` 公共方法。
 
 ### 版本与验证
 
 - 宿主 **2.51.1**；账号卡 1.7.0，歌词 1.4.0，数据 1.2.0，音频 1.0.0。
-- `dotnet build -c Release` 0 警告 0 错误；`--selftest --isolated` 退出 0；TestRunner 134/134；
+- `dotnet build -c Release` 0 警告 0 错误；`--selftest --isolated` 退出 0；TestRunner 135/135；
   `dotnet format --verify-no-changes` 通过；空 catch 27/27；控件棘轮 7/0/0（外观「动效 / 终末地视觉」迁移后裸 CheckBox 20→7）。
 - 截图：设置页 5 页 exit 0，M4b 后外观页与迁移前逐字节一致（默认 / 五种循环效果 / 四种动效档位 / 粒子聚字 /
   减少动效 / 启动动画关闭 / 三组终末地开关组合，页顶 + 滚到底共 170 张；另加 7 种状态 × 3 个滚动偏移的中段图
