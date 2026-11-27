@@ -20,7 +20,7 @@ namespace MirrorpondHUD.Ui;
 ///   <see cref="ApplyAppearanceDelta"/>）。
 ///
 /// 主题预览的离屏渲染与缓存已经整体迁进 <c>appearance.theme</c>；窗口只在
-/// 「装载完成 / 判脏 / 隐藏释放」三个时机通过页宿主转发（<see cref="RequestThemePreview"/> 等）。
+/// 「装载完成 / UiChanged / 隐藏释放」三个时机通过页宿主转发（<see cref="RequestThemePreview"/> 等）。
 /// </summary>
 public partial class SettingsWindow
 {

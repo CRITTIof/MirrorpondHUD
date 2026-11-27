@@ -1528,11 +1528,18 @@ P2 87 项与 P3 62 项覆盖玻璃线程、媒体状态机、文本布局、插�
   外观 TabItem 只留 `AppearancePageContent`；`TryExtractLegacyTabContent` 与外观 legacy 提取删除。
   窗口只保留文件对话框、设置页资源 / 预览底色防抖，以及外观落树后的宿主收口
   （资源 → 已创建分区 → 派生色板 → 边框裁切 → 编辑器配色）。
+- M4e 修复 round 1：配色方案分区实现 `ISettingsColorRows`，判脏经 `SettingsPageHost.ReadColorRows`
+  把 15 行里未提交的原文读进探测副本（有原控件的行仍以原控件为准，与迁移前 `ReadColorFields` 一致）；
+  补一条「合法 / 非法 / 空值 + 不回收有原控件行」的页宿主转发断言。Minor：删除分区未使用的
+  `IsLoaded` 状态；修正 palette 注释「前 8 行」错误（实际 8 行有原控件，但不在前 8 行）；主题预览缓存
+  的隐藏释放统一走 `ReleaseThemePreviewCache`，主题分区不再实现 `ISettingsSectionTransientState`，
+  避免同一份缓存被两条路径重复释放；`SettingsWindow.Appearance.cs` 注释「判脏」改「UiChanged」。
 
 ### 版本与验证
 
 - 宿主 **2.51.1**；账号卡 1.7.0，歌词 1.4.0，数据 1.2.0，音频 1.0.0。
-- `dotnet build -c Release` 0 警告 0 错误；`--selftest --isolated` 退出 0；TestRunner 152/152（M4d 后 148 + M4e 新增 4）；
+- `dotnet build -c Release` 0 警告 0 错误；`--selftest --isolated` 退出 0；TestRunner 153/153
+  （M4e 为 148 − 删除 2 + 新增 6 = 152，修复 round 1 新增 1）；
   `dotnet format --verify-no-changes` 通过；空 catch 27/27；控件棘轮 1/0/0（外观页无裸 CheckBox，
   剩余 1 处在内容页卡片编辑器模板，未随本轮迁移）。
 - 截图：设置页 5 页 exit 0，M4c 后外观页与迁移前逐字节一致（默认 / 七种装饰纹样 / 等高线参数变化 /

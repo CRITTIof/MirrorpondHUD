@@ -48,6 +48,8 @@ namespace MirrorpondHUD.Tests;
 /// M4e 外观页：主题（10）/ 配色方案（11）迁成模块，11/11 分区、无 legacy；15 行颜色与
 /// 原位置取色器经 <c>SettingsColorRegistry</c> 双向同步，主题预览缓存 / 导入导出回调 /
 /// Reload 新旧树 / 未创建不提交各有独立断言。
+/// M4e 修复 round 1：配色方案分区实现 <c>ISettingsColorRows</c>，判脏时经
+/// <c>SettingsPageHost.ReadColorRows</c> 把行里未提交的原文读进探测副本（有原控件的行不回收）。
 /// 修复 round 1（I-1）：卡片面板不再嵌在「全局」Expander 里——页宿主把扁平分区直接平铺成同级节点，
 /// 折叠「全局」后卡片组仍可见；保存前校验改为遍历所有已迁页宿主。
 /// WPF 元素有线程亲和性，与 <see cref="SettingsFormProfileTests"/> 一样在 STA 线程里跑。
@@ -2761,6 +2763,51 @@ public sealed class SettingsSectionsTests
         previewBg.InnerTextBox.Text = "#123456";
         Assert.Equal("#123456", settings.Behavior.SettingsPreviewBg);
         Assert.Equal(1, previewBgChanges);
+    });
+
+    [Fact]
+    public void PaletteReadColorRowsPullsUncommittedTextIntoProbe() => RunSta(() =>
+    {
+        var settings = new Settings();
+        settings.Style.Accent = "#112233";
+        settings.Style.Danger = "#445566";
+        settings.Style.Border = "#778899";
+        var context = CreateContext(settings);
+        var page = new SettingsPageHost(
+            SettingsSectionCatalog.Find(SettingsSectionCatalog.AppearancePageId), context);
+
+        // 强调 / 危险 / 边框三行没有原位置取色器，行是唯一入口；有原控件的行仍以原控件为准。
+        CardColorPicker accent = context.Colors.Find("强调色").Row;
+        CardColorPicker danger = context.Colors.Find("危险色").Row;
+        CardColorPicker border = context.Colors.Find("边框色").Row;
+
+        // 合法但还没失焦的写法：行回调已把归一化值写进工作副本，输入框里仍是原文。
+        accent.InnerTextBox.Text = "AABBCC";
+        Assert.Equal("#AABBCC", settings.Style.Accent);
+        Assert.Equal("AABBCC", accent.InnerTextBox.Text);
+
+        // 非法文本不回调、不写工作副本；空串是「边框色」的合法输入。
+        danger.InnerTextBox.Text = "不是颜色";
+        Assert.Equal("#445566", settings.Style.Danger);
+        border.InnerTextBox.Text = "";
+        Assert.Equal("", settings.Style.Border);
+
+        // 判脏经页宿主转发：把行原文读进探测副本，交给 Normalize 兜底（不是写工作副本）。
+        var probe = new Settings();
+        probe.Style.Accent = "#000001";
+        probe.Style.Danger = "#000002";
+        probe.Style.Border = "#000003";
+        probe.Style.Background = "#010203";
+        page.ReadColorRows(probe);
+
+        Assert.Equal("AABBCC", probe.Style.Accent);
+        Assert.Equal("不是颜色", probe.Style.Danger);
+        Assert.Equal("", probe.Style.Border);
+        // 有原控件的行不从镜像回收，探测副本保持自己的值。
+        Assert.Equal("#010203", probe.Style.Background);
+        // 工作副本没有被探测读取改写。
+        Assert.Equal("#AABBCC", settings.Style.Accent);
+        Assert.Equal("#445566", settings.Style.Danger);
     });
 
     [Fact]

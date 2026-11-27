@@ -13,21 +13,21 @@ namespace MirrorpondHUD.Ui;
 /// 迁移前这一组由窗口在 <c>BuildColorMirrors</c> 里手工创建并分散到 <c>SettingsWindow.Load.cs</c>；
 /// 迁成模块后，行本身归配色方案分区，与原位置取色器的双向同步归
 /// <see cref="SettingsColorRegistry"/>（挂在 <see cref="SettingsSectionContext.Colors"/>）。
-/// 分区只负责摆行、回填、提交与皮肤，不再认识窗口字段。
+/// 分区只负责摆行、回填、提交、判脏回收与皮肤，不再认识窗口字段。
 ///
 /// 15 行与设置树一一对应：文字 / 背景 / 强调 / 危险 / 成功 / 警告 / 进度 / 弱化 / 边框 / 面板 /
-/// 滚动条 / 滚动条悬停 / 描边 / 边缘条 / 预览底色。前 8 行里除预览底色外都在其它分区有原控件，
-/// 行只做视图；弱化 / 边框 / 面板 / 滚动条等原本没有 UI，行是唯一入口（直接读写 Style）。
+/// 滚动条 / 滚动条悬停 / 描边 / 边缘条 / 预览底色。其中文字 / 背景 / 成功 / 警告 / 进度 / 描边 /
+/// 边缘条 / 预览底色共 8 行在其它分区有原位置取色器，行只做视图；强调 / 危险 / 弱化 / 边框 /
+/// 面板 / 滚动条 / 滚动条悬停原本没有 UI，行是唯一入口（直接读写 Style）。
 /// 预览底色存在 <c>Behavior.SettingsPreviewBg</c>（不是 Style），由主题分区的取色器提供原控件。
 ///
 /// 未创建不提交：行只在 <see cref="CreateView"/> 里创建一次；分区没创建就没有行，
 /// 保存时也不会把任何镜像值写回（设置树保持装载时的值）。
 /// </summary>
-internal sealed class AppearancePaletteSection : SettingsSectionBase
+internal sealed class AppearancePaletteSection : SettingsSectionBase, ISettingsColorRows
 {
     SettingsSectionContext _context;
     WrapPanel _panel;
-    bool _loaded;
 
     public override string Id => "appearance.palette";
 
@@ -143,7 +143,6 @@ internal sealed class AppearancePaletteSection : SettingsSectionBase
         registry.Settings = settings;
         registry.Reload(settings);
         ApplyDerivedColorPreviews();
-        _loaded = true;
     }
 
     public override void RefreshAppearance(StyleSettings style)
@@ -155,6 +154,13 @@ internal sealed class AppearancePaletteSection : SettingsSectionBase
     }
 
     public override void CommitPendingEdits() => _context?.Colors?.CommitPendingEdits();
+
+    /// <summary>
+    /// 窗口判脏时把 15 行的当前文本（含还没失焦的输入）读进探测副本（阶段 2 M4e 修复 round 1）。
+    /// 只回收没有原控件的行：有原控件的颜色仍以原控件为准，与迁移前 <c>ReadColorFields</c> 一致。
+    /// 分区未创建时没有 _context / 行，天然什么都不写。
+    /// </summary>
+    public void ReadColorRows(Settings settings) => _context?.Colors?.ReadInto(settings);
 
     /// <summary>
     /// 状态色允许留空表示「沿用派生值」，空值预览必须走 ThemeResolver，不能直接解析空串
@@ -171,7 +177,4 @@ internal sealed class AppearancePaletteSection : SettingsSectionBase
         _context.Colors.SetEmptyPreview("警告色", tokens.Warning);
         _context.Colors.SetEmptyPreview("进度条颜色", tokens.Progress);
     }
-
-    /// <summary>测试 / 窗口判脏用：行是否已实化（未创建分区不会提交）。</summary>
-    internal bool IsLoaded => _loaded;
 }

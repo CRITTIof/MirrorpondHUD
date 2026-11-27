@@ -31,14 +31,15 @@ namespace MirrorpondHUD.Ui;
 ///   <see cref="SettingsSectionContext.PickThemeExportFile"/>；无头 / 离屏宿主没有回调用，
 ///   按钮禁用并给可见提示，不假装成功。
 /// · 预览离屏缓存与防抖计时器归分区所有，窗口隐藏时由
-///   <see cref="ISettingsSectionTransientState"/> 释放。
+///   <see cref="ISettingsAppearancePreview.ReleasePreviewCache"/> 释放（预览有专用契约，
+///   不再实现 <see cref="ISettingsSectionTransientState"/>，避免同一份缓存被两条路径重复释放）。
 ///
 /// 线程模型沿用 P2-7：导入时文件读取 + JSON 解析在后台线程完成（TryImport 内有 1 MB 硬上限），
 /// 回到 UI 线程后先校验设置副本没被换过，再套用；过期结果只提示不写界面。
 /// 主题预览失败只记 Warn，不挡设置窗。
 /// </summary>
 internal sealed class AppearanceThemeSection : SettingsSectionBase,
-    ISettingsSectionTransientState, ISettingsAppearancePreview, ISettingsThemeIdentity
+    ISettingsAppearancePreview, ISettingsThemeIdentity
 {
     SettingsSectionContext _context;
 
@@ -985,9 +986,6 @@ internal sealed class AppearanceThemeSection : SettingsSectionBase,
         _previewPixelHeight = 0;
         _previewDpi = 0;
     }
-
-    /// <summary>窗口隐藏时释放预览缓存（<see cref="ISettingsSectionTransientState"/>）。</summary>
-    public void ReleaseTransientState() => ReleasePreviewCache();
 
     // ==================== 生命周期 ====================
 
