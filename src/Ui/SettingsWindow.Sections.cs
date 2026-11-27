@@ -10,7 +10,7 @@ namespace MirrorpondHUD.Ui;
 /// 设置页分区容器接线（2.51.1 阶段 2）。
 ///
 /// 两套折叠逻辑共存：
-/// · legacy 页（内容，以及外观页尚未迁移的 8 个分区）继续由 <see cref="SettingsLegacySections"/> 把
+/// · legacy 页（内容，以及外观页尚未迁移的主题 / 配色方案）继续由 <see cref="SettingsLegacySections"/> 把
 ///   <c>SectionTitle</c> + 后续控件自动包成 Expander；
 /// · 已迁页的分区自己就是分区容器——普通分区 <see cref="SettingsSectionHost"/>（Expander），
 ///   扁平分区 <see cref="SettingsFlatSectionHost"/>（无外壳，body 直接平铺），页宿主不会再包它。
@@ -30,11 +30,11 @@ public partial class SettingsWindow
     SettingsPageHost _hotkeysPage;
 
     /// <summary>
-    /// 外观页宿主（阶段 2 M4a–M4c）。外观页仍是大段 legacy XAML：宿主创建时把外观 TabItem 里
+    /// 外观页宿主（阶段 2 M4a–M4d）。外观页仍是大段 legacy XAML：宿主创建时把外观 TabItem 里
     /// <c>ScrollViewer</c> 的内层 <c>StackPanel</c> 抽出来当 <c>legacyContent</c>，再把 TabItem
-    /// 内容换成页宿主；已注册「背景」（30）/「装饰」（40）/「等高线」（50）/「动效」（60）/
-    /// 「终末地视觉」（70）/「高级」（100）六个分区，按 Order 接在 legacy 之后，
-    /// 仍保持迁移前的页面顺序。
+    /// 内容换成页宿主；已注册「卡片」（12）/「文字」（15）/「CLI 交互面板」（20）/「背景」（30）/
+    /// 「装饰」（40）/「等高线」（50）/「动效」（60）/「终末地视觉」（70）/「高级」（100）九个分区，
+    /// 按 Order 接在 legacy（主题 / 配色方案）之后，仍保持迁移前的页面顺序。
     /// </summary>
     SettingsPageHost _appearancePage;
 
@@ -258,8 +258,9 @@ public partial class SettingsWindow
         Style = _working.Style,
         Changed = MarkDirty,
         AppearanceChanged = UiChanged,
-        // 「描边选项」仍是外观页 legacy 控件；圆角行已随「背景」分区迁走，由模块自己按树重算。
-        RefreshContextUiState = UpdateContextUiState,
+        // 字体表后台回填后补一帧预览：旧实现由下拉选中同步副作用触发，迁移后显式声明
+        // （只重绘缩略图，不标脏、不清主题身份）。
+        RefreshPreview = RequestThemePreview,
         // 背景 / 装饰分区里的原位置颜色框要跟「配色方案」镜像行双向同步（阶段 2 M4c）。
         RegisterColorSource = RegisterColorSource,
         // 背景图片对话框归窗口：模块只拿结果（取消 / 失败 = null）。

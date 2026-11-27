@@ -15,6 +15,6 @@
 #   - HudColorPicker.Pick 出现在 CardColorPicker 之外（截图 CreatePanel 例外）
 #   - src/Ui/Theme.xaml 之外新增 ControlTemplate TargetType="CheckBox"
 
-settingswindow.bare-checkbox=4
+settingswindow.bare-checkbox=1
 settingswindow.settings-color-row=0
 settingswindow.color-row-pick-button=0

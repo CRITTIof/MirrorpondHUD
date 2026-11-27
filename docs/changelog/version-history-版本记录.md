@@ -1498,14 +1498,29 @@ P2 87 项与 P3 62 项覆盖玻璃线程、媒体状态机、文本布局、插�
     皮肤立即更新）；`PickImageFile` 失败写状态行；`AppearanceNumberRow.SetValue` 显示滑块钳制后的值、
     `Attach` 参数异常各自报名字；边缘条两列 Grid 补 `allow-settings-control` 说明；
     `RegisterColorSource` 双向同步 / 设置树写回补窗口接线测试。
+- M4d：外观页新增 `appearance.cards`（卡片 / 12）、`appearance.text`（文字 / 15）与
+  `appearance.cli`（CLI 交互面板 / 20），接在 legacy「主题 / 配色方案」之后、「背景」之前。
+  卡片分区写 `Style.CardAlign`；文字分区接管字体下拉 + 筛选（字体表后台枚举 / 缓存 / 筛选视图从窗口
+  整体迁出，`WarmFontCache` 挂到模块）、字号 / 加粗 / 等宽读数 / 文字颜色 / 图标字号 / 对齐 /
+  内边距 / 行高 / 描边开关 + 颜色 + 粗细；CLI 分区接管面板最大宽高 / 小面板最大高 / 最多记录，
+  数字框保持「回车 / 失焦提交」，非法输入标红 + ToolTip、超范围钳制、单条高度不超过面板最大高度。
+  三个分区只写当前工作副本并走 `AppearanceChanged`；文字 / 描边颜色通过 `RegisterColorSource`
+  与「配色方案」镜像双向同步。窗口删除三段 XAML（裸 CheckBox 4→1）、对应 Load/Read、事件、
+  `BindNumberBoxes` / `BindCliBoxes` / 字体表与筛选、`UpdateContextUiState` 与
+  `PushAppearanceControls` 逐控件回填；`SyncPreviewStyle` 删除（模块事件即写树，预览直接读设置树），
+  新增 `context.RefreshPreview` 让字体表后台回填后补一帧缩略图（旧实现由下拉选中同步副作用触发）。
+  新增可选 `ISettingsSectionTransientState`（窗口隐藏释放字体视图）与 `ISettingsSectionPendingEdits`
+  （CLI 未提交输入计入判脏），由 `SettingsPageHost` 统一转发。
 
 ### 版本与验证
 
 - 宿主 **2.51.1**；账号卡 1.7.0，歌词 1.4.0，数据 1.2.0，音频 1.0.0。
-- `dotnet build -c Release` 0 警告 0 错误；`--selftest --isolated` 退出 0；TestRunner 144/144（M4c 修复 +5）；
-  `dotnet format --verify-no-changes` 通过；空 catch 27/27；控件棘轮 4/0/0（外观「背景 / 装饰 / 等高线」迁移后裸 CheckBox 7→4）。
+- `dotnet build -c Release` 0 警告 0 错误；`--selftest --isolated` 退出 0；TestRunner 148/148（M4c 修复后 144 + M4d 新增 4）；
+  `dotnet format --verify-no-changes` 通过；空 catch 27/27；控件棘轮 1/0/0（M4d 迁移后裸 CheckBox 4→1）。
 - 截图：设置页 5 页 exit 0，M4c 后外观页与迁移前逐字节一致（默认 / 七种装饰纹样 / 等高线参数变化 /
   背景图选项展开 / 系统亚克力角处理灰掉 / 终末地·明日方舟·五菱三套外观包，13 种状态 × 页顶 / 滚到底 /
   1200 / 1600 / 2000 中段共 65 张）；M4c 修复再补「装饰折叠 + 纹样 = Contour」5 张，
   共 70 张逐字节一致（折叠态与迁移前嵌套 Expander 的连带收起行为对齐）。
+- M4d 截图：9 种状态（默认 / 字体 / 字号 / 描边 / 对齐 / CLI / 三套外观包）× 页顶 / 1200 / 1600 / 2000
+  中段 / 滚到底共 45 张外观页截图逐字节一致；五页全量 225 张同样一致。
 - 未真机验证：本轮只改 deferred scrolling 属性，实际鼠标拖拽滚动条需人工复核。

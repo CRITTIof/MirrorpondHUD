@@ -37,11 +37,14 @@ internal sealed class SettingsSectionContext
     public Action AppearanceChanged { get; init; }
 
     /// <summary>
-    /// 外观字段里的玻璃实现变化后，让窗口重算跨控件的显示态（系统亚克力 → 禁用「圆角」行）。
-    /// 圆角行仍是外观页 legacy 控件，分区不能直接摸；窗口按设置树重算，模块只喊一声。
-    /// 只刷新显示，不回读、不写设置树。
+    /// 后台字体表回填完成后的轻量预览刷新（阶段 2 M4d）。
+    ///
+    /// 旧实现里把字体列表装进下拉会触发一次选中同步 → <c>UiChanged</c> → 防抖重绘；
+    /// 迁移后选择事件不再误写设置树，但预览缩略图仍需在字体 / 等高线等异步内容就绪后补一帧，
+    /// 否则会停在窗口构造时的首帧（装饰层还没生成，缩略图与卡片实际观感不符）。
+    /// 只重绘预览：不标脏、不清主题身份、不写设置树。
     /// </summary>
-    public Action RefreshContextUiState { get; init; }
+    public Action RefreshPreview { get; init; }
 
     /// <summary>
     /// 读「当前实际玻璃实现」（旧「高级」分区末尾的「当前实际：…」）；无头截图等没有宿主的场景为 null。

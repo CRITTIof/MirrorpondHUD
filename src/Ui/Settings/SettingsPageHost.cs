@@ -157,6 +157,36 @@ internal sealed class SettingsPageHost : UserControl
     }
 
     /// <summary>
+    /// 窗口判脏（关闭前提示）：已创建分区里是否还有「回车 / 失焦才提交」的合法输入没进设置树。
+    /// 只查实现了 <see cref="ISettingsSectionPendingEdits"/> 的分区；未创建分区没有控件，自然没有草稿。
+    /// </summary>
+    internal bool HasPendingEdits
+    {
+        get
+        {
+            foreach (ISettingsSectionHost host in _sections)
+            {
+                if (!host.IsBodyCreated) continue;
+                if (host.Section is ISettingsSectionPendingEdits pending && pending.HasPendingEdits) return true;
+            }
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// 窗口隐藏时的临时状态释放（S-14）：只转发给实现了
+    /// <see cref="ISettingsSectionTransientState"/> 的已创建分区，不清设置值。
+    /// </summary>
+    internal void ReleaseTransientState()
+    {
+        foreach (ISettingsSectionHost host in _sections)
+        {
+            if (!host.IsBodyCreated) continue;
+            if (host.Section is ISettingsSectionTransientState transient) transient.ReleaseTransientState();
+        }
+    }
+
+    /// <summary>
     /// 明暗 / 外观令牌变化：同步上下文并让已创建分区轻量刷新。
     ///
     /// 明暗切换不走 <see cref="Reload"/>（那会用磁盘值覆盖未提交输入），但取色器的明暗皮肤

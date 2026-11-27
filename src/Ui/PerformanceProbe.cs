@@ -475,10 +475,49 @@ internal static class SettingsProbe
             MeasureFrame(window, SettingsPerf.FrameSteps.Theme, () => RaiseClick(toggle));
         }
 
-        // --- 拖动：3 根具名滑块各推进 12 步，覆盖逐帧布局与预览重渲染 ---
-        DragSlider(window, window.FontSizeSlider);
-        DragSlider(window, window.IconScaleSlider);
-        DragSlider(window, window.PaddingSlider);
+        // --- 拖动：文字分区的三根滑块（字号 / 图标字号 / 内边距）各推进 12 步，
+        //     覆盖逐帧布局与预览重渲染。阶段 2 M4d 起这三行归 appearance.text 模块所有，
+        //     窗口不再有同名字段，按分区主体 + 滑块区间定位。 ---
+        DependencyObject textSection = FindSectionBody(window, "appearance.text");
+        DragSlider(window, FindSlider(textSection, 6, 96));
+        DragSlider(window, FindSlider(textSection, 0.5, 3));
+        DragSlider(window, FindSlider(textSection, 0, 80));
+    }
+
+    /// <summary>当前页里某个分区的已创建主体（只有已创建分区才有控件；未创建返回 null）。</summary>
+    static DependencyObject FindSectionBody(SettingsWindow window, string sectionId)
+    {
+        object content = window?.Tabs?.SelectedContent;
+        // SettingsPageHost 自己就是 UserControl（ContentControl）：只有「外面再包一层
+        // ContentControl」的页才需要拆壳，先判页宿主再拆，避免把页宿主本身拆成 ScrollViewer。
+        if (content is not SettingsPageHost && content is ContentControl outer) content = outer.Content;
+        if (content is not SettingsPageHost page) return null;
+
+        foreach (ISettingsSectionHost host in page.Sections)
+        {
+            if (!string.Equals(host.Section.Id, sectionId, StringComparison.Ordinal)) continue;
+            return host is ContentControl control ? control.Content as DependencyObject : null;
+        }
+        return null;
+    }
+
+    /// <summary>按区间找滑块（同一分区里字号 6–96 / 图标 0.5–3 / 内边距 0–80 区间唯一）。</summary>
+    static Slider FindSlider(DependencyObject root, double minimum, double maximum)
+    {
+        if (root is null) return null;
+        if (root is Slider slider &&
+            Math.Abs(slider.Minimum - minimum) < 0.0001 && Math.Abs(slider.Maximum - maximum) < 0.0001)
+        {
+            return slider;
+        }
+
+        foreach (object child in LogicalTreeHelper.GetChildren(root))
+        {
+            if (child is not DependencyObject node) continue;
+            Slider found = FindSlider(node, minimum, maximum);
+            if (found is not null) return found;
+        }
+        return null;
     }
 
     /// <summary>一帧 = 动作起点到 Dispatcher 的 Render 队列排空（含布局与 UI 线程渲染准备）。</summary>

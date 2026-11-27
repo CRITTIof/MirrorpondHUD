@@ -223,7 +223,8 @@ public sealed class OverlayController : IDisposable
 
         // S-18：趁启动阶段把系统字体表在后台枚举掉（独立 STA 线程），
         // 首次打开设置窗就不再在 UI 线程付那几百毫秒；失败只影响下拉框内容，绝不拖累启动。
-        SettingsWindow.WarmFontCache();
+        // 字体表随「外观·文字」分区迁出窗口（阶段 2 M4d），预热入口也挪到分区上。
+        AppearanceTextSection.WarmFontCache();
     }
 
     public Settings CurrentSettings => _settings;

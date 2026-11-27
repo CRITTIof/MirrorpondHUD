@@ -73,6 +73,16 @@
   保存前 `notify=false`，补 `GotFocus` 全选），10 个已迁数字框逐个加测试；`SettingsPageHost` 把分区
   展开态登记进 `context.ExpansionHub`，等高线恢复「折叠装饰连带收起」的嵌套组语义；`UpdateAppearance`
   转发已创建分区的 `RefreshAppearance`，`PickImageFile` 失败写状态行，配色镜像双向同步补窗口接线测试。
+- **已完成 M4d**：`appearance.cards`（卡片 / 12）、`appearance.text`（文字 / 15）与
+  `appearance.cli`（CLI 交互面板 / 20）接在 legacy「主题 / 配色方案」之后、「背景」（30）之前；
+  字体表后台枚举 / 缓存 / 筛选视图整体从窗口迁进文字分区（`WarmFontCache` 挂模块），
+  卡片对齐、文字令牌与描边选项、CLI 四个尺寸框全部走 `AppearanceChanged`；CLI 数字框保留
+  回车 / 失焦提交、非法标红、超范围钳制与「单条高度 ≤ 面板最大高度」；文字 / 描边颜色登记到
+  配色镜像。窗口删除三段 XAML（裸 CheckBox 4→1）、Load/Read、事件、`BindNumberBoxes` /
+  `BindCliBoxes` / 字体表与筛选、`UpdateContextUiState` 与 `PushAppearanceControls` 逐控件回填；
+  `SyncPreviewStyle` 删除（模块事件即写树，预览直接读树），新增 `context.RefreshPreview`
+  让字体表后台回填后补一帧缩略图；新增 `ISettingsSectionTransientState` 与
+  `ISettingsSectionPendingEdits` 两个可选契约。剩余 2 个分区（配色 → 主题）继续迁移。
 - **前置（阶段 2 fix round 1 记录）**：当前 `SettingsPageHost` 的混排模型是「legacy 全部在前、模块按 `Order` 接在其后」，不支持按 `Order` 插进 legacy 中间。外观页要按分区顺序从上到下混排迁移，M4 开工前必须先支持 legacy 段按 `Order` 插入，或改为自下而上迁移；不要靠重排 `Order` / 整体重写 XAML 绕过。M4a 采用后者。
 
 ### M5 内容页外壳

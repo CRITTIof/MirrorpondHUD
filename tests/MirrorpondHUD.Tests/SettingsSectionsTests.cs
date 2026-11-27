@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
@@ -1257,7 +1257,7 @@ public sealed class SettingsSectionsTests
     // ==================== 外观页（M4a 高级 / M4b 动效 + 终末地视觉） ====================
 
     [Fact]
-    public void CatalogRegistersAppearancePageWithSixSectionsInVisualOrder()
+    public void CatalogRegistersAppearancePageWithNineSectionsInVisualOrder()
     {
         SettingsPageDefinition page = SettingsSectionCatalog.Find(SettingsSectionCatalog.AppearancePageId);
         Assert.NotNull(page);
@@ -1266,8 +1266,29 @@ public sealed class SettingsSectionsTests
         Assert.Equal("\uE1DD", page.IconGlyph);
 
         List<ISettingsSection> sections = page.Sections.Select(factory => factory(CreateContext())).ToList();
-        Assert.Equal(6, sections.Count);
+        Assert.Equal(9, sections.Count);
         Assert.Collection(sections,
+            section =>
+            {
+                Assert.Equal("appearance.cards", section.Id);
+                Assert.Equal("卡片", section.Title);
+                Assert.Equal(12, section.Order);
+                Assert.False(section.IsFlat);
+            },
+            section =>
+            {
+                Assert.Equal("appearance.text", section.Id);
+                Assert.Equal("文字", section.Title);
+                Assert.Equal(15, section.Order);
+                Assert.False(section.IsFlat);
+            },
+            section =>
+            {
+                Assert.Equal("appearance.cli", section.Id);
+                Assert.Equal("CLI 交互面板", section.Title);
+                Assert.Equal(20, section.Order);
+                Assert.False(section.IsFlat);
+            },
             section =>
             {
                 Assert.Equal("appearance.background", section.Id);
@@ -1325,12 +1346,14 @@ public sealed class SettingsSectionsTests
         var page = new SettingsPageHost(
             SettingsSectionCatalog.Find(SettingsSectionCatalog.AppearancePageId), CreateContext(), legacy);
 
-        // 外观页仍是大段 legacy XAML：六个已迁分区必须排在 legacy 子树之后，且按 Order 升序，
-        // 与迁移前的「背景 → 装饰 → 等高线 → 动效 → 终末地视觉 → 高级」页面顺序一致。
+        // 外观页仍是大段 legacy XAML（主题 / 配色方案）：九个已迁分区必须排在 legacy 子树之后，
+        // 且按 Order 升序，与迁移前的「卡片 → 文字 → CLI → 背景 → 装饰 → 等高线 → 动效 →
+        // 终末地视觉 → 高级」页面顺序一致。
         Assert.Same(legacy, page.Panel.Children[0]);
-        Assert.Equal(7, page.Panel.Children.Count);
+        Assert.Equal(10, page.Panel.Children.Count);
         Assert.Equal(new[]
                      {
+                         "appearance.cards", "appearance.text", "appearance.cli",
                          "appearance.background", "appearance.decoration", "appearance.contour",
                          "appearance.motion", "appearance.endfield", "appearance.advanced",
                      },
@@ -1358,11 +1381,13 @@ public sealed class SettingsSectionsTests
 
         int changes = 0;
         int appearanceChanges = 0;
-        int contextRefreshes = 0;
+        int hubNotifies = 0;
         var context = CreateContext(settings,
             changed: () => changes++,
-            appearanceChanged: () => appearanceChanges++,
-            refreshContext: () => contextRefreshes++);
+            appearanceChanged: () => appearanceChanges++);
+        // 跨分区联动（系统亚克力 → 圆角行灰掉）走页内可见性枢纽；描边选项已迁进
+        // appearance.text（M4d），窗口不再需要按树重算 legacy 控件。
+        context.VisibilityHub.Changed += (sender, args) => hubNotifies++;
         var page = new SettingsPageHost(
             SettingsSectionCatalog.Find(SettingsSectionCatalog.AppearancePageId), context);
         DependencyObject advanced = SectionBody(page, "appearance.advanced");
@@ -1451,8 +1476,8 @@ public sealed class SettingsSectionsTests
         Assert.False(next.Style.Acrylic);
         Assert.True(settings.Style.Acrylic);
 
-        // 每次玻璃联动都要让窗口重算「系统亚克力 → 圆角行灰掉」。
-        Assert.True(contextRefreshes > 0);
+        // 每次玻璃联动都要广播给页内分区（背景分区据此灰掉「角处理」行）。
+        Assert.True(hubNotifies > 0);
 
         // 外观·高级没有额外校验规则：保存前 Validate 不挡保存。
         Assert.Null(page.Validate(next));
@@ -2501,6 +2526,11 @@ public sealed class SettingsSectionsTests
         settings.Style.ContourRelief = 1.0;
         settings.Style.ContourSmooth = 2;
         settings.Style.ContourMinLoopArea = 26;
+        settings.Style.FontSize = 15;
+        settings.Style.IconScale = 1.1;
+        settings.Style.Padding = 12;
+        settings.Style.LineHeight = 0;
+        settings.Style.OutlineThickness = 1.2;
 
         int changes = 0;
         int appearanceChanges = 0;
@@ -2512,8 +2542,9 @@ public sealed class SettingsSectionsTests
         DependencyObject background = SectionBody(page, "appearance.background");
         DependencyObject decoration = SectionBody(page, "appearance.decoration");
         DependencyObject contour = SectionBody(page, "appearance.contour");
+        DependencyObject text = SectionBody(page, "appearance.text");
 
-        // 10 个已迁数字框（背景 4 / 装饰 1 / 等高线 5）逐一验证两条提交路径。
+        // 15 个已迁数字框（背景 4 / 装饰 1 / 等高线 5 / 文字 5）逐一验证两条提交路径。
         (Slider Slider, TextBox Box) imageOpacityRow = NumberRow(background, "背景图片");
         Slider edgeSlider = SliderByRange(background, 1, 10);
         var rows = new (string Name, TextBox Box, string Interactive, string Saved, string Enter,
@@ -2549,6 +2580,21 @@ public sealed class SettingsSectionsTests
             ("最小闭合环", NumberRow(contour, "最小闭合环").Box, "2500", "3000", "3500",
              () => Assert.Equal(2500, settings.Style.ContourMinLoopArea),
              () => Assert.Equal(3000, settings.Style.ContourMinLoopArea)),
+            ("字号", NumberRow(text, "字号").Box, "32", "40", "36",
+             () => Assert.Equal(32, settings.Style.FontSize),
+             () => Assert.Equal(40, settings.Style.FontSize)),
+            ("图标字号", NumberRow(text, "图标字号").Box, "1.80", "2.10", "1.50",
+             () => Assert.Equal(1.8, settings.Style.IconScale),
+             () => Assert.Equal(2.1, settings.Style.IconScale)),
+            ("内边距", NumberRow(text, "内边距").Box, "20", "24", "28",
+             () => Assert.Equal(20, settings.Style.Padding),
+             () => Assert.Equal(24, settings.Style.Padding)),
+            ("行高", NumberRow(text, "行高").Box, "18", "22", "26",
+             () => Assert.Equal(18, settings.Style.LineHeight),
+             () => Assert.Equal(22, settings.Style.LineHeight)),
+            ("描边粗细", NumberRow(text, "描边颜色").Box, "3.5", "4.2", "2.8",
+             () => Assert.Equal(3.5, settings.Style.OutlineThickness),
+             () => Assert.Equal(4.2, settings.Style.OutlineThickness)),
         };
 
         PresentationSource keySource = new StubPresentationSource();
@@ -2738,7 +2784,7 @@ public sealed class SettingsSectionsTests
     });
 
     [Fact]
-    public void AppearanceContextWiresGlassStateAndContextRefresh() => RunSta(() =>
+    public void AppearanceContextWiresGlassStateAndPreviewRefresh() => RunSta(() =>
     {
         var window = (SettingsWindow)RuntimeHelpers.GetUninitializedObject(typeof(SettingsWindow));
         typeof(SettingsWindow).GetField("_working", BindingFlags.Instance | BindingFlags.NonPublic)
@@ -2751,12 +2797,380 @@ public sealed class SettingsSectionsTests
             .GetMethod("CreateSectionContext", BindingFlags.Instance | BindingFlags.NonPublic)
             .Invoke(window, null);
 
-        // 旧 UpdateGlassUiState 的「当前实际」仍走宿主的运行时状态；圆角行联动由窗口按设置树重算。
+        // 旧 UpdateGlassUiState 的「当前实际」仍走宿主的运行时状态；描边选项已随文字分区迁走
+        // （M4d），窗口不再暴露按树重算 legacy 控件的回调；字体表后台回填后补预览帧走
+        // RefreshPreview（防抖重绘，不标脏、不清主题身份）。
         Assert.Same(glassState, context.GlassState);
-        Assert.NotNull(context.RefreshContextUiState);
-        Assert.Equal("UpdateContextUiState", context.RefreshContextUiState.Method.Name);
-        Assert.Same(window, context.RefreshContextUiState.Target);
+        Assert.NotNull(context.RefreshPreview);
+        Assert.Equal("RequestThemePreview", context.RefreshPreview.Method.Name);
+        Assert.Same(window, context.RefreshPreview.Target);
     });
+
+    // ==================== 外观页 M4d：卡片 / 文字 / CLI ====================
+
+    [Fact]
+    public void AppearanceCardsWritesBackReloadsAndKeepsThemeIdentity() => RunSta(() =>
+    {
+        var settings = new Settings();
+        settings.Style.CardAlign = "Auto";
+
+        int changes = 0;
+        int appearanceChanges = 0;
+        var context = CreateContext(settings,
+            changed: () => changes++,
+            appearanceChanged: () => appearanceChanges++);
+        var page = new SettingsPageHost(
+            SettingsSectionCatalog.Find(SettingsSectionCatalog.AppearancePageId), context);
+        DependencyObject cards = SectionBody(page, "appearance.cards");
+
+        ComboBox align = FindAll<ComboBox>(cards).Single(combo =>
+            combo.Items.OfType<ComboBoxItem>().Any(item => (item.Tag as string) == "Right"));
+        Assert.Equal(0, align.SelectedIndex);   // 自动
+
+        // 写回只有三档：Auto / Left / Right。卡片对齐是外观字段，只走 AppearanceChanged。
+        align.SelectedIndex = 1;
+        Assert.Equal("Left", settings.Style.CardAlign);
+        Assert.True(appearanceChanges > 0);
+        Assert.Equal(0, changes);
+
+        align.SelectedIndex = 2;
+        Assert.Equal("Right", settings.Style.CardAlign);
+
+        // Reload（保存换副本 / 恢复默认 / 导入主题）：控件跟新树，旧树保持原值。
+        var next = new Settings();
+        next.Style.CardAlign = "Left";
+        page.Reload(next);
+        Assert.Equal(1, align.SelectedIndex);
+        Assert.Equal("Right", settings.Style.CardAlign);
+
+        // Reload 后继续编辑必须写新树，而不是保存前的旧树。
+        align.SelectedIndex = 0;
+        Assert.Equal("Auto", next.Style.CardAlign);
+        Assert.Equal("Right", settings.Style.CardAlign);
+    });
+
+    [Fact]
+    public void AppearanceTextWritesBackReloadsFiltersFontsAndRegistersColors() => RunSta(() =>
+    {
+        var settings = new Settings();
+        settings.Style.FontFamily = "KaiTi";
+        settings.Style.FontSize = 15;
+        settings.Style.IconScale = 1.1;
+        settings.Style.Bold = false;
+        settings.Style.MonoReadouts = true;
+        settings.Style.Foreground = "#F5F5F0";
+        settings.Style.TextAlignment = "Card";
+        settings.Style.Padding = 12;
+        settings.Style.LineHeight = 0;
+        settings.Style.TextOutline = false;
+        settings.Style.OutlineColor = "#000000";
+        settings.Style.OutlineThickness = 1.2;
+
+        int changes = 0;
+        int appearanceChanges = 0;
+        int previewRefreshes = 0;
+        var registered = new List<string>();
+        var context = CreateContext(settings,
+            changed: () => changes++,
+            appearanceChanged: () => appearanceChanges++,
+            refreshPreview: () => previewRefreshes++,
+            registerColor: (label, picker) => registered.Add(label));
+        var page = new SettingsPageHost(
+            SettingsSectionCatalog.Find(SettingsSectionCatalog.AppearancePageId), context);
+        var textHost = page.Sections.Single(host => host.Section.Id == "appearance.text");
+        var textSection = (AppearanceTextSection)textHost.Section;
+        DependencyObject text = SectionBody(page, "appearance.text");
+
+        List<AppearanceTextSection.FontItem> fonts = TestFonts();
+        textSection.ApplyFontList(fonts, "KaiTi");
+
+        ComboBox fontCombo = FindAll<ComboBox>(text)
+            .Single(combo => Math.Abs(combo.Width - 300) < 0.1);
+        TextBox fontFilter = FindAll<TextBox>(text)
+            .Single(box => Math.Abs(box.Width - 120) < 0.1);
+        Assert.Equal(3, fontCombo.Items.Count);
+        Assert.Equal("KaiTi", ((AppearanceTextSection.FontItem)fontCombo.SelectedItem).Family);
+
+        // 字体表装好后请求补一帧预览（旧实现由下拉选中同步副作用触发），不标脏、不换主题身份。
+        // 进程级缓存可能已在别的测试里预热：构造期的 Reload 也会装一次表，所以只要求至少一次。
+        Assert.True(previewRefreshes > 0);
+
+        // 筛选只刷新同一个视图：关键字命中的才留下，选中项被筛掉时 WPF 会清空选择（旧行为）。
+        int previewBeforeFilter = previewRefreshes;
+        fontFilter.Text = "Sim";
+        Assert.Single(fontCombo.Items);
+        Assert.Equal("SimSun", ((AppearanceTextSection.FontItem)fontCombo.Items[0]).Family);
+        Assert.Equal("KaiTi", settings.Style.FontFamily);   // 筛选不是用户选字体，不写树
+        fontFilter.Text = "";
+        Assert.Equal(3, fontCombo.Items.Count);
+        Assert.Equal("KaiTi", ((AppearanceTextSection.FontItem)fontCombo.SelectedItem).Family);
+        Assert.Equal(previewBeforeFilter, previewRefreshes);   // 筛选不是字体表重装
+
+        // 选字体 → 写 FontFamily。
+        int beforeAppearance = appearanceChanges;
+        fontCombo.SelectedItem = fonts[1];
+        Assert.Equal("SimSun", settings.Style.FontFamily);
+        Assert.True(appearanceChanges > beforeAppearance);
+
+        // 字号 / 图标字号 / 内边距 / 行高 → 滑块即时写回，数字框跟手。
+        Slider fontSize = SliderByRange(text, 6, 96);
+        Slider iconScale = SliderByRange(text, 0.5, 3);
+        Slider padding = SliderByRange(text, 0, 80);
+        Slider lineHeight = SliderByRange(text, 0, 120);
+        fontSize.Value = 32;
+        Assert.Equal(32, settings.Style.FontSize);
+        Assert.Equal("32", NumberBoxOf(fontSize).Text);
+        iconScale.Value = 2.25;
+        Assert.Equal(2.25, settings.Style.IconScale);
+        padding.Value = 24;
+        Assert.Equal(24, settings.Style.Padding);
+        lineHeight.Value = 18;
+        Assert.Equal(18, settings.Style.LineHeight);
+
+        // 数字框是延迟提交：保存前收口，写树但不标脏。
+        beforeAppearance = appearanceChanges;
+        NumberBoxOf(fontSize).Text = "40";
+        page.CommitPendingEdits();
+        Assert.Equal(40, settings.Style.FontSize);
+        Assert.Equal(beforeAppearance, appearanceChanges);
+
+        // 加粗 / 等宽读数 → 写 Style。
+        CardToggle bold = ToggleByText(text, "加粗");
+        CardToggle mono = ToggleByText(text, "读数使用等宽数字");
+        bold.IsChecked = true;
+        Assert.True(settings.Style.Bold);
+        mono.IsChecked = false;
+        Assert.False(settings.Style.MonoReadouts);
+
+        // 文字颜色 / 对齐 → 写 Style；颜色框登记到「配色方案」镜像。
+        CardColorPicker foreground = FindAll<CardColorPicker>(text).Single(picker => !picker.AllowEmpty);
+        foreground.InnerTextBox.Text = "#112233";
+        Assert.Equal("#112233", settings.Style.Foreground);
+        ComboBox align = FindAll<ComboBox>(text).Single(combo =>
+            combo.Items.OfType<ComboBoxItem>().Any(item => (item.Tag as string) == "Justify"));
+        Assert.Equal(4, align.SelectedIndex);   // 初始「跟随卡片对齐方式」
+        align.SelectedIndex = 3;
+        Assert.Equal("Justify", settings.Style.TextAlignment);
+
+        // 文字描边：开关只控制选项行显隐；关闭不清颜色值，用户下次打开还能用。
+        CardToggle outline = ToggleByText(text, "文字描边");
+        CardFormRow outlineRow = RowByLabel(text, "描边颜色");
+        Assert.False(EffectiveVisible(outlineRow));
+        outline.IsChecked = true;
+        Assert.True(settings.Style.TextOutline);
+        Assert.True(EffectiveVisible(outlineRow));
+
+        CardColorPicker outlineColor = FindAll<CardColorPicker>(text).Single(picker => picker.AllowEmpty);
+        outlineColor.InnerTextBox.Text = "#FF3366";
+        Assert.Equal("#FF3366", settings.Style.OutlineColor);
+        Slider outlineThickness = SliderByRange(text, 0.2, 10);
+        outlineThickness.Value = 3.5;
+        Assert.Equal(3.5, settings.Style.OutlineThickness);
+
+        outline.IsChecked = false;
+        Assert.False(settings.Style.TextOutline);
+        Assert.False(EffectiveVisible(outlineRow));
+        Assert.Equal("#FF3366", settings.Style.OutlineColor);
+
+        Assert.Contains("文字颜色", registered);
+        Assert.Contains("描边颜色", registered);
+        Assert.Equal(0, changes);   // 外观字段只走 AppearanceChanged（C-1）
+
+        // Reload：控件跟随新树，旧树保持原值；字体族再由 ApplyFontList（同一入口）选中。
+        var next = new Settings();
+        next.Style.FontSize = 40;
+        next.Style.IconScale = 2.0;
+        next.Style.Bold = true;
+        next.Style.MonoReadouts = false;
+        next.Style.Foreground = "#ABCDEF";
+        next.Style.TextAlignment = "Justify";
+        next.Style.Padding = 30;
+        next.Style.LineHeight = 22;
+        next.Style.TextOutline = true;
+        next.Style.OutlineColor = "#FF0000";
+        next.Style.OutlineThickness = 2.5;
+        next.Style.FontFamily = "SimSun";
+        page.Reload(next);
+
+        Assert.Equal(40, fontSize.Value);
+        Assert.Equal(2.0, iconScale.Value);
+        Assert.True(bold.IsChecked);
+        Assert.False(mono.IsChecked);
+        Assert.Equal("#ABCDEF", foreground.Value);
+        Assert.Equal(3, align.SelectedIndex);
+        Assert.Equal(30, padding.Value);
+        Assert.Equal(22, lineHeight.Value);
+        Assert.True(outline.IsChecked);
+        Assert.True(EffectiveVisible(outlineRow));
+        Assert.Equal("#FF0000", outlineColor.Value);
+        Assert.Equal(2.5, outlineThickness.Value);
+
+        // 进程级字体缓存可能为空：直接注入同一份合成表，验证选中项跟随传入 family。
+        textSection.ApplyFontList(fonts, next.Style.FontFamily);
+        Assert.Equal("SimSun", ((AppearanceTextSection.FontItem)fontCombo.SelectedItem).Family);
+
+        Assert.Equal(40, settings.Style.FontSize);   // 旧树保持编辑后的值
+
+        // Reload 后继续编辑写新树。
+        fontSize.Value = 44;
+        Assert.Equal(44, next.Style.FontSize);
+        Assert.Equal(40, settings.Style.FontSize);
+    });
+
+    [Fact]
+    public void AppearanceTextReleaseTransientStateRebuildsFontViewOnReload() => RunSta(() =>
+    {
+        var settings = new Settings();
+        settings.Style.FontFamily = "KaiTi";
+
+        var context = CreateContext(settings);
+        var page = new SettingsPageHost(
+            SettingsSectionCatalog.Find(SettingsSectionCatalog.AppearancePageId), context);
+        var textSection = (AppearanceTextSection)page.Sections
+            .Single(host => host.Section.Id == "appearance.text").Section;
+        DependencyObject text = SectionBody(page, "appearance.text");
+        ComboBox fontCombo = FindAll<ComboBox>(text)
+            .Single(combo => Math.Abs(combo.Width - 300) < 0.1);
+
+        List<AppearanceTextSection.FontItem> fonts = TestFonts();
+        textSection.ApplyFontList(fonts, "KaiTi");
+        Assert.NotNull(fontCombo.ItemsSource);
+        Assert.Equal("KaiTi", ((AppearanceTextSection.FontItem)fontCombo.SelectedItem).Family);
+
+        // 窗口隐藏（S-14）：字体视图释放，过期的后台结果不再往摘掉的控件里回填。
+        page.ReleaseTransientState();
+        Assert.Null(fontCombo.ItemsSource);
+        textSection.ApplyFontList(fonts, "KaiTi");
+        Assert.Null(fontCombo.ItemsSource);
+
+        // 再次显示走 Reload：视图从缓存重建，选中项跟随设置树。
+        page.Reload(settings);
+        textSection.ApplyFontList(fonts, settings.Style.FontFamily);
+        Assert.NotNull(fontCombo.ItemsSource);
+        Assert.Equal("KaiTi", ((AppearanceTextSection.FontItem)fontCombo.SelectedItem).Family);
+    });
+
+    [Fact]
+    public void AppearanceCliWritesBackValidatesAndReportsPendingEdits() => RunSta(() =>
+    {
+        var settings = new Settings();
+        settings.Cli = new CliSettings
+        {
+            MaxWidth = 500,
+            MaxHeight = 600,
+            EntryMaxHeight = 200,
+            MaxEntries = 8,
+        };
+
+        int changes = 0;
+        int appearanceChanges = 0;
+        var context = CreateContext(settings,
+            changed: () => changes++,
+            appearanceChanged: () => appearanceChanges++);
+        var page = new SettingsPageHost(
+            SettingsSectionCatalog.Find(SettingsSectionCatalog.AppearancePageId), context);
+        DependencyObject cli = SectionBody(page, "appearance.cli");
+
+        List<TextBox> boxes = FindAll<TextBox>(cli).ToList();
+        Assert.Equal(4, boxes.Count);
+        TextBox width = boxes.Single(box => box.Text == "500");
+        TextBox height = boxes.Single(box => box.Text == "600");
+        TextBox entry = boxes.Single(box => box.Text == "200");
+        TextBox entries = boxes.Single(box => box.Text == "8");
+
+        // 回车提交：写树 + 外观标脏（CLI 尺寸属于外观页字段）。
+        width.Text = "700";
+        PressPreviewEnter(width);
+        Assert.Equal(700, settings.Cli.MaxWidth);
+        Assert.True(appearanceChanges > 0);
+        Assert.Equal(0, changes);
+
+        // 失焦提交。
+        height.Text = "900";
+        height.RaiseEvent(new RoutedEventArgs(UIElement.LostFocusEvent, height));
+        Assert.Equal(900, settings.Cli.MaxHeight);
+
+        // 非法输入：不写树，就地标红 + ToolTip（保留原文让用户改）。
+        int before = appearanceChanges;
+        width.Text = "abc";
+        width.RaiseEvent(new RoutedEventArgs(UIElement.LostFocusEvent, width));
+        Assert.Equal(700, settings.Cli.MaxWidth);
+        Assert.Contains("面板宽度需要数字", width.ToolTip as string);
+        Assert.Equal(before, appearanceChanges);
+
+        // 超范围：按区间钳制，并把实际生效值写回框。
+        width.Text = "9999";
+        width.RaiseEvent(new RoutedEventArgs(UIElement.LostFocusEvent, width));
+        Assert.Equal(1600, settings.Cli.MaxWidth);
+        Assert.Equal("1600", width.Text);
+        Assert.Contains("超出范围", width.ToolTip as string);
+
+        // 两条区间互相约束：单条记录最大高度不能大于面板最大高度。
+        height.Text = "300";
+        height.RaiseEvent(new RoutedEventArgs(UIElement.LostFocusEvent, height));
+        entry.Text = "800";
+        entry.RaiseEvent(new RoutedEventArgs(UIElement.LostFocusEvent, entry));
+        Assert.Equal(300, settings.Cli.EntryMaxHeight);
+        Assert.Equal("300", entry.Text);
+        Assert.Contains("不能大于面板最大高度", entry.ToolTip as string);
+
+        // 条数按整数区间钳制。
+        entries.Text = "150";
+        entries.RaiseEvent(new RoutedEventArgs(UIElement.LostFocusEvent, entries));
+        Assert.Equal(100, settings.Cli.MaxEntries);
+
+        // 未提交的合法输入算「有未保存修改」（旧 ReadUi 判脏会读这些框）；非法文本不算。
+        Assert.False(page.HasPendingEdits);
+        width.Text = "640";
+        Assert.True(page.HasPendingEdits);
+        width.Text = "abc";
+        Assert.False(page.HasPendingEdits);
+
+        // 保存前提交：写树但不标脏。
+        width.Text = "640";
+        before = appearanceChanges;
+        page.CommitPendingEdits();
+        Assert.Equal(640, settings.Cli.MaxWidth);
+        Assert.Equal(before, appearanceChanges);
+        Assert.False(page.HasPendingEdits);
+
+        // Reload：新树回填，旧树保持原值。
+        var next = new Settings();
+        next.Cli = new CliSettings
+        {
+            MaxWidth = 880,
+            MaxHeight = 1440,
+            EntryMaxHeight = 620,
+            MaxEntries = 42,
+        };
+        page.Reload(next);
+        Assert.Equal("880", width.Text);
+        Assert.Equal("1440", height.Text);
+        Assert.Equal("620", entry.Text);
+        Assert.Equal("42", entries.Text);
+        Assert.Equal(640, settings.Cli.MaxWidth);
+
+        // Reload 后继续编辑写新树。
+        width.Text = "900";
+        width.RaiseEvent(new RoutedEventArgs(UIElement.LostFocusEvent, width));
+        Assert.Equal(900, next.Cli.MaxWidth);
+        Assert.Equal(640, settings.Cli.MaxWidth);
+    });
+
+    /// <summary>M4d 合成字体表：不依赖机器字体（CI / 干净环境也能稳定验证筛选与选中）。</summary>
+    static List<AppearanceTextSection.FontItem> TestFonts() => new()
+    {
+        new() { Family = "KaiTi", Display = "楷体 (KaiTi)", Chinese = true },
+        new() { Family = "SimSun", Display = "宋体 (SimSun)", Chinese = true },
+        new() { Family = "Consolas", Display = "Consolas", Chinese = false },
+    };
+
+    /// <summary>CLI 尺寸框走 PreviewKeyDown 提交；合成回车只需要一个非空输入源。</summary>
+    static void PressPreviewEnter(TextBox box) =>
+        box.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, new StubPresentationSource(), 0, Key.Enter)
+        {
+            RoutedEvent = Keyboard.PreviewKeyDownEvent,
+        });
 
     static ISettingsSectionHost DataSectionHost(SettingsPageHost page, string id) =>
         page.Sections.Single(host => host.Section.Id == id);
@@ -2871,7 +3285,7 @@ public sealed class SettingsSectionsTests
     static SettingsSectionContext CreateContext(Settings settings = null, Action changed = null,
                                                 Action appearanceChanged = null, Action<string> status = null,
                                                 ISettingsDeviceSource devices = null, Action clearKeys = null,
-                                                Action refreshContext = null, Func<GlassRuntimeState> glassState = null,
+                                                Action refreshPreview = null, Func<GlassRuntimeState> glassState = null,
                                                 Action<string, CardColorPicker> registerColor = null,
                                                 Func<string, string> pickImage = null) => new()
     {
@@ -2880,7 +3294,7 @@ public sealed class SettingsSectionsTests
         Style = settings?.Style ?? new StyleSettings(),
         Changed = changed ?? (() => { }),
         AppearanceChanged = appearanceChanged ?? (() => { }),
-        RefreshContextUiState = refreshContext,
+        RefreshPreview = refreshPreview,
         GlassState = glassState,
         SetStatus = status ?? (_ => { }),
         OnPosition = (_, _, _) => { },

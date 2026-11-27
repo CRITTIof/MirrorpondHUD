@@ -23,9 +23,9 @@ namespace MirrorpondHUD.Ui;
 ///
 /// 联动有两层：
 /// · 分区内：毛玻璃关闭时整段选项隐藏；玻璃实现决定模糊 / 帧率是否可调、取图方式显隐与提示文案；
-/// · 页内：系统亚克力时「圆角」行要灰掉。圆角行仍是 legacy 控件，所以只通过
-///   <see cref="SettingsSectionContext.RefreshContextUiState"/> 让窗口按设置树重算，
-///   模块不直接摸窗口控件。
+/// · 页内：系统亚克力时「圆角」行要灰掉。圆角行已迁进「背景」分区，所以只通过
+///   <see cref="SettingsSectionContext.VisibilityHub"/> 广播，让背景分区按设置树重算，
+///   模块不直接摸别的分区控件。
 /// </summary>
 internal sealed class AppearanceAdvancedSection : SettingsSectionBase
 {
@@ -272,7 +272,7 @@ internal sealed class AppearanceAdvancedSection : SettingsSectionBase
     }
 
     /// <summary>
-    /// 选项整段显隐 + 通知窗口重算跨分区联动（系统亚克力 → 圆角行灰掉）。
+    /// 选项整段显隐 + 通知页内联动（系统亚克力 → 圆角行灰掉）。
     /// 在旧页这两件事分别住在 <c>UpdateContextUiState</c> 的玻璃段与整段联动里。
     /// </summary>
     void ApplyContextState()
@@ -280,10 +280,9 @@ internal sealed class AppearanceAdvancedSection : SettingsSectionBase
         if (_options is not null)
             _options.Visibility = _acrylic?.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
 
-        // 窗口按设置树重算仍在 legacy 的联动（描边选项）。
-        _context?.RefreshContextUiState?.Invoke();
-        // 「圆角」行已随外观·背景分区迁走（M4c）：跨分区联动改走页内可见性枢纽，
+        // 「圆角」行已随外观·背景分区迁走（M4c）：跨分区联动走页内可见性枢纽，
         // 背景分区订阅后按当前树重算「系统亚克力 → 圆角行灰掉」。
+        // 描边选项也已随「文字」分区迁走（M4d），窗口不再有需要按树重算的 legacy 联动。
         _context?.VisibilityHub?.Notify();
     }
 

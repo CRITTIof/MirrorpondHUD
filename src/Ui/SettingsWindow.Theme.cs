@@ -175,7 +175,7 @@ public partial class SettingsWindow
     /// <summary>手动改外观后主题名失效（显示「自定义」），避免显示成某个主题却已经不一致。</summary>
     void ClearThemeName()
     {
-        // ReadUi 会调 ApplyCliBoxes → UiChanged；保存不是“用户手动改外观”，
+        // 保存链路会先 ReadUi 再比较；保存不是“用户手动改外观”，
         // 这里清掉 ThemeName 会让刚套用的主题在每次保存时丢失（L-1）。
         if (_readingUi || _applyingTheme || _applyingAppearance) return;
         if (_working is null) return;
@@ -427,7 +427,6 @@ public partial class SettingsWindow
         }
 
         UpdateSwatches();
-        UpdateContextUiState();
         // 圆角令牌可能变了：边框裁切与卡片编辑器标题圆角同源，一起重算（几何已复用，不重建）。
         UpdateFrameClip();
         foreach (CardEditor editor in _editors) editor.RefreshHeaderCorner();
@@ -493,40 +492,14 @@ public partial class SettingsWindow
 
         ThemePreviewBgBox.Text = behavior.SettingsPreviewBg;
 
-        // 主题可以换字体族：只换选中项 + 视图筛选，不重建字体表（进程级缓存，S-18）。
-        LoadFontsIntoUi(style.FontFamily);
-
-        // 毛玻璃有三条实现：accent 底板（系统）/ 桌面取样（DesktopFeed）/ 兼容取样（Compat）。
-        string align = Settings.NormalizeCardAlign(style.CardAlign);
-        CardAlignCombo.SelectedIndex = align == "Left" ? 1 : align == "Right" ? 2 : 0;
-
-        // 玻璃（高级）、动效 / 终末地视觉（M4b）、背景 / 装饰 / 等高线（M4c）都已迁进分区：
-        // 换主题 / 还原默认外观会整块替换 <c>_working.Style</c>，这里把新树转发给页宿主重读；
-        // 模块控件由它自己刷新，窗口和模块不各持一份状态（阶段 2 M4a）。
+        // 玻璃（高级）、动效 / 终末地视觉（M4b）、背景 / 装饰 / 等高线（M4c）与
+        // 卡片 / 文字 / CLI（M4d）都已迁进分区：换主题 / 还原默认外观会整块替换
+        // <c>_working.Style</c>，这里把新树转发给页宿主重读即可；模块控件（含字体下拉）
+        // 由它自己刷新，窗口和模块不各持一份状态（阶段 2 M4a）。
         // 先同步明暗 / 外观令牌：分区里的取色器要在 Reload 时套用新的皮肤。
         SyncSectionAppearance();
         _appearancePage?.Reload(_working);
 
-        CliSettings cli = _working.Cli ?? new CliSettings();
-        CliWidthBox.Text = cli.MaxWidth.ToString("0", System.Globalization.CultureInfo.InvariantCulture);
-        CliHeightBox.Text = cli.MaxHeight.ToString("0", System.Globalization.CultureInfo.InvariantCulture);
-        CliEntryBox.Text = cli.EntryMaxHeight.ToString("0", System.Globalization.CultureInfo.InvariantCulture);
-        CliEntriesBox.Text = cli.MaxEntries.ToString(System.Globalization.CultureInfo.InvariantCulture);
-
-        FontSizeSlider.Value = style.FontSize;
-        IconScaleSlider.Value = style.IconScale;
-        BoldCheck.IsChecked = style.Bold;
-        FgBox.Text = style.Foreground;
-        AlignCombo.SelectedIndex = AlignmentIndex(style.TextAlignment);
-        PaddingSlider.Value = style.Padding;
-        LineHeightSlider.Value = style.LineHeight;
-        MonoReadoutsCheck.IsChecked = style.MonoReadouts;
-        // 背景 / 装饰 / 等高线、动效 / 终末地视觉与毛玻璃都已迁到分区：换外观包后由
-        // _appearancePage.Reload 统一重读新树，这里不再逐控件设置。
-
-        OutlineCheck.IsChecked = style.TextOutline;
-        OutlineColorBox.Text = style.OutlineColor;
-        OutlineSlider.Value = style.OutlineThickness;
         // 固定宽度输入行已随行为·窗口分区迁走；这里只做外观级轻量刷新，不整页 Reload ——
         // Reload 会用旧值覆盖用户尚未失焦的 X/Y / 固定宽度输入，并重跑显示器枚举（阶段 2 修复 I-2）。
         _behaviorPage?.RefreshAppearance(style);
@@ -541,29 +514,6 @@ public partial class SettingsWindow
     }
 
     // ==================== 预览 ====================
-
-    /// <summary>把外观控件的当前值抄进 _working，预览才能跟手（不触发卡片校验 / 加密等副作用）。</summary>
-    void SyncPreviewStyle()
-    {
-        if (_working is null) return;
-
-        StyleSettings style = _working.Style;
-        FontItem font = FontCombo.SelectedItem as FontItem ?? _selectedFont;
-        if (font is not null && !string.IsNullOrWhiteSpace(font.Family)) style.FontFamily = font.Family;
-
-        style.FontSize = Math.Round(FontSizeSlider.Value);
-        style.IconScale = Math.Round(IconScaleSlider.Value, 2);
-        style.Bold = BoldCheck.IsChecked == true;
-        style.Foreground = (FgBox.Text ?? "").Trim();
-        // 背景颜色 / 不透明度 / 圆角 / 投影已由 appearance.background 分区即时写回设置树，
-        // 这里不再从已迁走的控件抄一遍。
-        style.TextAlignment = AlignmentTag();
-        style.Padding = Math.Round(PaddingSlider.Value);
-        style.LineHeight = Math.Round(LineHeightSlider.Value);
-        style.TextOutline = OutlineCheck.IsChecked == true;
-        style.OutlineColor = (OutlineColorBox.Text ?? "").Trim();
-        style.OutlineThickness = Math.Round(OutlineSlider.Value, 2);
-    }
 
     /// <summary>
     /// S-10：主题预览防抖。拖动滑块会连续触发 UiChanged，过去每一次都整块离屏渲染
@@ -615,9 +565,8 @@ public partial class SettingsWindow
         long started = Stopwatch.GetTimestamp();
         try
         {
-            // 先把控件里的即时值抄进 _working：签名与渲染必须基于同一份数据。
-            SyncPreviewStyle();
-
+            // 预览直接读 _working：外观页三个新分区（M4d）与之前迁走的各分区都在交互时
+            // 即时写回设置树，不再需要「把控件值抄进树」这一步（SyncPreviewStyle 已删除）。
             string signature = ThemePreviewSignature();
             if (_previewSurface is not null && string.Equals(signature, _previewSignature, StringComparison.Ordinal))
             {

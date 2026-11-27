@@ -129,7 +129,6 @@ public partial class SettingsWindow : Window
         }
 
         HookEvents();
-        BindNumberBoxes();
         BuildThemeList();
         // 必须先建镜像行，LoadUi 才能把「原来没有 UI」的颜色令牌回填进去（task-17）。
         BuildColorMirrors();
@@ -423,41 +422,13 @@ public partial class SettingsWindow : Window
     [DllImport("dwmapi.dll")]
     static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
 
-    void HookEvents()
-    {
-        FontCombo.SelectionChanged += (s, e) =>
-        {
-            // S-18：程序化套用字体列表 / 筛选结果时也会改 SelectedItem，
-            // 那不是用户操作，不能借此标脏或重渲染预览。
-            if (_applyingFonts) return;
-
-            FontItem item = FontCombo.SelectedItem as FontItem;
-            if (item is not null) _selectedFont = item;
-            UiChanged();
-        };
-        FontSizeSlider.ValueChanged += (s, e) => UiChanged();
-        BoldCheck.Checked += (s, e) => UiChanged();
-        BoldCheck.Unchecked += (s, e) => UiChanged();
-        // 颜色输入已由 CardColorPicker 自己校验 / 标红 / 归一化：这里只订阅「值真的变了」用于标脏，
-        // 原来每个控件各挂一条 ValidateColorBox 的写法随旧颜色行一起删除。
-        FgBox.ValueChanged += _ => UiChanged();
-        // 预览底色除了标脏还要改写设置页资源（防抖见 Theme.cs），事件在那边单独处理。
-        ThemePreviewBgBox.ValueChanged += ThemePreviewBgChanged;
-        IconScaleSlider.ValueChanged += (s, e) => UiChanged();
-        FontFilterBox.TextChanged += (s, e) => FilterFonts(FontFilterBox.Text);
-        AlignCombo.SelectionChanged += (s, e) => UiChanged();
-        PaddingSlider.ValueChanged += (s, e) => UiChanged();
-        LineHeightSlider.ValueChanged += (s, e) => UiChanged();
-        MonoReadoutsCheck.Checked += (s, e) => UiChanged();
-        MonoReadoutsCheck.Unchecked += (s, e) => UiChanged();
-
-        // 背景 / 装饰 / 等高线的控件与事件已随分区迁走（阶段 2 M4c）：模块直接写回设置树
-        // 并调 context.AppearanceChanged，窗口不再持有这些控件。
-        OutlineCheck.Checked += (s, e) => { UiChanged(); UpdateContextUiState(); };
-        OutlineCheck.Unchecked += (s, e) => { UiChanged(); UpdateContextUiState(); };
-        OutlineColorBox.ValueChanged += _ => UiChanged();
-        OutlineSlider.ValueChanged += (s, e) => UiChanged();
-    }
+    /// <summary>
+    /// 外观页的事件接线。字体 / 文字令牌 / 卡片对齐 / 描边 / CLI 尺寸的事件已随分区迁走
+    /// （阶段 2 M4d）：模块自己写回设置树并调 <c>context.AppearanceChanged</c>，窗口不再持有这些控件。
+    /// 这里只剩预览底色：它除了标脏还要改写设置页资源（防抖见 Theme.cs），事件由窗口单独处理。
+    /// 颜色输入由 CardColorPicker 自己校验 / 标红 / 归一化，窗口只订阅「值真的变了」。
+    /// </summary>
+    void HookEvents() => ThemePreviewBgBox.ValueChanged += ThemePreviewBgChanged;
 
     public bool Reload(Settings live)
     {
@@ -518,6 +489,10 @@ public partial class SettingsWindow : Window
         // API Key 这类“失焦才提交”的草稿不会触发 UiChanged，但它确实是未保存修改。
         foreach (CardEditor editor in _editors)
             if (editor.HasPendingEdits) return true;
+
+        // CLI 尺寸框同理：旧 ReadUiCore 判脏会把框里的值读进探测副本；迁进 appearance.cli 后
+        // 窗口读不到这些框，由分区报告「框里有尚未落树的合法输入」（阶段 2 M4d）。
+        if (_appearancePage?.HasPendingEdits == true) return true;
 
         try
         {
@@ -745,8 +720,8 @@ public partial class SettingsWindow : Window
     /// S-14：Hide 不是真正关闭，但隐藏期间没有理由继续持有模块区块 / 主题预览位图 / 字体视图。
     ///
     /// 这些都能从设置树重建：下次 OverlayController 走 <see cref="Reload"/> → LoadUi 时，
-    /// RebuildCardList 重建模块区块、RenderThemePreview 重建预览位图、LoadFontsIntoUi 重新装字体视图
-    /// （字体表本身在进程级静态缓存里，不会因此重新枚举）。
+    /// RebuildCardList 重建模块区块、RenderThemePreview 重建预览位图；字体视图由
+    /// <c>appearance.text</c> 分区在 Reload 时按进程级静态缓存重装（阶段 2 M4d 起归模块所有）。
     /// _working / _liveSettings / _runtimeBaseline 不能在这里清空 —— 保存链路与判脏都要用它们。
     /// </summary>
     void ReleaseTransientState()
@@ -757,23 +732,9 @@ public partial class SettingsWindow : Window
         // 批次 B 起预览还复用离屏 OverlaySurface（含阴影 Effect），一并释放；下次 Reload 重建。
         ReleaseThemePreviewCache();
 
-        _applyingFonts = true;
-        try
-        {
-            if (FontCombo is not null)
-            {
-                FontCombo.ItemsSource = null;
-                FontCombo.SelectedItem = null;
-            }
-        }
-        finally
-        {
-            _applyingFonts = false;
-        }
-
-        _allFonts = null;
-        _fontView = null;
-        _fontKeyword = "";
+        // 字体下拉视图归「外观·文字」分区所有（阶段 2 M4d）：字体表本身在进程级静态缓存里，
+        // 这里只让分区把当前窗口的视图 / 列表引用放掉，下次 Reload 走缓存重建。
+        _appearancePage?.ReleaseTransientState();
     }
 
     /// <summary>

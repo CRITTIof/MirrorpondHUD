@@ -1,9 +1,6 @@
 using System;
 using System.Collections.Generic;
-using System.Globalization;
-using System.Linq;
 using System.Windows;
-using System.Windows.Controls;
 using MirrorpondHUD.Cards;
 using MirrorpondHUD.Core;
 using MirrorpondHUD.Ui.Controls;
@@ -78,32 +75,9 @@ public partial class SettingsWindow
             finally { _applyingAppearance = false; }
             ThemePreviewBgBox.Text = _working.Behavior.SettingsPreviewBg;
 
-            // S-18：字体列表改成后台预热 + 缓存，UI 只负责装视图与选中项（不再在 UI 线程全量枚举）。
-            LoadFontsIntoUi(s.Style.FontFamily);
-
-            // 毛玻璃（高级分区）已迁进 appearance.advanced：LoadUi 不再直接读写玻璃控件，
-            // 由页宿主转发 Reload；这里继续装载同一页 legacy 的文字 / 配色 / 圆角等控件。
-            string align = Settings.NormalizeCardAlign(s.Style.CardAlign);
-            CardAlignCombo.SelectedIndex = align == "Left" ? 1 : align == "Right" ? 2 : 0;
-
-            CliWidthBox.Text = s.Cli.MaxWidth.ToString("0", CultureInfo.InvariantCulture);
-            CliHeightBox.Text = s.Cli.MaxHeight.ToString("0", CultureInfo.InvariantCulture);
-            CliEntryBox.Text = s.Cli.EntryMaxHeight.ToString("0", CultureInfo.InvariantCulture);
-            CliEntriesBox.Text = s.Cli.MaxEntries.ToString(CultureInfo.InvariantCulture);
-
-            FontSizeSlider.Value = s.Style.FontSize;
-            IconScaleSlider.Value = s.Style.IconScale;
-            BoldCheck.IsChecked = s.Style.Bold;
-            FgBox.Text = s.Style.Foreground;
-            AlignCombo.SelectedIndex = AlignmentIndex(s.Style.TextAlignment);
-            PaddingSlider.Value = s.Style.Padding;
-            LineHeightSlider.Value = s.Style.LineHeight;
-            MonoReadoutsCheck.IsChecked = s.Style.MonoReadouts;
-            // 背景 / 装饰 / 等高线与动效 / 终末地视觉 / 高级一样已迁到分区：窗口不再装载这些控件，
-            // 由页宿主转发 Reload；窗口只留文字、CLI、主题等 legacy 字段。
-            OutlineCheck.IsChecked = s.Style.TextOutline;
-            OutlineColorBox.Text = s.Style.OutlineColor;
-            OutlineSlider.Value = s.Style.OutlineThickness;
+            // 字体 / 卡片对齐 / 文字令牌 / 描边 / CLI 尺寸都已随 appearance.cards / .text / .cli
+            // 迁进分区（阶段 2 M4d）：模块在创建时直接读当前工作副本，窗口不再装载这些控件。
+            // 主题 / 配色方案 / 预览底色仍是本页 legacy 字段，继续在这里回填。
 
             // 颜色合法性已由 CardColorPicker 自己标红；这里只做镜像行回填（含程序化赋值后的同步）。
             LoadColorFields();
@@ -146,49 +120,12 @@ public partial class SettingsWindow
         }
 
         UpdateSwatches();
-        UpdateContextUiState();
         RebuildCardList();
         RenderThemePreview();
         ClearDirty();
         CaptureCleanSnapshot();
         SettingsPerf.End(SettingsPerf.Stages.LoadUi, perfLoadUi);
         return true;
-    }
-
-    // ==================== 下拉框取值辅助（LoadUi / ReadUi 使用） ====================
-
-    static int AlignmentIndex(string value)
-    {
-        string mode = Settings.NormalizeTextAlign(value);
-        if (mode == "Center") return 1;
-        if (mode == "Right") return 2;
-        if (mode == "Justify") return 3;
-        if (mode == "Card") return 4;
-        return 0;
-    }
-
-    string AlignmentTag()
-    {
-        var item = AlignCombo.SelectedItem as ComboBoxItem;
-        return Settings.NormalizeTextAlign(item is null ? "Left" : item.Tag as string);
-    }
-
-    /// <summary>
-    /// 外观里仍留在 legacy XAML 的「子设置只在父选项打开时才有意义」的显隐。
-    /// 统一放在一处，避免每个事件各写一套、漏掉某个入口（LoadUi / 主题应用 / 手动切换）。
-    ///
-    /// 已迁分区不再由这里操作：数据源页 7 个分区、外观「高级」「动效」「终末地视觉」以及
-    /// M4c 的「背景」「装饰」「等高线」都由模块自己维护显隐与启用关系；本方法只剩
-    /// 「描边选项」这一块 legacy 控件（文字分区尚未迁移）。
-    ///
-    /// 注意：这里只控制显示与可用性，不改值。隐藏项仍在设置树里保留原值，
-    /// 所以关掉父选项再打开，用户之前的子设置不会丢。
-    /// </summary>
-    void UpdateContextUiState()
-    {
-        if (OutlineOptionsRow is not null)
-            OutlineOptionsRow.Visibility = OutlineCheck is not null && OutlineCheck.IsChecked == true
-                ? System.Windows.Visibility.Visible : System.Windows.Visibility.Collapsed;
     }
 
     // ==================== 读取 ====================
@@ -226,30 +163,13 @@ public partial class SettingsWindow
                 CommitColorFields();
             }
 
-            ApplyCliBoxesTo(s, writeBack: ReferenceEquals(s, _working));   // 输入框可能还没失焦（直接点了「确定」）
-
-            FontItem font = FontCombo.SelectedItem as FontItem ?? _selectedFont;
-            if (font is not null && !string.IsNullOrWhiteSpace(font.Family)) s.Style.FontFamily = font.Family;
-            s.Style.FontSize = Math.Round(FontSizeSlider.Value);
-            s.Style.IconScale = Math.Round(IconScaleSlider.Value, 2);
-            s.Style.Bold = BoldCheck.IsChecked == true;
-            s.Style.Foreground = (FgBox.Text ?? "").Trim();
-            // 毛玻璃（appearance.advanced）、背景 / 装饰 / 等高线（M4c）、动效 / 终末地视觉（M4b）
-            // 全部由分区直接写回设置树；窗口不再逐控件读取。
-            s.Style.TextAlignment = AlignmentTag();
-            s.Style.Padding = Math.Round(PaddingSlider.Value);
-            s.Style.LineHeight = Math.Round(LineHeightSlider.Value);
-            s.Style.MonoReadouts = MonoReadoutsCheck.IsChecked == true;
-
-            s.Style.TextOutline = OutlineCheck.IsChecked == true;
-            s.Style.OutlineColor = (OutlineColorBox.Text ?? "").Trim();
-            s.Style.OutlineThickness = Math.Round(OutlineSlider.Value, 2);
-
+            // 卡片对齐 / 字体 / 字号 / 加粗 / 等宽读数 / 文字颜色 / 对齐 / 内边距 / 行高 / 描边
+            // 与 CLI 四个尺寸框都已随 appearance.cards / .text / .cli 迁进分区（阶段 2 M4d）：
+            // 模块的交互路径即时写回设置树，保存前由 _appearancePage.CommitPendingEdits 收口延迟输入，
+            // 窗口不再逐控件读取。毛玻璃（advanced）、背景 / 装饰 / 等高线（M4c）、
+            // 动效 / 终末地视觉（M4b）同理。
             s.Behavior.SettingsTheme = _settingsDark ? "Dark" : "Light";
             s.Behavior.SettingsPreviewBg = _previewBg;
-
-            s.Style.CardAlign = CardAlignCombo.SelectedIndex == 1 ? "Left"
-                               : CardAlignCombo.SelectedIndex == 2 ? "Right" : "Auto";
 
             ReadColorFields(s);
             s.Normalize();
@@ -270,10 +190,8 @@ public partial class SettingsWindow
     void CommitColorFields()
     {
         // 已迁分区的原位置颜色框由各自模块 CommitPendingEdits 提交（页宿主在 ReadUi 前转发）；
-        // 这里只收仍留在窗口里的三行与全部配色镜像行。
-        CardColorPicker[] originals = { ThemePreviewBgBox, FgBox, OutlineColorBox };
-        foreach (CardColorPicker picker in originals)
-            picker?.CommitPendingEdits();
+        // 这里只收仍留在窗口里的预览底色与全部配色镜像行。
+        ThemePreviewBgBox?.CommitPendingEdits();
         foreach (ColorField field in _colorFields)
             field.Row?.CommitPendingEdits();
     }
@@ -316,8 +234,9 @@ public partial class SettingsWindow
         // 其它令牌允许留空表示「派生 / 跟随」。
         // 有原控件的行直接引用原控件本身（Task 6 评审 I-1：XAML 已直写 CardColorPicker，
         // 不再有宿主外壳，也就没有 .Picker 转发属性）。
-        AddColorMirror("文字颜色", FgBox, false, "7 位 #RRGGBB", null, null, ColorTextMode.StrictRgb);
-        // 背景 / 装饰的颜色框已迁进分区：这里先按「没有原控件」直接读写设置树，
+        AddColorMirror("文字颜色", null, false, "7 位 #RRGGBB",
+                       s => s.Foreground, (s, v) => s.Foreground = v, ColorTextMode.StrictRgb);
+        // 背景 / 装饰 / 文字 / 描边等颜色框已迁进分区：这里先按「没有原控件」直接读写设置树，
         // 分区创建时会把自己的取色器登记回来（RegisterColorSource），再切换成双向同步。
         AddColorMirror("背景色", null, false, "7 位 #RRGGBB，透明度用背景不透明度",
                        s => s.Background, (s, v) => s.Background = v, ColorTextMode.StrictRgb);
@@ -336,7 +255,8 @@ public partial class SettingsWindow
         AddColorMirror("面板色", null, true, "空 = 前景色 4.5%", s => s.Panel, (s, v) => s.Panel = v);
         AddColorMirror("滚动条", null, true, "空 = 前景色 18%", s => s.Scrollbar, (s, v) => s.Scrollbar = v);
         AddColorMirror("滚动条悬停", null, true, "空 = 前景色 40%", s => s.ScrollbarHot, (s, v) => s.ScrollbarHot = v);
-        AddColorMirror("描边颜色", OutlineColorBox, true, "空 = 不描边", null, null);
+        AddColorMirror("描边颜色", null, true, "空 = 不描边",
+                       s => s.OutlineColor, (s, v) => s.OutlineColor = v);
         AddColorMirror("边缘条颜色", null, true, "空 = 跟随强调色",
                        s => s.EdgeBarColor, (s, v) => s.EdgeBarColor = v);
         AddColorMirror("预览底色", ThemePreviewBgBox, false, "设置窗主题缩略图的衬底色", null, null, ColorTextMode.StrictRgb);
@@ -532,9 +452,7 @@ public partial class SettingsWindow
     {
         StyleSettings style = _working?.Style;
         ApplyColorPickerSkin(ThemePreviewBgBox, style);
-        ApplyColorPickerSkin(FgBox, style);
-        ApplyColorPickerSkin(OutlineColorBox, style);
-        // 背景 / 装饰分区的取色器由模块在 Reload / RefreshAppearance 里自己套皮肤。
+        // 文字 / 描边 / 背景 / 装饰等原位置取色器由各分区在 Reload / RefreshAppearance 里自己套皮肤。
         foreach (ColorField field in _colorFields) ApplyColorPickerSkin(field.Row, style);
     }
 

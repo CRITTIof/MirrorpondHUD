@@ -153,3 +153,30 @@ internal interface ISettingsSectionHostMargin
     /// <summary>容器外边距；null = 沿用 <c>SettingsSection</c> 样式的默认值。</summary>
     Thickness? HostMargin { get; }
 }
+
+/// <summary>
+/// 可选扩展：分区持有「窗口隐藏时就没有理由继续占用」的临时视图状态（阶段 2 M4d）。
+///
+/// 为什么需要：字体表是进程级静态缓存（不释放），但每个设置窗的字体下拉视图 / 列表引用只服务
+/// 当前窗口。迁移前窗口在 <c>ReleaseTransientState</c> 里清掉它们（S-14）；现在视图归
+/// <c>appearance.text</c> 分区所有，窗口只能通过这条可选契约转达「已隐藏，可以释放」。
+/// 只有已创建分区需要处理；未创建分区本来就没有视图。
+/// </summary>
+internal interface ISettingsSectionTransientState
+{
+    /// <summary>释放可从设置树 / 进程缓存重建的临时视图状态；不得清空设置值。</summary>
+    void ReleaseTransientState();
+}
+
+/// <summary>
+/// 可选扩展：分区里有「回车 / 失焦才提交」的延迟输入，窗口判脏时要能知道它。
+///
+/// 为什么需要：旧 <c>ReadUiCore</c> 判脏时会把 CLI 尺寸框的值读进探测副本，所以半截输入也算
+/// 未保存修改；迁进 <c>appearance.cli</c> 后窗口读不到这些框，改由分区直接报告。
+/// 只报告「合法且与设置树不同」的输入，非法文本不参与（与旧实现解析失败保持旧值一致）。
+/// </summary>
+internal interface ISettingsSectionPendingEdits
+{
+    /// <summary>true = 控件里有尚未写回设置树的合法输入。</summary>
+    bool HasPendingEdits { get; }
+}
