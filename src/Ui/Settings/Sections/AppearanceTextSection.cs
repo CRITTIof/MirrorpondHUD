@@ -31,7 +31,7 @@ namespace MirrorpondHUD.Ui;
 /// 筛选只刷新同一个 <see cref="ICollectionView"/>，不换 ItemsSource、不重建列表。
 ///
 /// 写回全部走 <see cref="SettingsSectionContext.AppearanceChanged"/>；文字颜色 / 描边颜色
-/// 通过 <see cref="SettingsSectionContext.RegisterColorSource"/> 与「配色方案」镜像行双向同步。
+/// 通过 <see cref="SettingsSectionContext.Colors"/> 与「配色方案」镜像行双向同步。
 /// Reload 回填，未创建分区不提交。
 /// </summary>
 internal sealed class AppearanceTextSection : SettingsSectionBase, ISettingsSectionTransientState
@@ -234,8 +234,8 @@ internal sealed class AppearanceTextSection : SettingsSectionBase, ISettingsSect
         Reload(context.Settings);
 
         // 配色方案的镜像行按标题找原控件；登记后双向同步（未登记时镜像行直接读写设置树）。
-        context.RegisterColorSource?.Invoke("文字颜色", _foreground);
-        context.RegisterColorSource?.Invoke("描边颜色", _outlineColor);
+        context.Colors?.RegisterSource("文字颜色", _foreground, context.Settings, context.Dark);
+        context.Colors?.RegisterSource("描边颜色", _outlineColor, context.Settings, context.Dark);
         return form;
     }
 

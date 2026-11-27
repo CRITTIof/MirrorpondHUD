@@ -582,86 +582,12 @@
 
             <!-- ==================== 外观 ==================== -->
             <TabItem Header="外观" Tag="&#xE1DD;">
-                <!-- 2.51.1 阶段 2(4/6 → 6/6)：外观页自下而上迁移，暂不出 ContentControl 容器。
-                     宿主创建时由 SettingsWindow.TryExtractLegacyTabContent 把下面 ScrollViewer 的
-                     内层 StackPanel 抽出来交给 SettingsPageHost，「卡片」（12）/「文字」（15）/
-                     「CLI 交互面板」（20）/「背景」（30）/「装饰」（40）/「等高线」（50）/
-                     「动效」（60）/「终末地视觉」（70）/「高级」（100）九个分区再接在 legacy
-                     （主题 / 配色方案）之后；等 11 个分区全部迁完再换成 ContentControl。 -->
-                <ScrollViewer VerticalScrollBarVisibility="Auto" ScrollViewer.IsDeferredScrollingEnabled="False">
-                    <StackPanel Margin="18,16,18,24">
-
-                        <TextBlock Text="主题" Style="{DynamicResource SectionTitle}" Margin="0,0,0,6" />
-
-                        <Border Background="{DynamicResource CardBg}" BorderBrush="{DynamicResource BorderSoft}"
-                                BorderThickness="1" CornerRadius="{DynamicResource SettingsCardRadius}" Padding="14" Margin="0,0,0,18">
-                            <Grid>
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="300" />
-                                </Grid.ColumnDefinitions>
-
-                                <StackPanel Margin="0,0,16,0">
-                                    <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
-                                        <TextBlock Text="设置页外观" VerticalAlignment="Center" Margin="0,0,10,0" />
-                                        <ComboBox x:Name="SettingsAppearanceCombo" Width="200"
-                                                  SelectionChanged="SettingsAppearanceSelectionChanged" />
-                                    </StackPanel>
-                                    <TextBlock Style="{StaticResource Hint}" TextWrapping="Wrap" Margin="0,0,0,10"
-                                               Text="设置页外观 = 明暗 palette + 圆角/导航宽度 + 组件 recipe；只影响设置窗。" />
-                                    <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
-                                        <TextBlock Text="外观包" VerticalAlignment="Center" Margin="0,0,10,0" />
-                                        <ComboBox x:Name="AppearanceCombo" Width="200"
-                                                  SelectionChanged="AppearanceSelectionChanged" />
-                                    </StackPanel>
-                                    <TextBlock Style="{StaticResource Hint}" TextWrapping="Wrap" Margin="0,0,0,10"
-                                               Text="外观包 = 主题令牌 + 卡片 chrome；后续风格在此扩展，选“自定义”可保留手动微调。" />
-                                    <TextBlock Text="选一套内置主题，或导入 .mptheme；只改当前设置副本，点“保存并应用”才生效。"
-                                               Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" />
-                                    <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
-                                        <ComboBox x:Name="ThemeCombo" Width="240"
-                                                  SelectionChanged="ThemeSelectionChanged" />
-                                        <TextBlock x:Name="ThemeNameText" VerticalAlignment="Center"
-                                                   Margin="12,0,0,0" Foreground="{DynamicResource TextSecondary}" />
-                                    </StackPanel>
-                                    <TextBlock x:Name="ThemeStatusText" Foreground="{DynamicResource TextSecondary}"
-                                               TextWrapping="Wrap" Margin="0,8,0,0" />
-                                    <Grid Margin="0,8,0,0">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="64" />
-                                            <ColumnDefinition Width="Auto" />
-                                            <ColumnDefinition Width="Auto" />
-                                        </Grid.ColumnDefinitions>
-                                        <TextBlock Text="预览底色" VerticalAlignment="Center" />
-                                        <ui:CardColorPicker x:Name="ThemePreviewBgBox" Grid.Column="1"
-                                                            Text="" Layout="Fixed248" Mode="StrictRgb"
-                                                            VerticalAlignment="Center" />
-                                        <Button Grid.Column="2" Content="重置" Click="ResetThemePreviewBgClick"
-                                                Padding="9,4" Margin="8,0,0,0" />
-                                    </Grid>
-                                    <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
-                                        <Button Content="导入主题…" Click="ImportThemeClick" Padding="12,5" Margin="0,0,8,0" />
-                                        <Button Content="导出当前外观…" Click="ExportThemeClick" Padding="12,5" Margin="0,0,8,0" />
-                                        <Button Content="还原默认" Click="ResetThemeClick" Padding="12,5" />
-                                    </StackPanel>
-                                </StackPanel>
-
-                                <Border Grid.Column="1" Background="{DynamicResource PreviewBg}" CornerRadius="6" Padding="8">
-                                    <Image x:Name="ThemePreviewImage" Stretch="Uniform" />
-                                </Border>
-                            </Grid>
-                        </Border>
-
-                        <!-- 配色方案：全部颜色字段的统一入口。原位置的颜色控件全部保留，
-                             两边双向同步（映射见 SettingsWindow.Load.cs 的 BuildColorMirrors）；
-                             原来没有 UI 的令牌（强调 / 危险 / 弱化 / 边框 / 面板 / 滚动条）也只有这里能改。 -->
-                        <TextBlock Text="配色方案" Style="{DynamicResource SectionTitle}" Margin="0,0,0,6" />
-                        <TextBlock Style="{StaticResource Hint}" Margin="0,0,0,10" TextWrapping="Wrap"
-                                   Text="颜色设置可在此统一修改。原位置的颜色项保留，两边同步。" />
-                        <WrapPanel x:Name="ColorsPanel" Orientation="Horizontal" Margin="0,0,0,4" />
-
-                    </StackPanel>
-                </ScrollViewer>
+                <!-- 2.51.1 阶段 2(6/6)：外观页 11 个分区全部迁到 src/Ui/Settings/Sections/，
+                     顺序为「主题」10 /「配色方案」11 /「卡片」12 /「文字」15 /「CLI」20 /
+                     「背景」30 /「装饰」40 /「等高线」50 /「动效」60 /「终末地视觉」70 /「高级」90。
+                     页宿主自己就是 ScrollViewer + StackPanel，这里只留一个容器，不再有 legacy XAML。 -->
+                <ContentControl x:Name="AppearancePageContent"
+                                HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" />
             </TabItem>
 
             <!-- ==================== 数据源 ==================== -->

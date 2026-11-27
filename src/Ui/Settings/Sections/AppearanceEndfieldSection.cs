@@ -48,7 +48,7 @@ internal sealed class AppearanceEndfieldSection : SettingsSectionBase
 
     public override string Title => "终末地视觉";
 
-    /// <summary>排在「动效」（60）之后、「高级」（100）之前，与迁移前页面顺序一致。</summary>
+    /// <summary>排在「动效」（60）之后、「高级」（90）之前，与迁移前页面顺序一致。</summary>
     public override int Order => 70;
 
     public override FrameworkElement CreateView(SettingsSectionContext context)

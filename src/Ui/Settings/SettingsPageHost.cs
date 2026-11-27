@@ -174,6 +174,60 @@ internal sealed class SettingsPageHost : UserControl
     }
 
     /// <summary>
+    /// 判脏时把「配色方案」镜像行的当前文本读进探测副本（阶段 2 M4e）。
+    /// 只有已创建分区有行；未创建分区保留树里的值，不写任何东西。
+    /// </summary>
+    internal void ReadColorRows(Settings settings)
+    {
+        if (settings is null) return;
+        foreach (ISettingsSectionHost host in _sections)
+        {
+            if (!host.IsBodyCreated) continue;
+            if (host.Section is ISettingsColorRows rows) rows.ReadColorRows(settings);
+        }
+    }
+
+    /// <summary>用户手动改外观后清除主题身份（主题分区未创建时天然无事可做）。</summary>
+    internal void ClearThemeIdentity()
+    {
+        foreach (ISettingsSectionHost host in _sections)
+        {
+            if (!host.IsBodyCreated) continue;
+            if (host.Section is ISettingsThemeIdentity identity) identity.ClearThemeIdentity();
+        }
+    }
+
+    /// <summary>防抖重绘主题缩略图（模块事件只标脏，绘制由页级时机统一驱动）。</summary>
+    internal void RequestThemePreview()
+    {
+        foreach (ISettingsSectionHost host in _sections)
+        {
+            if (!host.IsBodyCreated) continue;
+            if (host.Section is ISettingsAppearancePreview preview) preview.RequestPreview();
+        }
+    }
+
+    /// <summary>立即重绘主题缩略图（装载完成 / 换主题后保证第一帧就位）。</summary>
+    internal void RenderThemePreview()
+    {
+        foreach (ISettingsSectionHost host in _sections)
+        {
+            if (!host.IsBodyCreated) continue;
+            if (host.Section is ISettingsAppearancePreview preview) preview.RenderPreviewNow();
+        }
+    }
+
+    /// <summary>隐藏窗口时释放预览缓存（位图 + 离屏 surface）。</summary>
+    internal void ReleaseThemePreviewCache()
+    {
+        foreach (ISettingsSectionHost host in _sections)
+        {
+            if (!host.IsBodyCreated) continue;
+            if (host.Section is ISettingsAppearancePreview preview) preview.ReleasePreviewCache();
+        }
+    }
+
+    /// <summary>
     /// 窗口隐藏时的临时状态释放（S-14）：只转发给实现了
     /// <see cref="ISettingsSectionTransientState"/> 的已创建分区，不清设置值。
     /// </summary>

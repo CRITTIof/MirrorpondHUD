@@ -83,6 +83,18 @@
   `SyncPreviewStyle` 删除（模块事件即写树，预览直接读树），新增 `context.RefreshPreview`
   让字体表后台回填后补一帧缩略图；新增 `ISettingsSectionTransientState` 与
   `ISettingsSectionPendingEdits` 两个可选契约。剩余 2 个分区（配色 → 主题）继续迁移。
+- **已完成 M4e（外观页收尾）**：`appearance.theme`（主题 / 10）与 `appearance.palette`（配色方案 / 11）
+  迁成模块，Order 统一为 theme 10 / palette 11 / cards 12 / text 15 / cli 20 / background 30 /
+  decoration 40 / contour 50 / motion 60 / endfield 70 / advanced 90，页宿主按下发顺序创建。
+  主题分区整体接管列表（主题 / 卡片外观包 / 设置页外观包）、主题套用、预览底色、导入 / 导出 /
+  还原默认与右侧缩略预览（OverlaySurface / 双 RTB / 签名 / 防抖缓存全部迁入）；文件对话框走
+  `context.PickThemeImportFile` / `PickThemeExportFile`，无宿主回调时按钮禁用 + 可见提示。
+  配色方案分区用新增 `SettingsColorRegistry`（挂 `context.Colors`）建 15 行
+  `CardColorPicker`（Fixed248），与原位置颜色框双向同步；无原控件的行直接读写 Style。
+  窗口删除 `BuildThemeList` / `BuildColorMirrors` / `PushAppearanceControls` / `RenderThemePreview` /
+  `SyncPreviewStyle` 残留及全部外观 XAML，TabItem 只留 `AppearancePageContent`，
+  `TryExtractLegacyTabContent` 与外观 legacy 提取删除；窗口只保留对话框、设置页资源防抖与
+  外观落树后的宿主收口。**外观页 11/11 分区迁完，无 legacy。**
 - **前置（阶段 2 fix round 1 记录）**：当前 `SettingsPageHost` 的混排模型是「legacy 全部在前、模块按 `Order` 接在其后」，不支持按 `Order` 插进 legacy 中间。外观页要按分区顺序从上到下混排迁移，M4 开工前必须先支持 legacy 段按 `Order` 插入，或改为自下而上迁移；不要靠重排 `Order` / 整体重写 XAML 绕过。M4a 采用后者。
 
 ### M5 内容页外壳

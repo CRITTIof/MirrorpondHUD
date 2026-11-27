@@ -24,8 +24,8 @@ namespace MirrorpondHUD.Ui;
 /// <item><c>SettingsWindow.Load.cs</c>：LoadUi / ReadUi 两个总入口（顺序与语义是硬契约）。</item>
 /// <item><c>SettingsWindow.Save.cs</c>：ValidateSettings / SaveClick / 运行时字段合并（P1-5、P0-2）。</item>
 /// <item><c>SettingsWindow.Cards.cs</c>：「内容」页卡片列表与呼出热键。</item>
-/// <item><c>SettingsWindow.Appearance.cs</c>：「外观」页字体 / 排版 / CLI / 背景图片 / 数字框。</item>
-/// <item><c>SettingsWindow.Theme.cs</c>：「外观」页主题列表、导入导出（P2-7）、预览与色板。</item>
+/// <item><c>SettingsWindow.Appearance.cs</c>：「外观」页的宿主侧收口——背景 / 主题文件对话框、
+///   设置页外观资源与预览底色防抖、外观落树后的分区 / 边框 / 编辑器刷新。</item>
 /// <item><c>SettingsWindow.Sources.cs</c>：数据源页的设备快照接线（开始枚举 / 延后回填 / 失败状态行）。</item>
 /// <item><c>SettingsWindow.Behavior.cs</c>：「行为」页的位置 / 清除按键 / 打开目录等事件。</item>
 /// <item><c>SettingsWindow.Hotkeys.cs</c>：「内容」页卡片的呼出热键清空（热键页已迁成分区模块）。</item>
@@ -39,8 +39,6 @@ public partial class SettingsWindow : Window
     /// <summary>读「当前实际玻璃实现」；无头截图等没有宿主的场景为 null。经分区上下文交给外观·高级分区。</summary>
     readonly Func<GlassRuntimeState> _glassState;
     readonly Func<string> _applyWarning;
-    /// <summary>S-10：主题预览防抖定时器（第一次需要时创建）。</summary>
-    DispatcherTimer _previewTimer;
     /// <summary>--perf-settings 的「布局」段令牌：构造结束开始，OnContentRendered 结束。</summary>
     long _perfLayoutToken;
 
@@ -128,10 +126,8 @@ public partial class SettingsWindow : Window
             Log.Debug($"设置窗版本号显示失败: {ex.Message}");
         }
 
-        HookEvents();
-        BuildThemeList();
-        // 必须先建镜像行，LoadUi 才能把「原来没有 UI」的颜色令牌回填进去（task-17）。
-        BuildColorMirrors();
+        // M4e 起主题列表 / 配色镜像行都在分区 CreateView 里建设：窗口不再持有外观控件，
+        // 装载顺序仍是「先 LoadUi 克隆工作副本，再创建页宿主与分区」。
         LoadUi(live);
         CreateSettingsPageHosts();
         // P10：布局文件与设置文件同目录；读取失败只进状态行，不阻止设置窗打开。
@@ -422,14 +418,6 @@ public partial class SettingsWindow : Window
     [DllImport("dwmapi.dll")]
     static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
 
-    /// <summary>
-    /// 外观页的事件接线。字体 / 文字令牌 / 卡片对齐 / 描边 / CLI 尺寸的事件已随分区迁走
-    /// （阶段 2 M4d）：模块自己写回设置树并调 <c>context.AppearanceChanged</c>，窗口不再持有这些控件。
-    /// 这里只剩预览底色：它除了标脏还要改写设置页资源（防抖见 Theme.cs），事件由窗口单独处理。
-    /// 颜色输入由 CardColorPicker 自己校验 / 标红 / 归一化，窗口只订阅「值真的变了」。
-    /// </summary>
-    void HookEvents() => ThemePreviewBgBox.ValueChanged += ThemePreviewBgChanged;
-
     public bool Reload(Settings live)
     {
         if (!LoadUi(live)) return false;
@@ -445,7 +433,9 @@ public partial class SettingsWindow : Window
     {
         if (_suppress) return;
         MarkDirty();
-        if (!_applyingTheme) ClearThemeName();
+        // 手动改外观 = 不再是某个主题 / 外观包：主题分区把身份回落成「自定义」
+        // （它自己在套用 / 回填期间忽略；迁移前这里是窗口的 ClearThemeName）。
+        _appearancePage?.ClearThemeIdentity();
         UpdateSwatches();
         // S-10：预览走防抖，拖动滑块 / 连续输入时只渲染最后一帧。
         RequestThemePreview();
@@ -575,9 +565,8 @@ public partial class SettingsWindow : Window
     /// <summary>2.46.1：设置页外观包 → 调色板 + 几何令牌 + recipe；只改资源，不重建窗口。</summary>
     void ApplySettingsAppearance()
     {
-        // 取色器的明暗与字体只在点击那一刻读取：必须放在三元组早退之前，
-        // 否则「只切明暗、不换外观包」时颜色行的取色器会停在旧皮肤。
-        SyncColorPickerSkin();
+        // 取色器的明暗与字体归各自分区（RefreshAppearance），这里不再逐控件同步；
+        // 分区在 Reload / RefreshAppearance 里按上下文拿到新明暗与 StyleSettings。
 
         SettingsAppearancePack pack = _settingsAppearancePack ?? SettingsAppearanceCatalog.Find("endfield");
 
@@ -694,7 +683,7 @@ public partial class SettingsWindow : Window
 
             e.Cancel = true;
             // S-10：窗口隐藏后不再需要为残留的输入事件渲染预览；预览底色的防抖也一并停掉。
-            _previewTimer?.Stop();
+            // 主题预览的防抖计时器已随 appearance.theme 迁走，由 ReleaseTransientState 释放。
             _previewBgTimer?.Stop();
 
             // 2.45.3：退场只淡出 120ms，完成后再隐藏。保存 / 放弃提示已经在上面同步处理完，
@@ -720,9 +709,10 @@ public partial class SettingsWindow : Window
     /// S-14：Hide 不是真正关闭，但隐藏期间没有理由继续持有模块区块 / 主题预览位图 / 字体视图。
     ///
     /// 这些都能从设置树重建：下次 OverlayController 走 <see cref="Reload"/> → LoadUi 时，
-    /// RebuildCardList 重建模块区块、RenderThemePreview 重建预览位图；字体视图由
-    /// <c>appearance.text</c> 分区在 Reload 时按进程级静态缓存重装（阶段 2 M4d 起归模块所有）。
-    /// _working / _liveSettings / _runtimeBaseline 不能在这里清空 —— 保存链路与判脏都要用它们。
+    /// RebuildCardList 重建模块区块、<c>appearance.theme</c> 在 Reload 后重绘预览位图；
+    /// 字体视图由 <c>appearance.text</c> 分区在 Reload 时按进程级静态缓存重装
+    /// （阶段 2 M4e 起预览缓存也归主题分区所有）。_working / _liveSettings /
+    /// _runtimeBaseline 不能在这里清空 —— 保存链路与判脏都要用它们。
     /// </summary>
     void ReleaseTransientState()
     {

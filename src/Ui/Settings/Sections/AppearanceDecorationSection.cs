@@ -123,9 +123,10 @@ internal sealed class AppearanceDecorationSection : SettingsSectionBase
 
         Reload(context.Settings);
 
-        context.RegisterColorSource?.Invoke("成功色", _success);
-        context.RegisterColorSource?.Invoke("警告色", _warning);
-        context.RegisterColorSource?.Invoke("进度条颜色", _progress);
+        // 配色方案的镜像行按标题找原控件；登记后双向同步（M4e：登记表在上下文上）。
+        context.Colors?.RegisterSource("成功色", _success, context.Settings, context.Dark);
+        context.Colors?.RegisterSource("警告色", _warning, context.Settings, context.Dark);
+        context.Colors?.RegisterSource("进度条颜色", _progress, context.Settings, context.Dark);
         return form;
     }
 

@@ -10,13 +10,13 @@ namespace MirrorpondHUD.Ui;
 /// 设置页分区容器接线（2.51.1 阶段 2）。
 ///
 /// 两套折叠逻辑共存：
-/// · legacy 页（内容，以及外观页尚未迁移的主题 / 配色方案）继续由 <see cref="SettingsLegacySections"/> 把
-///   <c>SectionTitle</c> + 后续控件自动包成 Expander；
+/// · legacy 页（内容）继续由 <see cref="SettingsLegacySections"/> 把 <c>SectionTitle</c> + 后续控件
+///   自动包成 Expander；
 /// · 已迁页的分区自己就是分区容器——普通分区 <see cref="SettingsSectionHost"/>（Expander），
 ///   扁平分区 <see cref="SettingsFlatSectionHost"/>（无外壳，body 直接平铺），页宿主不会再包它。
 /// 每迁完一页，就把该页的 XAML 内容换成 <c>ContentControl</c> 并在 <see cref="CreateSettingsPageHosts"/>
-/// 里挂上 <see cref="SettingsPageHost"/>；外观页 M4 自下而上迁移，暂由 <see cref="ExtractAppearanceLegacyContent"/>
-/// 在运行时把旧 StackPanel 交给页宿主。本文件只处理「哪些子树的折叠由谁负责」。
+/// 里挂上 <see cref="SettingsPageHost"/>；外观页 M4e 起 11 个分区全部迁完，不再有 legacy 子树。
+/// 本文件只处理「哪些子树的折叠由谁负责」。
 /// </summary>
 public partial class SettingsWindow
 {
@@ -30,16 +30,11 @@ public partial class SettingsWindow
     SettingsPageHost _hotkeysPage;
 
     /// <summary>
-    /// 外观页宿主（阶段 2 M4a–M4d）。外观页仍是大段 legacy XAML：宿主创建时把外观 TabItem 里
-    /// <c>ScrollViewer</c> 的内层 <c>StackPanel</c> 抽出来当 <c>legacyContent</c>，再把 TabItem
-    /// 内容换成页宿主；已注册「卡片」（12）/「文字」（15）/「CLI 交互面板」（20）/「背景」（30）/
-    /// 「装饰」（40）/「等高线」（50）/「动效」（60）/「终末地视觉」（70）/「高级」（100）九个分区，
-    /// 按 Order 接在 legacy（主题 / 配色方案）之后，仍保持迁移前的页面顺序。
+    /// 外观页宿主（阶段 2 M4a–M4e）。M4e 起 11 个分区全部迁完：页 XAML 只留
+    /// <see cref="AppearancePageContent"/> 容器，不再有 legacy 子树；主题 / 配色方案
+    /// 与卡片 / 文字 / CLI / 背景 / 装饰 / 等高线 / 动效 / 终末地视觉 / 高级一起按 Order 创建。
     /// </summary>
     SettingsPageHost _appearancePage;
-
-    /// <summary>外观页在 <see cref="Tabs"/> 里的固定位置（内容 0 / 外观 1 / 数据源 2 / 行为 3 / 热键 4）。</summary>
-    const int AppearanceTabIndex = 1;
 
     /// <summary>
     /// 已迁移页宿主（保存前校验遍历用）。顺序固定为外观 → 数据源 → 行为 → 热键，与标签页顺序一致；
@@ -111,16 +106,12 @@ public partial class SettingsWindow
                 Margin = new Thickness(18, 16, 18, 0),
                 TextWrapping = TextWrapping.Wrap,
             };
-            // 外观页还没换成 ContentControl：失败时同样给可见占位，不把半装载的旧页留在界面上。
-            if (Tabs.Items.Count > AppearanceTabIndex && Tabs.Items[AppearanceTabIndex] is TabItem appearanceTab)
+            AppearancePageContent.Content = new TextBlock
             {
-                appearanceTab.Content = new TextBlock
-                {
-                    Text = "设置副本不可用，外观页分区内容无法加载（详情见日志）",
-                    Margin = new Thickness(18, 16, 18, 0),
-                    TextWrapping = TextWrapping.Wrap,
-                };
-            }
+                Text = "设置副本不可用，外观页分区内容无法加载（详情见日志）",
+                Margin = new Thickness(18, 16, 18, 0),
+                TextWrapping = TextWrapping.Wrap,
+            };
             return;
         }
 
@@ -131,13 +122,13 @@ public partial class SettingsWindow
         SettingsPageDefinition appearance = SettingsSectionCatalog.Find(SettingsSectionCatalog.AppearancePageId);
         if (appearance is null)
         {
-            Log.Warn("外观页分区目录缺失，外观页保持原 legacy 内容（动效 / 终末地 / 高级分区不会出现）");
+            Log.Warn("外观页分区目录缺失，外观页保持空白容器（未回退到旧 XAML）");
         }
-        else if (ExtractAppearanceLegacyContent(out TabItem appearanceTab) is FrameworkElement legacy)
+        else
         {
-            // 外观页没有 ContentControl 容器：运行时把旧 StackPanel 搬进页宿主，TabItem 内容换成宿主。
-            _appearancePage = new SettingsPageHost(appearance, context, legacy);
-            appearanceTab.Content = _appearancePage;
+            // 外观页 11 个分区就是整页内容（M4e：不再传 legacy 子树）。
+            _appearancePage = new SettingsPageHost(appearance, context);
+            AppearancePageContent.Content = _appearancePage;
         }
 
         SettingsPageDefinition behavior = SettingsSectionCatalog.Find(SettingsSectionCatalog.BehaviorPageId);
@@ -179,55 +170,6 @@ public partial class SettingsWindow
     }
 
     /// <summary>
-    /// 把外观页 legacy 子树从 TabItem 的 <c>ScrollViewer</c> 里取出来交给页宿主。
-    ///
-    /// 外观页目前只迁了「动效 / 终末地视觉 / 高级」三个分区，其余 8 个分组仍是大段 XAML，
-    /// 所以没有像其它页那样在 XAML 里放 <c>ContentControl</c>：运行时把内层 <c>StackPanel</c>
-    /// 作为 <c>legacyContent</c> 交给页宿主，再把 TabItem 内容换成页宿主。
-    ///
-    /// 此时 <see cref="BuildCollapsibleSections"/> 已经跑过：legacy 子树里的 <c>SectionTitle</c>
-    /// 都被包成了 Expander，页宿主 <c>EnsureLegacyWrapped</c> 对这份子树是 0 命中，不会二次包裹。
-    /// 结构不是预期时返回 null 并记 Error，调用方保留旧页，不把 legacy 内容弄丢。
-    /// </summary>
-    FrameworkElement ExtractAppearanceLegacyContent(out TabItem tab)
-    {
-        tab = null;
-        if (Tabs.Items.Count <= AppearanceTabIndex || Tabs.Items[AppearanceTabIndex] is not TabItem found)
-        {
-            Log.Error("外观页标签缺失，无法提取 legacy 子树；外观页保持原状");
-            return null;
-        }
-
-        if (!TryExtractLegacyTabContent(found, out StackPanel panel))
-        {
-            Log.Error("外观页不是预期的 ScrollViewer + StackPanel 结构，无法提取 legacy 子树；外观页保持原状");
-            return null;
-        }
-
-        tab = found;
-        return panel;
-    }
-
-    /// <summary>
-    /// 从 legacy 页 TabItem 里取出 <c>ScrollViewer</c> 的内层 <c>StackPanel</c>（阶段 2 M4a 的提取逻辑，
-    /// M4b 抽成静态方法以便 STA 测试直接验证成功 / 失败两种形状）。
-    ///
-    /// 一个元素只能有一个父级：先从 ScrollViewer 上摘下；页边距清零（页宿主自带 18,16,18,24，
-    /// 不清零会翻倍）。结构不是预期时返回 false 且**不动原树**，调用方保留旧页。
-    /// </summary>
-    internal static bool TryExtractLegacyTabContent(TabItem tab, out StackPanel panel)
-    {
-        panel = null;
-        if (tab?.Content is not ScrollViewer scroller || scroller.Content is not StackPanel inner)
-            return false;
-
-        scroller.Content = null;
-        inner.Margin = new Thickness(0);
-        panel = inner;
-        return true;
-    }
-
-    /// <summary>
     /// 热键页顶部提示。迁移前它是 XAML 里「全局」分组之外的一行说明，
     /// 迁成分区后仍放在页宿主 legacy 位置（第一个子元素），不塞进模块 body。
     /// </summary>
@@ -261,8 +203,19 @@ public partial class SettingsWindow
         // 字体表后台回填后补一帧预览：旧实现由下拉选中同步副作用触发，迁移后显式声明
         // （只重绘缩略图，不标脏、不清主题身份）。
         RefreshPreview = RequestThemePreview,
-        // 背景 / 装饰分区里的原位置颜色框要跟「配色方案」镜像行双向同步（阶段 2 M4c）。
-        RegisterColorSource = RegisterColorSource,
+        // 颜色源注册表：配色方案分区的 15 行与背景 / 文字 / 装饰分区的原控件在这里双向同步。
+        Colors = new SettingsColorRegistry(),
+        // 主题文件导入 / 导出对话框归窗口：模块只拿路径（取消 / 失败 = null）。
+        PickThemeImportFile = PickThemeImportFile,
+        PickThemeExportFile = PickThemeExportFile,
+        // 预览底色防抖改写设置页资源（P1-03）：模块只写树，资源与计时器归窗口。
+        PreviewBackgroundChanged = ApplyPreviewBackground,
+        // 设置页外观包只换设置窗资源，不重读明暗 / 预览底色。
+        ReapplySettingsAppearance = ReapplySettingsAppearance,
+        // 主题 / 外观包 / 导入 / 还原之后的宿主侧收口（资源 / 分区 / 边框 / 编辑器配色）。
+        ApplyAppearance = ApplyAppearanceDelta,
+        // 导出前提交未失焦输入（迁移前的 ReadUi()）。
+        ReadSettings = ReadUi,
         // 背景图片对话框归窗口：模块只拿结果（取消 / 失败 = null）。
         PickImageFile = PickImageFile,
         // 旧「高级」分区末尾的「当前实际：…」；无头截图没有宿主，传 null。

@@ -1,5 +1,6 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Runtime.CompilerServices;
@@ -10,6 +11,7 @@ using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Threading;
 using MirrorpondHUD.Cards;
 using MirrorpondHUD.Core;
 using MirrorpondHUD.Ui;
@@ -34,15 +36,18 @@ namespace MirrorpondHUD.Tests;
 /// M2 热键页：目录注册 <c>hotkeys.global</c>（Title=全局 / Order=10）与扁平
 /// <c>hotkeys.cards</c>（Order=20 / IsFlat=true）；录制 / 清空立即写回 <c>Settings.Hotkeys</c>，
 /// Reload 换树后仍写进当前副本；卡片动作面板按当前卡片 Kind 重建，写回走 <c>Hotkeys.SetCardAction</c>。
-/// M4b 外观页：<c>appearance.motion</c>（Order 60）与 <c>appearance.endfield</c>（70）接在 legacy 之后、
-/// 「高级」（100）之前；两分区只走 <c>AppearanceChanged</c>，并把 M4a 的 legacy 子树提取抽成
-/// <see cref="SettingsWindow.TryExtractLegacyTabContent"/> 直接验证成功 / 失败形状。
+/// M4b 外观页：<c>appearance.motion</c>（Order 60）与 <c>appearance.endfield</c>（70）接在
+/// 「高级」（M4e 起 90）之前；两分区只走 <c>AppearanceChanged</c>。
 /// M4c 外观页：背景（30）/ 装饰（40）/ 等高线（50）三个分区；背景图选择走宿主回调、配色镜像通过
-/// <c>RegisterColorSource</c> 登记，等高线随装饰纹样整段显隐并用外边距补回迁移前的嵌套组间距。
+/// <c>context.RegisterColorSource</c> 登记（M4e 起改为 <c>context.Colors</c> 注册表），
+/// 等高线随装饰纹样整段显隐并用外边距补回迁移前的嵌套组间距。
 /// M4c 修复 round 1：数字框交互提交必须 notify=true（失焦 / 回车逐行覆盖 10 个框），保存前提交
 /// notify=false；聚焦全选；等高线同时随「装饰」分区折叠收起（页宿主把展开态登记进
 /// <c>ExpansionHub</c>）；<c>UpdateAppearance</c> 转发已创建分区的 <c>RefreshAppearance</c>；
-/// <c>RegisterColorSource</c> 的双向同步与设置树写回直接对着窗口接线验证。
+/// 颜色行双向同步与设置树写回由 M4e 的注册表测试直接锁定。
+/// M4e 外观页：主题（10）/ 配色方案（11）迁成模块，11/11 分区、无 legacy；15 行颜色与
+/// 原位置取色器经 <c>SettingsColorRegistry</c> 双向同步，主题预览缓存 / 导入导出回调 /
+/// Reload 新旧树 / 未创建不提交各有独立断言。
 /// 修复 round 1（I-1）：卡片面板不再嵌在「全局」Expander 里——页宿主把扁平分区直接平铺成同级节点，
 /// 折叠「全局」后卡片组仍可见；保存前校验改为遍历所有已迁页宿主。
 /// WPF 元素有线程亲和性，与 <see cref="SettingsFormProfileTests"/> 一样在 STA 线程里跑。
@@ -1257,7 +1262,7 @@ public sealed class SettingsSectionsTests
     // ==================== 外观页（M4a 高级 / M4b 动效 + 终末地视觉） ====================
 
     [Fact]
-    public void CatalogRegistersAppearancePageWithNineSectionsInVisualOrder()
+    public void CatalogRegistersAppearancePageWithElevenSectionsInVisualOrder()
     {
         SettingsPageDefinition page = SettingsSectionCatalog.Find(SettingsSectionCatalog.AppearancePageId);
         Assert.NotNull(page);
@@ -1266,8 +1271,22 @@ public sealed class SettingsSectionsTests
         Assert.Equal("\uE1DD", page.IconGlyph);
 
         List<ISettingsSection> sections = page.Sections.Select(factory => factory(CreateContext())).ToList();
-        Assert.Equal(9, sections.Count);
+        Assert.Equal(11, sections.Count);
         Assert.Collection(sections,
+            section =>
+            {
+                Assert.Equal("appearance.theme", section.Id);
+                Assert.Equal("主题", section.Title);
+                Assert.Equal(10, section.Order);
+                Assert.False(section.IsFlat);
+            },
+            section =>
+            {
+                Assert.Equal("appearance.palette", section.Id);
+                Assert.Equal("配色方案", section.Title);
+                Assert.Equal(11, section.Order);
+                Assert.False(section.IsFlat);
+            },
             section =>
             {
                 Assert.Equal("appearance.cards", section.Id);
@@ -1328,7 +1347,7 @@ public sealed class SettingsSectionsTests
             {
                 Assert.Equal("appearance.advanced", section.Id);
                 Assert.Equal("高级", section.Title);
-                Assert.Equal(100, section.Order);
+                Assert.Equal(90, section.Order);
                 Assert.False(section.IsFlat);
             });
 
@@ -1338,29 +1357,26 @@ public sealed class SettingsSectionsTests
     }
 
     [Fact]
-    public void AppearancePageHostKeepsLegacyFirstThenOrderedSections() => RunSta(() =>
+    public void AppearancePageHostCreatesElevenSectionsWithoutLegacy() => RunSta(() =>
     {
-        var legacy = new StackPanel();
-        legacy.Children.Add(new TextBlock { Text = "legacy" });
-
         var page = new SettingsPageHost(
-            SettingsSectionCatalog.Find(SettingsSectionCatalog.AppearancePageId), CreateContext(), legacy);
+            SettingsSectionCatalog.Find(SettingsSectionCatalog.AppearancePageId), CreateContext());
 
-        // 外观页仍是大段 legacy XAML（主题 / 配色方案）：九个已迁分区必须排在 legacy 子树之后，
-        // 且按 Order 升序，与迁移前的「卡片 → 文字 → CLI → 背景 → 装饰 → 等高线 → 动效 →
-        // 终末地视觉 → 高级」页面顺序一致。
-        Assert.Same(legacy, page.Panel.Children[0]);
-        Assert.Equal(10, page.Panel.Children.Count);
+        // M4e：外观页不再有 legacy 子树，11 个分区就是整页内容，按 Order 升序：
+        // 主题 → 配色方案 → 卡片 → 文字 → CLI → 背景 → 装饰 → 等高线 → 动效 →
+        // 终末地视觉 → 高级，与迁移前页面顺序一致。
+        Assert.Equal(11, page.Panel.Children.Count);
         Assert.Equal(new[]
                      {
-                         "appearance.cards", "appearance.text", "appearance.cli",
-                         "appearance.background", "appearance.decoration", "appearance.contour",
-                         "appearance.motion", "appearance.endfield", "appearance.advanced",
+                         "appearance.theme", "appearance.palette", "appearance.cards",
+                         "appearance.text", "appearance.cli", "appearance.background",
+                         "appearance.decoration", "appearance.contour", "appearance.motion",
+                         "appearance.endfield", "appearance.advanced",
                      },
                      page.Sections.Select(host => host.Section.Id).ToArray());
         Assert.All(page.Sections, host => Assert.IsType<SettingsSectionHost>(host));
         for (int i = 0; i < page.Sections.Count; i++)
-            Assert.Same(page.Sections[i], page.Panel.Children[i + 1]);
+            Assert.Same(page.Sections[i], page.Panel.Children[i]);
 
         // 等高线迁移前嵌在「装饰」折叠组里：同级化后用外边距补回嵌套时多出的组间距，
         // 这条几何契约直接锁住（页顶 / 中段 / 页底截图逐字节一致的另一半证据）。
@@ -2048,47 +2064,6 @@ public sealed class SettingsSectionsTests
     });
 
     [Fact]
-    public void TryExtractLegacyTabContentDetachesStackPanelAndClearsMargin() => RunSta(() =>
-    {
-        var panel = new StackPanel { Margin = new Thickness(18, 16, 18, 24) };
-        panel.Children.Add(new TextBlock { Text = "legacy" });
-        var scroller = new ScrollViewer { Content = panel };
-        var tab = new TabItem { Content = scroller };
-
-        Assert.True(SettingsWindow.TryExtractLegacyTabContent(tab, out StackPanel extracted));
-
-        // 成功形状：返回同一棵子树、先从 ScrollViewer 摘下（一个元素只能有一个父级）、页边距清零；
-        // TabItem 外壳留给调用方替换，方法本身不碰。
-        Assert.Same(panel, extracted);
-        Assert.Null(scroller.Content);
-        Assert.Equal(new Thickness(0), extracted.Margin);
-        Assert.Same(scroller, tab.Content);
-        Assert.Single(extracted.Children);
-    });
-
-    [Fact]
-    public void TryExtractLegacyTabContentRejectsUnexpectedShape() => RunSta(() =>
-    {
-        // 失败形状 1：TabItem 内容不是 ScrollViewer —— 返回 false、out 为 null、原树不动。
-        var tab = new TabItem { Content = new Border() };
-        Assert.False(SettingsWindow.TryExtractLegacyTabContent(tab, out StackPanel panel));
-        Assert.Null(panel);
-        Assert.IsType<Border>(tab.Content);
-
-        // 失败形状 2：ScrollViewer 内容不是 StackPanel —— 同样不动原树，调用方保留旧页。
-        var scroller = new ScrollViewer { Content = new Border() };
-        var wrapped = new TabItem { Content = scroller };
-        Assert.False(SettingsWindow.TryExtractLegacyTabContent(wrapped, out StackPanel none));
-        Assert.Null(none);
-        Assert.Same(scroller, wrapped.Content);
-        Assert.IsType<Border>(scroller.Content);
-
-        // null 标签按失败处理，不抛异常。
-        Assert.False(SettingsWindow.TryExtractLegacyTabContent(null, out StackPanel nothing));
-        Assert.Null(nothing);
-    });
-
-    [Fact]
     public void LegacyWrapIsIdempotentForAlreadyWrappedAppearanceSubtree() => RunSta(() =>
     {
         var titleStyle = new Style(typeof(TextBlock));
@@ -2131,12 +2106,10 @@ public sealed class SettingsSectionsTests
         int appearanceChanges = 0;
         string status = null;
         string seenCurrent = null;
-        var registered = new List<string>();
         var context = CreateContext(settings,
             changed: () => changes++,
             appearanceChanged: () => appearanceChanges++,
             status: text => status = text,
-            registerColor: (label, picker) => registered.Add(label),
             pickImage: current =>
             {
                 seenCurrent = current;
@@ -2250,9 +2223,9 @@ public sealed class SettingsSectionsTests
         Assert.Equal(1.0, cornerRow.Opacity);
         Assert.False(EffectiveVisible(cornerHint));
 
-        // 配色镜像登记：背景色 / 边缘条颜色（窗口按标题接双向同步）。
-        Assert.Contains("背景色", registered);
-        Assert.Contains("边缘条颜色", registered);
+        // 配色镜像登记：背景色 / 边缘条颜色的原控件已接进上下文注册表。
+        Assert.NotNull(context.Colors.Find("背景色")?.Source);
+        Assert.NotNull(context.Colors.Find("边缘条颜色")?.Source);
 
         // Reload（保存换副本 / 恢复默认 / 导入主题）：控件跟随新树，旧树不变。
         var next = new Settings();
@@ -2327,11 +2300,9 @@ public sealed class SettingsSectionsTests
 
         int changes = 0;
         int appearanceChanges = 0;
-        var registered = new List<string>();
         var context = CreateContext(settings,
             changed: () => changes++,
-            appearanceChanged: () => appearanceChanges++,
-            registerColor: (label, picker) => registered.Add(label));
+            appearanceChanged: () => appearanceChanges++);
         var page = new SettingsPageHost(
             SettingsSectionCatalog.Find(SettingsSectionCatalog.AppearancePageId), context);
         DependencyObject decoration = SectionBody(page, "appearance.decoration");
@@ -2382,9 +2353,9 @@ public sealed class SettingsSectionsTests
 
         Assert.Equal(0, changes);
         Assert.True(appearanceChanges > 0);
-        Assert.Contains("成功色", registered);
-        Assert.Contains("警告色", registered);
-        Assert.Contains("进度条颜色", registered);
+        Assert.NotNull(context.Colors.Find("成功色")?.Source);
+        Assert.NotNull(context.Colors.Find("警告色")?.Source);
+        Assert.NotNull(context.Colors.Find("进度条颜色")?.Source);
 
         // Reload：新树回填，旧树不变；显隐按新树的纹样重算。
         var next = new Settings();
@@ -2731,37 +2702,31 @@ public sealed class SettingsSectionsTests
     });
 
     [Fact]
-    public void RegisterColorSourceKeepsMirrorAndPartitionInSyncAndPersists() => RunSta(() =>
+    public void ColorRegistryKeepsPaletteRowsAndPartitionSourcesInSync() => RunSta(() =>
     {
-        var window = (SettingsWindow)RuntimeHelpers.GetUninitializedObject(typeof(SettingsWindow));
         var settings = new Settings();
         settings.Style.Background = "#101010";
+        int previewBgChanges = 0;
+        var context = CreateContext(settings, previewBgChanged: _ => previewBgChanges++);
 
-        const BindingFlags Flags = BindingFlags.Instance | BindingFlags.NonPublic;
-        Type windowType = typeof(SettingsWindow);
-        windowType.GetField("_working", Flags).SetValue(window, settings);
-        windowType.GetField("_settingsDark", Flags).SetValue(window, true);
-        // 无 XAML 的窗口实例没有 Title 初值；_suppress = LoadUi 期间的静默态，避免 UiChanged 去摸 Title。
-        windowType.GetField("_suppress", Flags).SetValue(window, true);
+        var palette = new AppearancePaletteSection();
+        palette.CreateView(context);
+        Assert.Equal(15, context.Colors.Fields.Count);
+        Assert.Equal(
+            new[]
+            {
+                "文字颜色", "背景色", "强调色", "危险色", "成功色", "警告色", "进度条颜色",
+                "弱化色", "边框色", "面板色", "滚动条", "滚动条悬停", "描边颜色",
+                "边缘条颜色", "预览底色",
+            },
+            context.Colors.Fields.Select(field => field.Label).ToArray());
 
-        var panel = new WrapPanel();
-        windowType.GetField("ColorsPanel", Flags).SetValue(window, panel);
-        FieldInfo fieldsField = windowType.GetField("_colorFields", Flags);
-        Type colorFieldType = windowType.GetNestedType("ColorField", BindingFlags.NonPublic);
-        var fields = (System.Collections.IList)Activator.CreateInstance(
-            typeof(List<>).MakeGenericType(colorFieldType));
-        fieldsField.SetValue(window, fields);
+        CardColorPicker mirror = context.Colors.Find("背景色").Row;
+        Assert.Equal("#101010", mirror.Value);
 
-        windowType.GetMethod("BuildColorMirrors", Flags).Invoke(window, null);
-        Assert.Equal(15, fields.Count);
-
-        CardColorPicker mirror = panel.Children.OfType<CardColorPicker>()
-            .Single(row => string.Equals(row.Label, "背景色", StringComparison.Ordinal));
+        // 分区登记原控件：按设置树补初值，两边是同一份设置的两个视图。
         var picker = new CardColorPicker(null, "");
-        windowType.GetMethod("RegisterColorSource", Flags)
-            .Invoke(window, new object[] { "背景色", picker });
-
-        // 登记时按设置树补初值：镜像与分区取色器是同一份设置的两个视图。
+        context.Colors.RegisterSource("背景色", picker, settings, true);
         Assert.Equal("#101010", picker.Value);
         Assert.Equal("#101010", mirror.Value);
 
@@ -2769,18 +2734,33 @@ public sealed class SettingsSectionsTests
         picker.InnerTextBox.Text = "#223344";
         Assert.Equal("#223344", mirror.Value);
 
-        // 镜像 → 分区，并写进当时的工作副本（保存链路读的就是这棵树）。
+        // 镜像 → 分区，并写进工作副本（保存链路读的就是这棵树）。
         mirror.InnerTextBox.Text = "#445566";
         Assert.Equal("#445566", picker.Value);
         Assert.Equal("#445566", settings.Style.Background);
 
         // 重复登记只记 Warn，不接第二份事件、也不改第二个取色器。
         var duplicate = new CardColorPicker(null, "");
-        windowType.GetMethod("RegisterColorSource", Flags)
-            .Invoke(window, new object[] { "背景色", duplicate });
+        context.Colors.RegisterSource("背景色", duplicate, settings, true);
         Assert.Equal("", duplicate.Value);
         duplicate.InnerTextBox.Text = "#778899";
         Assert.Equal("#445566", mirror.Value);
+
+        // 没有原控件的令牌：镜像行直接写 Style（保存链路与判脏探测副本都用同一套委托）。
+        CardColorPicker accent = context.Colors.Find("强调色").Row;
+        accent.InnerTextBox.Text = "#AABBCC";
+        Assert.Equal("#AABBCC", settings.Style.Accent);
+        var probe = new Settings();
+        context.Colors.ReadInto(probe);
+        Assert.Equal("#AABBCC", probe.Style.Accent);
+        // 有原控件的行不从镜像回收：探测副本保持默认背景，不会被工作副本的 #101010 污染。
+        Assert.Equal(new StyleSettings().Background, probe.Style.Background);
+
+        // 预览底色存在 Behavior 上，走专用宿主回调（只标脏 + 防抖刷新资源）。
+        CardColorPicker previewBg = context.Colors.Find("预览底色").Row;
+        previewBg.InnerTextBox.Text = "#123456";
+        Assert.Equal("#123456", settings.Behavior.SettingsPreviewBg);
+        Assert.Equal(1, previewBgChanges);
     });
 
     [Fact]
@@ -2804,6 +2784,17 @@ public sealed class SettingsSectionsTests
         Assert.NotNull(context.RefreshPreview);
         Assert.Equal("RequestThemePreview", context.RefreshPreview.Method.Name);
         Assert.Same(window, context.RefreshPreview.Target);
+
+        // M4e：主题 / 配色方案的宿主回调也接到窗口（对话框、预览底色、设置页外观、外观收口、
+        // 导出前读取、颜色注册表）。无宿主时这些回调为 null，分区据此禁用 / 提示。
+        Assert.NotNull(context.Colors);
+        Assert.Equal("ApplyPreviewBackground", context.PreviewBackgroundChanged.Method.Name);
+        Assert.Same(window, context.PreviewBackgroundChanged.Target);
+        Assert.Equal("ReapplySettingsAppearance", context.ReapplySettingsAppearance.Method.Name);
+        Assert.Equal("ApplyAppearanceDelta", context.ApplyAppearance.Method.Name);
+        Assert.Equal("ReadUi", context.ReadSettings.Method.Name);
+        Assert.Equal("PickThemeImportFile", context.PickThemeImportFile.Method.Name);
+        Assert.Equal("PickThemeExportFile", context.PickThemeExportFile.Method.Name);
     });
 
     // ==================== 外观页 M4d：卡片 / 文字 / CLI ====================
@@ -2869,12 +2860,10 @@ public sealed class SettingsSectionsTests
         int changes = 0;
         int appearanceChanges = 0;
         int previewRefreshes = 0;
-        var registered = new List<string>();
         var context = CreateContext(settings,
             changed: () => changes++,
             appearanceChanged: () => appearanceChanges++,
-            refreshPreview: () => previewRefreshes++,
-            registerColor: (label, picker) => registered.Add(label));
+            refreshPreview: () => previewRefreshes++);
         var page = new SettingsPageHost(
             SettingsSectionCatalog.Find(SettingsSectionCatalog.AppearancePageId), context);
         var textHost = page.Sections.Single(host => host.Section.Id == "appearance.text");
@@ -2972,8 +2961,8 @@ public sealed class SettingsSectionsTests
         Assert.False(EffectiveVisible(outlineRow));
         Assert.Equal("#FF3366", settings.Style.OutlineColor);
 
-        Assert.Contains("文字颜色", registered);
-        Assert.Contains("描边颜色", registered);
+        Assert.NotNull(context.Colors.Find("文字颜色")?.Source);
+        Assert.NotNull(context.Colors.Find("描边颜色")?.Source);
         Assert.Equal(0, changes);   // 外观字段只走 AppearanceChanged（C-1）
 
         // Reload：控件跟随新树，旧树保持原值；字体族再由 ApplyFontList（同一入口）选中。
@@ -3157,6 +3146,321 @@ public sealed class SettingsSectionsTests
         Assert.Equal(640, settings.Cli.MaxWidth);
     });
 
+    // ==================== 外观页 M4e：主题 / 配色方案 ====================
+
+    [Fact]
+    public void AppearanceThemeBuildsListsAppliesThemesAndPreviewBackground() => RunSta(() =>
+    {
+        var settings = new Settings();
+        settings.Style.ThemeName = "";
+        settings.Style.AppearanceId = "";
+        settings.Behavior.SettingsTheme = "Dark";
+        settings.Behavior.SettingsPreviewBg = "#0B1020";
+
+        int changes = 0;
+        int appearanceApplies = 0;
+        int reapplies = 0;
+        int previewBgChanges = 0;
+        var context = CreateContext(settings,
+            changed: () => changes++,
+            previewBgChanged: _ => previewBgChanges++,
+            applyAppearance: () => appearanceApplies++,
+            reapplySettingsAppearance: () => reapplies++);
+
+        var section = new AppearanceThemeSection();
+        FrameworkElement view = section.CreateView(context);
+
+        // 列表：第 0 项「自定义（当前外观）」，其余是内置主题 / 卡片外观包 / 设置页外观包。
+        Assert.Equal(1 + ThemeCatalog.Load().Count, section.ThemeCombo.Items.Count);
+        Assert.Equal("自定义（当前外观）", section.ThemeCombo.Items[0] as string);
+        Assert.Equal("自定义", section.ThemeName);
+        Assert.Equal(0, section.AppearanceCombo.SelectedIndex);
+        Assert.Equal(0, section.SettingsAppearanceCombo.SelectedIndex);   // endfield 是默认包
+
+        // 内置主题：套用主题文档 → 写 ThemeName / 清 AppearanceId / 走宿主收口 + 标脏。
+        List<ThemePreset> themes = ThemeCatalog.Load();
+        section.ThemeCombo.SelectedIndex = 1;
+        Assert.Equal(themes[0].Name, settings.Style.ThemeName);
+        Assert.Equal("", settings.Style.AppearanceId);
+        Assert.Equal(1, appearanceApplies);
+        Assert.True(changes > 0);
+        Assert.Contains("已套用", section.StatusText);
+
+        // 手动改外观 → 主题身份回落成「自定义」（迁移前窗口 ClearThemeName）。
+        section.ClearThemeIdentity();
+        Assert.Equal("", settings.Style.ThemeName);
+        Assert.Equal(0, section.ThemeCombo.SelectedIndex);
+        Assert.Equal("自定义", section.ThemeName);
+
+        // 卡片外观包：写 AppearanceId + 主题名，走同一套外观增量应用。
+        List<AppearancePack> packs = AppearanceCatalog.Load();
+        section.AppearanceCombo.SelectedIndex = 1;
+        Assert.Equal(packs[0].Id, settings.Style.AppearanceId);
+        Assert.Equal(packs[0].Name, settings.Style.ThemeName);
+        Assert.Equal(2, appearanceApplies);
+        Assert.Contains("已套用外观包", section.StatusText);
+
+        // 设置页外观包：只换设置页资源，不重读明暗 / 预览底色。
+        List<SettingsAppearancePack> settingsPacks = SettingsAppearanceCatalog.Load();
+        int beforeReapplies = reapplies;
+        int beforeChanges = changes;
+        section.SettingsAppearanceCombo.SelectedIndex = 1;
+        Assert.Equal(settingsPacks[1].Id, settings.Behavior.SettingsAppearanceId);
+        Assert.Equal(beforeReapplies + 1, reapplies);
+        Assert.True(changes > beforeChanges);
+        Assert.Contains("设置页外观已切换", section.StatusText);
+
+        // 预览底色：写 Behavior，走专用宿主回调（只标脏 + 防抖刷新资源）。
+        section.PreviewBgBox.InnerTextBox.Text = "#123456";
+        Assert.Equal("#123456", settings.Behavior.SettingsPreviewBg);
+        Assert.Equal(1, previewBgChanges);
+
+        // 「重置」：程序化写值 + 显式走同一处理，再同步配色镜像行。
+        Button reset = FindAll<Button>(view)
+            .Single(button => button.Content as string == "重置");
+        reset.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent, reset));
+        Assert.Equal("#0B1020", settings.Behavior.SettingsPreviewBg);
+        Assert.Equal(2, previewBgChanges);
+
+        // Reload：主题名 / 预览底色 / 下拉都跟新树，旧树保持原值。
+        var next = new Settings();
+        next.Style.ThemeName = themes[1].Name;
+        next.Behavior.SettingsPreviewBg = "#654321";
+        section.Reload(next);
+        Assert.Equal(2, section.ThemeCombo.SelectedIndex);
+        Assert.Equal(themes[1].Name, section.ThemeName);
+        Assert.Equal("#654321", section.PreviewBgBox.Value);
+        // 旧树停在「重置」后的默认值（#123456 已被重置覆盖）。
+        Assert.Equal("#0B1020", settings.Behavior.SettingsPreviewBg);
+    });
+
+    [Fact]
+    public void AppearanceThemePreviewCacheReusesSurfaceAndReleasesOnHide() => RunSta(() =>
+    {
+        var settings = new Settings();
+        var context = CreateContext(settings);
+        var section = new AppearanceThemeSection();
+        section.CreateView(context);
+
+        // 首帧同步渲染：一个 surface + 一对位图。
+        Assert.Equal(1, section.PreviewSurfaceBuilds);
+        Assert.Equal(2, section.PreviewBitmapBuilds);
+
+        // 第一帧的签名里位图尺寸还是 0（旧实现同源），再渲染一次让签名稳定到实际尺寸。
+        section.RenderPreviewNow();
+        Assert.Equal(1, section.PreviewSurfaceBuilds);
+        Assert.Equal(2, section.PreviewBitmapBuilds);
+        string signature = section.PreviewSignature;
+        Assert.False(string.IsNullOrEmpty(signature));
+
+        // 主题没变：整次渲染跳过，surface / 位图都不重建。
+        section.RenderPreviewNow();
+        Assert.Equal(signature, section.PreviewSignature);
+        Assert.Equal(1, section.PreviewSurfaceBuilds);
+        Assert.Equal(2, section.PreviewBitmapBuilds);
+
+        // 主题变了但尺寸 / DPI 不变：复用同一对位图，只换签名。
+        settings.Style.Foreground = "#123456";
+        section.RenderPreviewNow();
+        Assert.NotEqual(signature, section.PreviewSignature);
+        Assert.Equal(1, section.PreviewSurfaceBuilds);
+        Assert.Equal(2, section.PreviewBitmapBuilds);
+
+        // 隐藏释放：签名清空；再渲染重建 surface 与一对位图。
+        section.ReleasePreviewCache();
+        Assert.Null(section.PreviewSignature);
+        section.RenderPreviewNow();
+        Assert.False(string.IsNullOrEmpty(section.PreviewSignature));
+        Assert.Equal(2, section.PreviewSurfaceBuilds);
+        Assert.Equal(4, section.PreviewBitmapBuilds);
+    });
+
+    [Fact]
+    public void AppearanceThemeDisablesFileButtonsWithoutHostCallbacks() => RunSta(() =>
+    {
+        var section = new AppearanceThemeSection();
+        section.CreateView(CreateContext(new Settings()));
+
+        Assert.False(section.ImportButton.IsEnabled);
+        Assert.False(section.ExportButton.IsEnabled);
+        Assert.False(string.IsNullOrEmpty(section.ImportButton.ToolTip as string));
+        Assert.False(string.IsNullOrEmpty(section.ExportButton.ToolTip as string));
+    });
+
+    [Fact]
+    public void AppearanceThemeImportsAndExportsThroughHostCallbacks() => RunSta(() =>
+    {
+        // 用测试输出目录而不是 %TEMP%：宿主的沙箱只保证工作区可写（临时目录可能被拒绝）。
+        string dir = Path.Combine(AppContext.BaseDirectory, "mirrorpond-m4e-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            string exportPath = Path.Combine(dir, "exported.mptheme");
+            var settings = new Settings();
+            settings.Style.Foreground = "#112233";
+            settings.Style.ThemeName = "测试主题";
+
+            string suggested = null;
+            var context = CreateContext(settings,
+                pickThemeExport: name =>
+                {
+                    suggested = name;
+                    return exportPath;
+                },
+                pickThemeImport: () => exportPath,
+                readSettings: () => settings);
+
+            var section = new AppearanceThemeSection();
+            FrameworkElement view = section.CreateView(context);
+
+            Button export = FindAll<Button>(view)
+                .Single(button => button.Content as string == "导出当前外观…");
+            Assert.True(export.IsEnabled);
+            export.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent, export));
+
+            Assert.True(File.Exists(exportPath));
+            Assert.Equal("测试主题", suggested);
+            Assert.Contains("已导出到", section.StatusText);
+
+            // 导入走后台解析 + UI 线程套用：给 STA 线程装上 Dispatcher 同步上下文再泵到状态落定。
+            var settingsBeforeImport = new Settings();
+            settingsBeforeImport.Style.Foreground = "#FFFFFF";
+            var importContext = CreateContext(settingsBeforeImport,
+                pickThemeImport: () => exportPath,
+                applyAppearance: () => { });
+            var importSection = new AppearanceThemeSection();
+            FrameworkElement importView = importSection.CreateView(importContext);
+
+            SynchronizationContext previous = SynchronizationContext.Current;
+            SynchronizationContext.SetSynchronizationContext(
+                new DispatcherSynchronizationContext(Dispatcher.CurrentDispatcher));
+            try
+            {
+                Button import = FindAll<Button>(importView)
+                    .Single(button => button.Content as string == "导入主题…");
+                import.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent, import));
+                PumpUntil(() => importSection.StatusText?.StartsWith("已导入") == true, 10000);
+            }
+            finally
+            {
+                SynchronizationContext.SetSynchronizationContext(previous);
+            }
+
+            Assert.StartsWith("已导入", importSection.StatusText);
+            Assert.Equal("exported", settingsBeforeImport.Style.ThemeName);
+            Assert.Equal("#112233", settingsBeforeImport.Style.Foreground);
+        }
+        finally
+        {
+            try { Directory.Delete(dir, recursive: true); }
+            catch (Exception ex)
+            {
+                // 临时目录清理失败不影响断言结果（导出 / 导入内容已经验证），留日志便于排查文件占用。
+                Log.Warn($"清理临时主题目录失败: {ex.Message}");
+            }
+        }
+    });
+
+    [Fact]
+    public void AppearanceThemeAndPaletteReloadOntoNewTree() => RunSta(() =>
+    {
+        var settings = new Settings();
+        settings.Style.ThemeName = "";
+        settings.Style.Accent = "#111111";
+        settings.Behavior.SettingsPreviewBg = "#000000";
+
+        var context = CreateContext(settings);
+        var page = new SettingsPageHost(
+            SettingsSectionCatalog.Find(SettingsSectionCatalog.AppearancePageId), context);
+        var theme = (AppearanceThemeSection)page.Sections
+            .Single(host => host.Section.Id == "appearance.theme").Section;
+
+        var next = new Settings();
+        next.Style.ThemeName = ThemeCatalog.Load()[0].Name;
+        next.Style.Accent = "#222222";
+        next.Style.Background = "#555555";
+        next.Behavior.SettingsPreviewBg = "#333333";
+        page.Reload(next);
+
+        Assert.Equal(1, theme.ThemeCombo.SelectedIndex);
+        Assert.Equal(ThemeCatalog.Load()[0].Name, theme.ThemeName);
+        Assert.Equal("#333333", theme.PreviewBgBox.Value);
+        Assert.Equal("#222222", context.Colors.Find("强调色").Row.Value);
+        // 有原控件的行（背景 30 晚于配色方案 11 创建）也必须拿到新树，而不是旧控件值。
+        Assert.Equal("#555555", context.Colors.Find("背景色").Row.Value);
+        Assert.Equal("#111111", settings.Style.Accent);   // 旧树保持不变
+
+        // Reload 后继续编辑必须写新树。
+        context.Colors.Find("强调色").Row.InnerTextBox.Text = "#444444";
+        Assert.Equal("#444444", next.Style.Accent);
+        Assert.Equal("#111111", settings.Style.Accent);
+    });
+
+    [Fact]
+    public void UncreatedThemeAndPaletteSectionsDoNotTouchSettings() => RunSta(() =>
+    {
+        var settings = new Settings();
+        settings.Style.ThemeName = "保留";
+        settings.Style.Accent = "#AABBCC";
+        settings.Behavior.SettingsPreviewBg = "#010203";
+        int changes = 0;
+        var context = CreateContext(settings, changed: () => changes++);
+
+        var themeHost = new SettingsSectionHost(new AppearanceThemeSection(), context, expanded: false);
+        var paletteHost = new SettingsSectionHost(new AppearancePaletteSection(), context, expanded: false);
+
+        themeHost.Reload(settings);
+        themeHost.CommitPendingEdits();
+        themeHost.RefreshAppearance(settings.Style);
+        paletteHost.Reload(settings);
+        paletteHost.CommitPendingEdits();
+        paletteHost.RefreshAppearance(settings.Style);
+
+        Assert.False(themeHost.IsBodyCreated);
+        Assert.False(paletteHost.IsBodyCreated);
+        Assert.Equal("保留", settings.Style.ThemeName);
+        Assert.Equal("#AABBCC", settings.Style.Accent);
+        Assert.Equal("#010203", settings.Behavior.SettingsPreviewBg);
+        Assert.Equal(0, changes);
+        Assert.Empty(context.Colors.Fields);
+    });
+
+    /// <summary>
+    /// 在当前 STA 线程上泵 Dispatcher，直到条件满足或超时（导入主题的 await 续体会回到
+    /// 这里装的 <see cref="DispatcherSynchronizationContext"/>）。
+    /// </summary>
+    static void PumpUntil(Func<bool> condition, int timeoutMs)
+    {
+        if (condition()) return;
+
+        Dispatcher dispatcher = Dispatcher.CurrentDispatcher;
+        var frame = new DispatcherFrame();
+        var poll = new DispatcherTimer(DispatcherPriority.Background, dispatcher)
+        {
+            Interval = TimeSpan.FromMilliseconds(10),
+        };
+        var timeout = new DispatcherTimer(DispatcherPriority.Background, dispatcher)
+        {
+            Interval = TimeSpan.FromMilliseconds(timeoutMs),
+        };
+        poll.Tick += (sender, e) =>
+        {
+            if (!condition()) return;
+            poll.Stop();
+            timeout.Stop();
+            frame.Continue = false;
+        };
+        timeout.Tick += (sender, e) =>
+        {
+            poll.Stop();
+            timeout.Stop();
+            frame.Continue = false;
+        };
+        poll.Start();
+        timeout.Start();
+        Dispatcher.PushFrame(frame);
+    }
+
     /// <summary>M4d 合成字体表：不依赖机器字体（CI / 干净环境也能稳定验证筛选与选中）。</summary>
     static List<AppearanceTextSection.FontItem> TestFonts() => new()
     {
@@ -3286,8 +3590,13 @@ public sealed class SettingsSectionsTests
                                                 Action appearanceChanged = null, Action<string> status = null,
                                                 ISettingsDeviceSource devices = null, Action clearKeys = null,
                                                 Action refreshPreview = null, Func<GlassRuntimeState> glassState = null,
-                                                Action<string, CardColorPicker> registerColor = null,
-                                                Func<string, string> pickImage = null) => new()
+                                                Func<string, string> pickImage = null,
+                                                Action<string> previewBgChanged = null,
+                                                Action applyAppearance = null,
+                                                Action reapplySettingsAppearance = null,
+                                                Func<string> pickThemeImport = null,
+                                                Func<string, string> pickThemeExport = null,
+                                                Func<Settings> readSettings = null) => new()
     {
         Settings = settings ?? new Settings(),
         Dark = true,
@@ -3300,8 +3609,13 @@ public sealed class SettingsSectionsTests
         OnPosition = (_, _, _) => { },
         ClearKeys = clearKeys,
         Devices = devices ?? new StubDeviceSource(),
-        RegisterColorSource = registerColor,
         PickImageFile = pickImage,
+        PreviewBackgroundChanged = previewBgChanged,
+        ApplyAppearance = applyAppearance,
+        ReapplySettingsAppearance = reapplySettingsAppearance,
+        PickThemeImportFile = pickThemeImport,
+        PickThemeExportFile = pickThemeExport,
+        ReadSettings = readSettings,
     };
 
     sealed class StubDeviceSource : ISettingsDeviceSource

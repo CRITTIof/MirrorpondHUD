@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using MirrorpondHUD.Core;
-using MirrorpondHUD.Ui.Controls;
 
 namespace MirrorpondHUD.Ui;
 
@@ -102,17 +101,60 @@ internal sealed class SettingsSectionContext
     }
 
     /// <summary>
-    /// 分区里的「原位置颜色框」登记：外观页「配色方案」还有一组同名镜像行，需要双向同步。
-    /// 模块在 <c>CreateView</c> 末尾把控件交给窗口（按镜像行标题匹配），窗口负责接线、
-    /// 应用当前取色器皮肤并同步初值；未登记时镜像行直接读写设置树（未创建分区不丢设置）。
+    /// 颜色源注册表（阶段 2 M4e）：外观页「配色方案」的 15 行镜像行与各分区里的原位置取色器
+    /// 在这里登记并双向同步。迁移前这张表由窗口持有（<c>BuildColorMirrors</c>），
+    /// 主题 / 配色迁成模块后窗口不认识颜色控件，改由上下文共享；分区只碰自己的控件。
+    /// 未登记原控件时镜像行直接读写设置树（未创建分区不丢设置）。
     /// </summary>
-    public Action<string, CardColorPicker> RegisterColorSource { get; init; }
+    public SettingsColorRegistry Colors { get; init; } = new();
 
     /// <summary>
     /// 选背景图片：参数是当前路径（用于初始目录），返回选中的绝对路径；取消 / 失败返回 null。
     /// 文件对话框归宿主（需要 owner 窗口与统一异常处理），模块只拿结果，不直接创建对话框。
     /// </summary>
     public Func<string, string> PickImageFile { get; init; }
+
+    /// <summary>
+    /// 主题文件导入对话框（阶段 2 M4e）：返回选中的绝对路径；取消 / 失败返回 null。
+    /// 与 <see cref="PickImageFile"/> 同一纪律——对话框需要 owner 窗口与统一异常处理；
+    /// 无头 / 离屏宿主没有本回调，主题分区据此禁用「导入主题…」并给可见提示。
+    /// </summary>
+    public Func<string> PickThemeImportFile { get; init; }
+
+    /// <summary>
+    /// 主题文件导出对话框：参数是建议文件名，返回目标绝对路径；取消 / 失败返回 null。
+    /// 无宿主时为 null，主题分区禁用「导出当前外观…」。
+    /// </summary>
+    public Func<string, string> PickThemeExportFile { get; init; }
+
+    /// <summary>
+    /// 预览底色变化（阶段 2 M4e）：迁移前它是窗口里的 <c>ThemePreviewBgChanged</c>——
+    /// 写树、标脏，再按 250ms 防抖只重写 <c>PreviewBg</c> 一个资源键，不重建缩略图。
+    /// 模块只负责写树与通知；资源改写与防抖计时器归宿主（需要全局资源与窗口生命周期）。
+    /// </summary>
+    public Action<string> PreviewBackgroundChanged { get; init; }
+
+    /// <summary>
+    /// 设置页外观包切换后的资源重应用（阶段 2 M4e）：模块已写
+    /// <c>Behavior.SettingsAppearanceId</c>，宿主按当前树重建 palette / 字体 / 导航几何。
+    /// 与 <see cref="ApplyAppearance"/> 分开：外观包只换设置窗资源，不重读明暗与预览底色
+    /// （那会把尚未保存的明暗切换悄悄退回设置树里的旧值）。
+    /// </summary>
+    public Action ReapplySettingsAppearance { get; init; }
+
+    /// <summary>
+    /// 主题 / 内置外观包 / 导入 / 还原默认之后，把新外观落到宿主：
+    /// 重写设置页资源、刷新已创建分区、重算边框裁切与卡片编辑器配色。
+    /// 模块已经把外观字段写进 <see cref="Settings"/>，这里只做宿主侧收口，不再读控件。
+    /// 无头 / 测试宿主可以为 null（模块仍写树，只是没有可视刷新）。
+    /// </summary>
+    public Action ApplyAppearance { get; init; }
+
+    /// <summary>
+    /// 导出前的最终读取：宿主把还没失焦的输入提交进工作副本并返回它（迁移前是 <c>ReadUi()</c>）。
+    /// 导出主题必须包含用户刚敲进去还没失焦的颜色 / 数字；无宿主时模块退回当前工作副本。
+    /// </summary>
+    public Func<Settings> ReadSettings { get; init; }
 }
 
 /// <summary>

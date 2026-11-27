@@ -1511,16 +1511,38 @@ P2 87 项与 P3 62 项覆盖玻璃线程、媒体状态机、文本布局、插�
   新增 `context.RefreshPreview` 让字体表后台回填后补一帧缩略图（旧实现由下拉选中同步副作用触发）。
   新增可选 `ISettingsSectionTransientState`（窗口隐藏释放字体视图）与 `ISettingsSectionPendingEdits`
   （CLI 未提交输入计入判脏），由 `SettingsPageHost` 统一转发。
+- M4e：外观页最后两个分区 `appearance.theme`（主题 / 10）与 `appearance.palette`（配色方案 / 11）
+  迁成模块，**外观页 11/11 迁完、无 legacy**。统一顺序为 theme 10 / palette 11 / cards 12 /
+  text 15 / cli 20 / background 30 / decoration 40 / contour 50 / motion 60 / endfield 70 /
+  advanced 90，页宿主按下发顺序创建。
+  主题分区整体接管设置页外观 / 卡片外观包 / 内置主题三套列表与套用、预览底色、导入 / 导出 /
+  还原默认，以及右侧缩略预览（OverlaySurface + 双 RenderTargetBitmap + 签名 + 160ms 防抖 +
+  隐藏释放全部迁入）；文件对话框走 `context.PickThemeImportFile` / `PickThemeExportFile`，
+  无头 / 无宿主时按钮禁用并给可见原因；导入仍是后台读取 + UI 线程按「设置副本未被换过」套用。
+  新增 `SettingsColorRegistry`（`context.Colors`）：配色方案分区建 15 行 Fixed248
+  `CardColorPicker`（文字 / 背景 / 强调 / 危险 / 成功 / 警告 / 进度 / 弱化 / 边框 / 面板 /
+  滚动条 / 滚动条悬停 / 描边 / 边缘条 / 预览底色），与原位置取色器双向同步，无原控件的行
+  直接读写 Style；预览底色写 `Behavior.SettingsPreviewBg` 并走 250ms 资源防抖。
+  窗口删除 `BuildThemeList` / `BuildColorMirrors` / `AddColorMirror` / `PushAppearanceControls` /
+  `RenderThemePreview` / `SyncPreviewStyle` 残留、`SettingsWindow.Theme.cs` 与外观页全部 XAML，
+  外观 TabItem 只留 `AppearancePageContent`；`TryExtractLegacyTabContent` 与外观 legacy 提取删除。
+  窗口只保留文件对话框、设置页资源 / 预览底色防抖，以及外观落树后的宿主收口
+  （资源 → 已创建分区 → 派生色板 → 边框裁切 → 编辑器配色）。
 
 ### 版本与验证
 
 - 宿主 **2.51.1**；账号卡 1.7.0，歌词 1.4.0，数据 1.2.0，音频 1.0.0。
-- `dotnet build -c Release` 0 警告 0 错误；`--selftest --isolated` 退出 0；TestRunner 148/148（M4c 修复后 144 + M4d 新增 4）；
-  `dotnet format --verify-no-changes` 通过；空 catch 27/27；控件棘轮 1/0/0（M4d 迁移后裸 CheckBox 4→1）。
+- `dotnet build -c Release` 0 警告 0 错误；`--selftest --isolated` 退出 0；TestRunner 152/152（M4d 后 148 + M4e 新增 4）；
+  `dotnet format --verify-no-changes` 通过；空 catch 27/27；控件棘轮 1/0/0（外观页无裸 CheckBox，
+  剩余 1 处在内容页卡片编辑器模板，未随本轮迁移）。
 - 截图：设置页 5 页 exit 0，M4c 后外观页与迁移前逐字节一致（默认 / 七种装饰纹样 / 等高线参数变化 /
   背景图选项展开 / 系统亚克力角处理灰掉 / 终末地·明日方舟·五菱三套外观包，13 种状态 × 页顶 / 滚到底 /
   1200 / 1600 / 2000 中段共 65 张）；M4c 修复再补「装饰折叠 + 纹样 = Contour」5 张，
   共 70 张逐字节一致（折叠态与迁移前嵌套 Expander 的连带收起行为对齐）。
 - M4d 截图：9 种状态（默认 / 字体 / 字号 / 描边 / 对齐 / CLI / 三套外观包）× 页顶 / 1200 / 1600 / 2000
   中段 / 滚到底共 45 张外观页截图逐字节一致；五页全量 225 张同样一致。
+- M4e 截图：6 种状态（浅色终末地 / 暗色终末地 / 明日方舟 / 武陵 / 纸白主题 + 自定义配色 /
+  配色方案全量自定义）× 五页 × 页顶 / 1200 / 1600 / 2000 中段 / 滚到底共 150 张逐字节一致
+  （中段用临时 `MIRRORPOND_SETTINGS_SCROLL_MID` 钩子，验收后删除，`git diff src/Ui/Screenshots.cs` 为空）；
+  删除钩子并重新构建后，再拍 60 张页顶 / 页底同样逐字节一致。
 - 未真机验证：本轮只改 deferred scrolling 属性，实际鼠标拖拽滚动条需人工复核。

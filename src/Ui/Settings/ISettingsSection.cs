@@ -180,3 +180,49 @@ internal interface ISettingsSectionPendingEdits
     /// <summary>true = 控件里有尚未写回设置树的合法输入。</summary>
     bool HasPendingEdits { get; }
 }
+
+/// <summary>
+/// 可选扩展：分区里的「配色方案行」需要把未提交的文本读进指定设置副本（阶段 2 M4e）。
+///
+/// 为什么需要：迁移前窗口 <c>ReadColorFields</c> 在判脏时把 15 行镜像的 <c>.Text</c>
+/// 写进探测副本，这样「刚敲进颜色框但还没失焦」也算有改动。迁成模块后窗口没有这些行，
+/// 由配色方案分区直接承担；传入的 <c>Settings</c> 可能是判脏探测副本，不能写工作副本。
+/// </summary>
+internal interface ISettingsColorRows
+{
+    /// <summary>把镜像行的当前文本写进 <paramref name="settings"/> 的 Style（只写无原控件的行）。</summary>
+    void ReadColorRows(Settings settings);
+}
+
+/// <summary>
+/// 可选扩展：主题分区对外提供的身份联动（阶段 2 M4e）。
+///
+/// 迁移前窗口在 <c>UiChanged</c> 里调 <c>ClearThemeName</c>：用户手动改任一外观字段后，
+/// 主题名 / 外观包身份要回落到「自定义」，否则界面显示「终末地·墨」而令牌已被改过。
+/// 迁成模块后窗口不认识组合框与名称文字，只能通过该契约转达「外观被手动改过」。
+/// </summary>
+internal interface ISettingsThemeIdentity
+{
+    /// <summary>把主题名 / 外观包身份清成「自定义」；主题套用 / 程序化回填期间自行忽略。</summary>
+    void ClearThemeIdentity();
+}
+
+/// <summary>
+/// 可选扩展：主题分区的缩略预览（阶段 2 M4e）。
+///
+/// 预览的离屏表面 / 位图缓存 / 签名 / 防抖全部随主题分区迁进模块（旧 <c>SettingsWindow.Theme.cs</c>
+/// 的 <c>RenderThemePreview</c> / <c>RequestThemePreview</c> / <c>ReleaseThemePreviewCache</c>）。
+/// 窗口仍在「装载完成 / 判脏 / 隐藏释放」这几个时机驱动它，所以通过契约转发，而不是把预览
+/// 拆成窗口与模块各持一半。
+/// </summary>
+internal interface ISettingsAppearancePreview
+{
+    /// <summary>防抖重绘（160ms 合并；不标脏、不写树）。</summary>
+    void RequestPreview();
+
+    /// <summary>立即重绘（装载完成 / 套用主题后调用，保证第一帧同步就位）。</summary>
+    void RenderPreviewNow();
+
+    /// <summary>隐藏窗口时释放位图与离屏 surface；下次重绘重建。</summary>
+    void ReleasePreviewCache();
+}
