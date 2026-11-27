@@ -7,13 +7,17 @@ namespace MirrorpondHUD.Ui;
 /// 设置页分区注册表（设计 §5.3 / §6.3）。显式列出每个页的分区工厂，不从反射扫描：
 /// 反射会让「新增模块忘了注册」变成静默不可见，而显式列表在编译期就能发现类型被删 / 改名。
 ///
-/// 当前注册行为页（M1 试点）、热键页（M2）、数据源页（M3）与外观页（M4e：11 个分区全部迁完，
-/// 「主题」10 →「配色方案」11 →「卡片」12 →「文字」15 →「CLI」20 →「背景」30 →「装饰」40 →
-/// 「等高线」50 →「动效」60 →「终末地视觉」70 →「高级」90）。外观页不再有 legacy XAML，
-/// TabItem 里只留 <c>ContentControl</c> 容器。内容页继续走 legacy XAML + <see cref="SettingsLegacySections"/>。
+/// 当前注册内容页（M5 外壳）、行为页（M1 试点）、热键页（M2）、数据源页（M3）与外观页
+/// （M4e：11 个分区全部迁完，「主题」10 →「配色方案」11 →「卡片」12 →「文字」15 →「CLI」20 →
+/// 「背景」30 →「装饰」40 →「等高线」50 →「动效」60 →「终末地视觉」70 →「高级」90）。
+/// 外观页不再有 legacy XAML，TabItem 里只留 <c>ContentControl</c> 容器。内容页是零分区页：
+/// 卡片列表 / <c>CardEditor</c> 仍是 XAML，只换页壳（M5），不套分区契约。
 /// </summary>
 internal static class SettingsSectionCatalog
 {
+    /// <summary>内容页标识；窗口据此取零分区定义与固定页壳。</summary>
+    public const string ContentPageId = "content";
+
     /// <summary>行为页标识；窗口据此取页定义。</summary>
     public const string BehaviorPageId = "behavior";
 
@@ -28,7 +32,8 @@ internal static class SettingsSectionCatalog
 
     static readonly SettingsPageDefinition[] PageList =
     {
-        // 顺序即导航扩展顺序，与标签页一致（内容 / 外观 / 数据源 / 行为 / 热键里已迁的四页）。
+        // 顺序即导航扩展顺序，与标签页一致（内容 / 外观 / 数据源 / 行为 / 热键）。
+        CreateContentPage(),
         CreateAppearancePage(),
         CreateBehaviorPage(),
         CreateDataPage(),
@@ -46,6 +51,18 @@ internal static class SettingsSectionCatalog
             if (string.Equals(page.Id, id, StringComparison.Ordinal)) return page;
         return null;
     }
+
+    /// <summary>
+    /// 内容页（阶段 2 M5）：卡片列表 / <c>CardEditor</c> 已经是模块化列表，
+    /// 本轮只把页壳换成 <see cref="SettingsPageHost"/>，所以目录项**没有分区**。
+    /// 页面仍由固定页壳承载（见 <see cref="SettingsPageHost"/> 第二个构造函数）：
+    /// 卡片列表自带固定工具栏与内层 <c>CardScroll</c>，不能套页级滚动。
+    /// IconGlyph 与 XAML 内容页的 <c>TabItem.Tag</c>（<c>&amp;#xE0FF;</c>）同源。
+    /// </summary>
+    static SettingsPageDefinition CreateContentPage() => new(
+        ContentPageId,
+        "内容",
+        "\uE0FF");
 
     /// <summary>
     /// 外观页（M4e 已完成 11 个分区）：顺序即迁移前页面顺序，Order 之间留出插槽。

@@ -52,6 +52,9 @@ namespace MirrorpondHUD.Tests;
 /// <c>SettingsPageHost.ReadColorRows</c> 把行里未提交的原文读进探测副本（有原控件的行不回收）。
 /// 修复 round 1（I-1）：卡片面板不再嵌在「全局」Expander 里——页宿主把扁平分区直接平铺成同级节点，
 /// 折叠「全局」后卡片组仍可见；保存前校验改为遍历所有已迁页宿主。
+/// M5 内容页：目录注册零分区 <c>content</c>（图标与 XAML Tag 同源）；内容页只换页壳，
+/// 固定页壳不套页级滚动（卡片列表 Grid 的星号行要有界高度）；页首 legacy 是卡片列表 Grid；
+/// 保存校验 / Reload 的页宿主遍历顺序为内容 → 外观 → 数据源 → 行为 → 热键。
 /// WPF 元素有线程亲和性，与 <see cref="SettingsFormProfileTests"/> 一样在 STA 线程里跑。
 /// </summary>
 public sealed class SettingsSectionsTests
@@ -175,6 +178,185 @@ public sealed class SettingsSectionsTests
         Assert.IsType<SettingsSectionHost>(page.Panel.Children[1]);
         Assert.IsType<SettingsFlatSectionHost>(page.Panel.Children[2]);
         Assert.Equal(new[] { "normal", "flat" }, page.Sections.Select(host => host.Section.Id).ToArray());
+    });
+
+    [Fact]
+    public void CatalogRegistersContentPageAsZeroSectionPage()
+    {
+        SettingsPageDefinition page = SettingsSectionCatalog.Find(SettingsSectionCatalog.ContentPageId);
+        Assert.NotNull(page);
+        Assert.Equal("content", page.Id);
+        Assert.Equal("内容", page.Title);
+        // 与 XAML 内容页 TabItem.Tag 同源：图标对不上会让导航与页定义脱节。
+        Assert.Equal("\uE0FF", page.IconGlyph);
+        // M5 只换页壳：卡片列表 / CardEditor 不拆成分区。
+        Assert.Empty(page.Sections);
+
+        // 目录顺序即标签页顺序：内容页在第 0 位。
+        Assert.Same(page, SettingsSectionCatalog.Pages[0]);
+    }
+
+    [Fact]
+    public void FixedPageHostKeepsContentWithoutPageLevelScroller() => RunSta(() =>
+    {
+        var body = new Grid { Margin = new Thickness(18, 14, 18, 14) };
+        body.Children.Add(new Border());
+        SettingsPageDefinition definition = SettingsSectionCatalog.Find(SettingsSectionCatalog.ContentPageId);
+
+        var page = new SettingsPageHost(definition, CreateContext(), body, scrollable: false);
+
+        // 固定页壳不套页级 ScrollViewer：卡片列表 Grid 的星号行必须在有界高度下测量，
+        // 否则整张列表一次性展开、工具栏跟着页一起滚走。
+        Assert.IsType<Grid>(page.Content);
+        Assert.Same(body, page.Panel.Children[0]);
+        Assert.Empty(page.Sections);
+
+        // 零分区页的页级转发应当全部无事可做，也不能抛异常。
+        var settings = new Settings();
+        page.Reload(settings);
+        page.CommitPendingEdits();
+        page.RefreshAppearance(settings.Style);
+        Assert.Null(page.Validate(settings));
+    });
+
+    [Fact]
+    public void FixedPageHostRejectsPagesWithSections() => RunSta(() =>
+    {
+        var definition = new SettingsPageDefinition("bad", "坏页", "",
+            _ => new RecordingSection("bad.section", "分区", 10));
+
+        // 固定页壳没有滚动 / 堆叠容器可放分区：误用要在构造时立刻暴露，不能静默丢分区。
+        Assert.Throws<ArgumentException>(() =>
+            new SettingsPageHost(definition, CreateContext(), new Grid(), scrollable: false));
+    });
+
+    [Fact]
+    public void TryExtractLegacyTabContentDetachesStackPanelAndClearsMargin() => RunSta(() =>
+    {
+        var panel = new StackPanel { Margin = new Thickness(18, 14, 18, 24) };
+        panel.Children.Add(new TextBlock { Text = "legacy" });
+        var scroller = new ScrollViewer { Content = panel };
+        var tab = new TabItem { Content = scroller };
+
+        Assert.True(SettingsWindow.TryExtractLegacyTabContent(tab, out StackPanel extracted));
+
+        // 成功形状：返回同一棵子树、先从 ScrollViewer 摘下（一个元素只能有一个父级）、页边距清零；
+        // TabItem 外壳留给调用方替换，方法本身不碰。
+        Assert.Same(panel, extracted);
+        Assert.Null(scroller.Content);
+        Assert.Equal(new Thickness(0), extracted.Margin);
+        Assert.Same(scroller, tab.Content);
+        Assert.Single(extracted.Children);
+    });
+
+    [Fact]
+    public void TryExtractLegacyTabContentLooksThroughContentControlShell() => RunSta(() =>
+    {
+        // M5 起内容页 TabItem.Content 先包一层 ContentControl：提取要穿透它继续找 legacy 形状。
+        var panel = new StackPanel { Margin = new Thickness(18, 14, 18, 24) };
+        panel.Children.Add(new Grid());
+        var scroller = new ScrollViewer { Content = panel };
+        var shell = new ContentControl { Content = scroller };
+        var tab = new TabItem { Content = shell };
+
+        Assert.True(SettingsWindow.TryExtractLegacyTabContent(tab, out StackPanel extracted));
+        Assert.Same(panel, extracted);
+        Assert.Null(scroller.Content);
+        Assert.Equal(new Thickness(0), extracted.Margin);
+    });
+
+    [Fact]
+    public void TryExtractLegacyTabContentRejectsUnexpectedShape() => RunSta(() =>
+    {
+        // 失败形状 1：TabItem 内容不是 ScrollViewer —— 返回 false、out 为 null、原树不动。
+        var tab = new TabItem { Content = new Border() };
+        Assert.False(SettingsWindow.TryExtractLegacyTabContent(tab, out StackPanel panel));
+        Assert.Null(panel);
+        Assert.IsType<Border>(tab.Content);
+
+        // 失败形状 2：ScrollViewer 内容不是 StackPanel —— 同样不动原树，调用方保留旧页。
+        var scroller = new ScrollViewer { Content = new Border() };
+        var wrapped = new TabItem { Content = scroller };
+        Assert.False(SettingsWindow.TryExtractLegacyTabContent(wrapped, out StackPanel none));
+        Assert.Null(none);
+        Assert.Same(scroller, wrapped.Content);
+        Assert.IsType<Border>(scroller.Content);
+
+        // null 标签按失败处理，不抛异常。
+        Assert.False(SettingsWindow.TryExtractLegacyTabContent(null, out StackPanel nothing));
+        Assert.Null(nothing);
+
+        // 失败形状 3：ContentControl 里也不是 legacy 形状。
+        var shell = new ContentControl { Content = new Grid() };
+        var controlTab = new TabItem { Content = shell };
+        Assert.False(SettingsWindow.TryExtractLegacyTabContent(controlTab, out StackPanel mismatched));
+        Assert.Null(mismatched);
+        Assert.IsType<Grid>(shell.Content);
+    });
+
+    [Fact]
+    public void ContentPageShellExtractsCardGridIntoFixedPageHost() => RunSta(() =>
+    {
+        // 与 SettingsWindow.xaml 内容页同形：ContentControl > ScrollViewer > StackPanel > Grid。
+        var body = new Grid { Margin = new Thickness(18, 14, 18, 14) };
+        var panel = new StackPanel { Margin = new Thickness(18, 14, 18, 24) };
+        panel.Children.Add(body);
+        var container = new ContentControl { Content = new ScrollViewer { Content = panel } };
+        var tab = new TabItem { Content = container };
+        SettingsPageDefinition definition = SettingsSectionCatalog.Find(SettingsSectionCatalog.ContentPageId);
+
+        SettingsPageHost page = SettingsWindow.TryCreateContentPageHost(tab, container, definition, CreateContext());
+
+        Assert.NotNull(page);
+        // 页壳接管容器，卡片列表 Grid 作为页首 legacy 内容（零分区）。
+        Assert.Same(page, container.Content);
+        Assert.Same(body, page.Panel.Children[0]);
+        Assert.Single(page.Panel.Children);
+        Assert.Empty(page.Sections);
+        // 固定页壳没有页级滚动：TabItem 内容仍是外层 ContentControl。
+        Assert.Same(container, tab.Content);
+    });
+
+    [Fact]
+    public void ContentPageShellKeepsOldTreeWhenShapeMismatches() => RunSta(() =>
+    {
+        var original = new Grid();
+        var container = new ContentControl { Content = original };
+        var tab = new TabItem { Content = container };
+        SettingsPageDefinition definition = SettingsSectionCatalog.Find(SettingsSectionCatalog.ContentPageId);
+
+        Assert.Null(SettingsWindow.TryCreateContentPageHost(tab, container, definition, CreateContext()));
+        Assert.Same(original, container.Content);
+    });
+
+    [Fact]
+    public void MigratedPageHostsFollowNavigationOrder() => RunSta(() =>
+    {
+        var window = (SettingsWindow)RuntimeHelpers.GetUninitializedObject(typeof(SettingsWindow));
+        var pages = new[]
+        {
+            new SettingsPageHost(new SettingsPageDefinition("content", "内容", ""), CreateContext()),
+            new SettingsPageHost(new SettingsPageDefinition("appearance", "外观", ""), CreateContext()),
+            new SettingsPageHost(new SettingsPageDefinition("data", "数据源", ""), CreateContext()),
+            new SettingsPageHost(new SettingsPageDefinition("behavior", "行为", ""), CreateContext()),
+            new SettingsPageHost(new SettingsPageDefinition("hotkeys", "热键", ""), CreateContext()),
+        };
+        string[] fields = { "_contentPage", "_appearancePage", "_dataPage", "_behaviorPage", "_hotkeysPage" };
+        for (int i = 0; i < fields.Length; i++)
+        {
+            typeof(SettingsWindow).GetField(fields[i], BindingFlags.Instance | BindingFlags.NonPublic)
+                .SetValue(window, pages[i]);
+        }
+
+        var migrated = (IEnumerable<SettingsPageHost>)typeof(SettingsWindow)
+            .GetMethod("MigratedPages", BindingFlags.Instance | BindingFlags.NonPublic)
+            .Invoke(window, null);
+
+        // 保存校验 / Reload 遍历顺序固定为标签页顺序（内容 → 外观 → 数据源 → 行为 → 热键）；
+        // 内容页零分区，遍历到它没有副作用。
+        Assert.Equal(pages, migrated.ToArray());
+        Assert.True(SettingsWindow.TryValidateMigratedPages(migrated, new Settings(), out string error));
+        Assert.Null(error);
     });
 
     [Fact]

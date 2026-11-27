@@ -24,19 +24,40 @@ namespace MirrorpondHUD.Ui;
 ///
 /// 页级 Reload / Commit / Validate 只转发给已创建的分区；未创建的分区保留装载值，
 /// 不存在「保存时读不到控件」的问题。
+///
+/// 内容页（阶段 2 M5）用固定页壳：卡片列表自带固定工具栏与内层滚动，页壳不能再套
+/// 页级 ScrollViewer，只接住内容并转发页级生命周期；见第二个构造函数。
 /// </summary>
 internal sealed class SettingsPageHost : UserControl
 {
     readonly SettingsSectionContext _context;
-    readonly StackPanel _panel;
+    readonly Panel _panel;
     readonly List<ISettingsSectionHost> _sections = new();
     readonly FrameworkElement _legacyContent;
     bool _legacyWrapped;
 
     public SettingsPageHost(SettingsPageDefinition definition, SettingsSectionContext context,
                             FrameworkElement legacyContent = null)
+        : this(definition, context, legacyContent, scrollable: true)
+    {
+    }
+
+    /// <summary>
+    /// 固定页壳（阶段 2 M5，内容页专用）：内容自己管滚动时，页壳不再套
+    /// <c>ScrollViewer + StackPanel</c>，而是把可用高度原样交给 legacy 内容。
+    ///
+    /// 为什么不能沿用可滚动页壳：页级 StackPanel 沿竖直方向以无限高度测量子元素，
+    /// 卡片列表 Grid 的星号行会退化成 Auto——整张列表一次性展开、内层 <c>CardScroll</c>
+    /// 失去滚动，工具栏也跟着页一起滚走。固定页壳用一层 <see cref="Grid"/> 承接内容，
+    /// 让星号行继续拿到有界高度，内容页的滚动 / 工具栏位置才算“行为不变”。
+    /// 该模式只接受零分区页：有分区的页仍必须用可滚动页壳按 Order 混排。
+    /// </summary>
+    public SettingsPageHost(SettingsPageDefinition definition, SettingsSectionContext context,
+                            FrameworkElement legacyContent, bool scrollable)
     {
         if (definition is null) throw new ArgumentNullException(nameof(definition));
+        if (!scrollable && definition.Sections.Count > 0)
+            throw new ArgumentException("固定页壳只用于零分区页；有分区的页必须使用可滚动页壳。", nameof(definition));
         _context = context ?? throw new ArgumentNullException(nameof(context));
         _legacyContent = legacyContent;
 
@@ -45,16 +66,25 @@ internal sealed class SettingsPageHost : UserControl
         HorizontalContentAlignment = HorizontalAlignment.Stretch;
         VerticalContentAlignment = VerticalAlignment.Stretch;
 
-        // 几何与迁移前页签里的 ScrollViewer + StackPanel 完全一致（18/16/18/24），
-        // 换页壳不能让整个设置页位移。
-        _panel = new StackPanel { Margin = new Thickness(18, 16, 18, 24) };
-        Content = new ScrollViewer
+        if (scrollable)
         {
-            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
-            IsDeferredScrollingEnabled = false,
-            Content = _panel,
-        };
+            // 几何与迁移前页签里的 ScrollViewer + StackPanel 完全一致（18/16/18/24），
+            // 换页壳不能让整个设置页位移。
+            _panel = new StackPanel { Margin = new Thickness(18, 16, 18, 24) };
+            Content = new ScrollViewer
+            {
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+                IsDeferredScrollingEnabled = false,
+                Content = _panel,
+            };
+        }
+        else
+        {
+            // 单层 Grid：只做高度配平，不加页级边距、不包滚动（边距属于 legacy Grid 自己）。
+            _panel = new Grid();
+            Content = _panel;
+        }
 
         if (legacyContent is not null) _panel.Children.Add(legacyContent);
 
@@ -110,14 +140,18 @@ internal sealed class SettingsPageHost : UserControl
         foreach (FrameworkElement failure in failures) _panel.Children.Add(failure);
 
         // legacy 子树的样式只能等挂进窗口后才能解析（构造时还没有父级资源）。
-        Loaded += (sender, e) => EnsureLegacyWrapped();
+        // 固定页壳的内容是卡片列表 Grid（没有 SectionTitle 分组），不需要自动包裹。
+        if (scrollable) Loaded += (sender, e) => EnsureLegacyWrapped();
     }
 
     /// <summary>页内分区容器（测试 / 宿主定位用；普通与扁平分区按 Order 混排）。</summary>
     internal IReadOnlyList<ISettingsSectionHost> Sections => _sections;
 
-    /// <summary>页内容 StackPanel（测试检查 legacy 与模块的排列顺序）。</summary>
-    internal StackPanel Panel => _panel;
+    /// <summary>
+    /// 页内容面板（测试检查 legacy 与模块的排列顺序）：可滚动页壳是
+    /// <see cref="StackPanel"/>，固定页壳是承接高度的 <see cref="Grid"/>。
+    /// </summary>
+    internal Panel Panel => _panel;
 
     /// <summary>设置替换后的页级刷新：先重绑上下文，再刷新已创建分区。</summary>
     public void Reload(Settings settings)

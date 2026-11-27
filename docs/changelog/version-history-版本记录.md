@@ -1534,14 +1534,26 @@ P2 87 项与 P3 62 项覆盖玻璃线程、媒体状态机、文本布局、插�
   `IsLoaded` 状态；修正 palette 注释「前 8 行」错误（实际 8 行有原控件，但不在前 8 行）；主题预览缓存
   的隐藏释放统一走 `ReleaseThemePreviewCache`，主题分区不再实现 `ISettingsSectionTransientState`，
   避免同一份缓存被两条路径重复释放；`SettingsWindow.Appearance.cs` 注释「判脏」改「UiChanged」。
+- M5：内容页只换页壳，**卡片列表 / `CardEditor` / `Cards.cs` 逻辑不动、不新增分区**。
+  `SettingsSectionCatalog` 注册零分区页 `content`（Title 内容、图标 `\uE0FF` 与 XAML 内容页
+  `TabItem.Tag` 同源、Sections 空），目录顺序内容页第一；`SettingsWindow.xaml` 内容 TabItem
+  外壳换成 `ContentPageContent`，卡片列表 XAML 原样保留。
+  新增 `SettingsPageHost` 固定页壳（零分区专用）：不套页级 `ScrollViewer + StackPanel`，
+  否则竖直 StackPanel 以无限高度测量，卡片 Grid 的星号行会退化成 Auto——整张列表一次性展开、
+  内层 `CardScroll` 失去滚动、工具栏跟着页滚走。窗口用 `TryExtractLegacyTabContent`（M4b 抽出的
+  提取逻辑，M5 起穿透外层 `ContentControl`）取内层 StackPanel，再把唯一内容根 Grid 交给固定页壳；
+  结构不符记 Error 并保留原页；`_working is null` 时给可见占位。
+  `MigratedPages` 顺序固定为内容 → 外观 → 数据源 → 行为 → 热键，LoadUi / 保存后刷新 /
+  外观刷新 / 保存校验的页宿主遍历都包含零分区的 `_contentPage`（无副作用）。
+  验收：5 页设置页截图与改动前逐字节一致；内容页滚动 / 搜索 / 添加 / 删除 / 布局工具栏行为不变。
 
 ### 版本与验证
 
 - 宿主 **2.51.1**；账号卡 1.7.0，歌词 1.4.0，数据 1.2.0，音频 1.0.0。
-- `dotnet build -c Release` 0 警告 0 错误；`--selftest --isolated` 退出 0；TestRunner 153/153
-  （M4e 为 148 − 删除 2 + 新增 6 = 152，修复 round 1 新增 1）；
-  `dotnet format --verify-no-changes` 通过；空 catch 27/27；控件棘轮 1/0/0（外观页无裸 CheckBox，
-  剩余 1 处在内容页卡片编辑器模板，未随本轮迁移）。
+- `dotnet build -c Release` 0 警告 0 错误；`--selftest --isolated` 退出 0；TestRunner 162/162
+  （M4e + 修复为 153，M5 新增 9：目录零分区 / 固定页壳 / 提取穿透 / 页首 legacy / 页宿主顺序）；
+  `dotnet format --verify-no-changes` 通过；空 catch 27/27；控件棘轮 1/0/0（内容页卡片编辑器模板
+  的裸 CheckBox 未随本轮迁移）。
 - 截图：设置页 5 页 exit 0，M4c 后外观页与迁移前逐字节一致（默认 / 七种装饰纹样 / 等高线参数变化 /
   背景图选项展开 / 系统亚克力角处理灰掉 / 终末地·明日方舟·五菱三套外观包，13 种状态 × 页顶 / 滚到底 /
   1200 / 1600 / 2000 中段共 65 张）；M4c 修复再补「装饰折叠 + 纹样 = Contour」5 张，
@@ -1552,4 +1564,6 @@ P2 87 项与 P3 62 项覆盖玻璃线程、媒体状态机、文本布局、插�
   配色方案全量自定义）× 五页 × 页顶 / 1200 / 1600 / 2000 中段 / 滚到底共 150 张逐字节一致
   （中段用临时 `MIRRORPOND_SETTINGS_SCROLL_MID` 钩子，验收后删除，`git diff src/Ui/Screenshots.cs` 为空）；
   删除钩子并重新构建后，再拍 60 张页顶 / 页底同样逐字节一致。
+- M5 截图：`--screenshot-settings` 五页（内容 / 外观 / 数据源 / 行为 / 热键）改动前后各一张，
+  共 5 张逐字节一致；内容页含卡片列表与布局工具栏，验证固定页壳没有引入页级滚动或页边距位移。
 - 未真机验证：本轮只改 deferred scrolling 属性，实际鼠标拖拽滚动条需人工复核。

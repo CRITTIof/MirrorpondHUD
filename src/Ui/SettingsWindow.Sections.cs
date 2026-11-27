@@ -10,16 +10,23 @@ namespace MirrorpondHUD.Ui;
 /// 设置页分区容器接线（2.51.1 阶段 2）。
 ///
 /// 两套折叠逻辑共存：
-/// · legacy 页（内容）继续由 <see cref="SettingsLegacySections"/> 把 <c>SectionTitle</c> + 后续控件
-///   自动包成 Expander；
+/// · legacy 页（M5 起只剩内容页的卡片列表）继续由 <see cref="SettingsLegacySections"/> 把
+///   <c>SectionTitle</c> + 后续控件自动包成 Expander；
 /// · 已迁页的分区自己就是分区容器——普通分区 <see cref="SettingsSectionHost"/>（Expander），
 ///   扁平分区 <see cref="SettingsFlatSectionHost"/>（无外壳，body 直接平铺），页宿主不会再包它。
 /// 每迁完一页，就把该页的 XAML 内容换成 <c>ContentControl</c> 并在 <see cref="CreateSettingsPageHosts"/>
 /// 里挂上 <see cref="SettingsPageHost"/>；外观页 M4e 起 11 个分区全部迁完，不再有 legacy 子树。
+/// 内容页（M5）只换页壳：卡片列表仍是 XAML，页宿主用固定页壳接住它（不套分区契约）。
 /// 本文件只处理「哪些子树的折叠由谁负责」。
 /// </summary>
 public partial class SettingsWindow
 {
+    /// <summary>
+    /// 内容页宿主（阶段 2 M5）：零分区 + 固定页壳。卡片列表 / <see cref="CardEditor"/> 仍是 XAML，
+    /// 窗口构造时把内层 Grid 从 legacy 壳里摘出来交给它；页级 Reload / Validate 因此天然无副作用。
+    /// </summary>
+    SettingsPageHost _contentPage;
+
     /// <summary>行为页宿主；构造完成后才有值（模块的 CreateView 要读 LoadUi 克隆出的 _working）。</summary>
     SettingsPageHost _behaviorPage;
 
@@ -37,11 +44,12 @@ public partial class SettingsWindow
     SettingsPageHost _appearancePage;
 
     /// <summary>
-    /// 已迁移页宿主（保存前校验遍历用）。顺序固定为外观 → 数据源 → 行为 → 热键，与标签页顺序一致；
-    /// 未迁页（内容）还是 legacy XAML，不在这里，自然不参与分区校验。
+    /// 已迁移页宿主（保存前校验遍历用）。顺序固定为内容 → 外观 → 数据源 → 行为 → 热键，
+    /// 与标签页顺序一致；内容页是零分区页，遍历到它没有副作用。
     /// </summary>
     IEnumerable<SettingsPageHost> MigratedPages()
     {
+        if (_contentPage is not null) yield return _contentPage;
         if (_appearancePage is not null) yield return _appearancePage;
         if (_dataPage is not null) yield return _dataPage;
         if (_behaviorPage is not null) yield return _behaviorPage;
@@ -88,6 +96,12 @@ public partial class SettingsWindow
         if (_working is null)
         {
             // LoadUi 克隆失败时没有工作副本可读：给一个可见占位，不能让迁过去的页看起来是空白页。
+            ContentPageContent.Content = new TextBlock
+            {
+                Text = "设置副本不可用，卡片列表页壳无法加载（详情见日志）",
+                Margin = new Thickness(18, 16, 18, 0),
+                TextWrapping = TextWrapping.Wrap,
+            };
             BehaviorPageContent.Content = new TextBlock
             {
                 Text = "设置副本不可用，行为页分区内容无法加载（详情见日志）",
@@ -115,9 +129,19 @@ public partial class SettingsWindow
             return;
         }
 
-        // 四个页宿主共用同一份上下文：工作副本 / 明暗 / 外观令牌只有一个来源，
+        // 五个页宿主共用同一份上下文：工作副本 / 明暗 / 外观令牌只有一个来源，
         // 保存后页宿主 Reload 重绑的也是同一个对象。
         SettingsSectionContext context = CreateSectionContext();
+
+        SettingsPageDefinition content = SettingsSectionCatalog.Find(SettingsSectionCatalog.ContentPageId);
+        if (content is null)
+        {
+            Log.Warn("内容页分区目录缺失，内容页保持原卡片列表（页壳不迁移）");
+        }
+        else
+        {
+            CreateContentPageHost(content, context);
+        }
 
         SettingsPageDefinition appearance = SettingsSectionCatalog.Find(SettingsSectionCatalog.AppearancePageId);
         if (appearance is null)
@@ -167,6 +191,78 @@ public partial class SettingsWindow
         // 卡片动作面板已拆成同级扁平分区 hotkeys.cards，由页宿主按 Order 平铺在「全局」之后。
         _hotkeysPage = new SettingsPageHost(hotkeys, context, CreateHotkeysPageHint());
         HotkeysPageContent.Content = _hotkeysPage;
+    }
+
+    /// <summary>
+    /// 内容页固定页壳（阶段 2 M5）。卡片列表 / CardEditor 逻辑完全不动，只把 XAML 外的
+    /// legacy 壳换成 <see cref="SettingsPageHost"/>：
+    /// · 用 <see cref="TryExtractLegacyTabContent"/> 从内容 TabItem 里取出内层 StackPanel；
+    /// · 卡片列表 Grid 自带固定工具栏与内层 <c>CardScroll</c>，不能留在页级 StackPanel 里
+    ///   （竖直 StackPanel 以无限高度测量，星号行会退化成 Auto），所以把唯一子元素 Grid 交给固定页壳；
+    /// · 失败时保留原页壳并记 Error，不把卡片列表弄丢。
+    /// </summary>
+    void CreateContentPageHost(SettingsPageDefinition definition, SettingsSectionContext context)
+    {
+        if (Tabs.Items.Count == 0 || Tabs.Items[0] is not TabItem contentTab)
+        {
+            Log.Error("内容页标签缺失，无法提取卡片列表页壳；内容页保持原状");
+            return;
+        }
+
+        _contentPage = TryCreateContentPageHost(contentTab, ContentPageContent, definition, context);
+    }
+
+    /// <summary>
+    /// 内容页页壳接线的可测形态（构造时由 <see cref="CreateContentPageHost"/> 调用）：
+    /// 提取 legacy StackPanel → 取唯一内容根 Grid → 建固定页壳 → 换掉容器内容。
+    /// 返回 null 表示结构不符（已记 Error），容器保持原卡片列表不动。
+    /// </summary>
+    internal static SettingsPageHost TryCreateContentPageHost(TabItem contentTab, ContentControl container,
+                                                              SettingsPageDefinition definition,
+                                                              SettingsSectionContext context)
+    {
+        if (!TryExtractLegacyTabContent(contentTab, out StackPanel legacy))
+        {
+            Log.Error("内容页不是预期的 ScrollViewer + StackPanel 结构，无法提取卡片列表页壳；内容页保持原状");
+            return null;
+        }
+
+        // 固定页壳只接一个内容根：临时壳里的 Grid 才是页面本体，其余层在迁移完成后不再需要。
+        FrameworkElement pageContent = legacy;
+        if (legacy.Children.Count == 1 && legacy.Children[0] is FrameworkElement body)
+        {
+            legacy.Children.Clear();
+            pageContent = body;
+        }
+
+        var page = new SettingsPageHost(definition, context, pageContent, scrollable: false);
+        container.Content = page;
+        return page;
+    }
+
+    /// <summary>
+    /// 从 legacy 页 TabItem 里取出 <c>ScrollViewer</c> 的内层 <c>StackPanel</c>（阶段 2 M4a 的提取逻辑，
+    /// M4b 抽成静态方法以便 STA 测试直接验证成功 / 失败两种形状；M5 起页壳先包一层
+    /// <c>ContentControl</c>，这里一并穿透）。
+    ///
+    /// 一个元素只能有一个父级：先从 ScrollViewer 上摘下；页边距清零（可滚动页宿主自带 18,16,18,24，
+    /// 不清零会翻倍；内容页固定页壳由 legacy Grid 自己保留原边距，见 <see cref="CreateContentPageHost"/>）。
+    /// 结构不是预期时返回 false 且**不动原树**，调用方保留旧页。
+    /// </summary>
+    internal static bool TryExtractLegacyTabContent(TabItem tab, out StackPanel panel)
+    {
+        panel = null;
+        object content = tab?.Content;
+        // 页壳迁完后 TabItem.Content 是 ContentControl：穿透容器继续找 legacy 形状。
+        // ScrollViewer 本身也继承 ContentControl，这里必须排除，否则会把内层 StackPanel 当成外壳。
+        if (content is ContentControl shell and not ScrollViewer) content = shell.Content;
+        if (content is not ScrollViewer scroller || scroller.Content is not StackPanel inner)
+            return false;
+
+        scroller.Content = null;
+        inner.Margin = new Thickness(0);
+        panel = inner;
+        return true;
     }
 
     /// <summary>
@@ -237,6 +333,7 @@ public partial class SettingsWindow
     /// <summary>明暗 / 外观令牌变化时同步给页宿主（模块内部控件走 DynamicResource，不重建）。</summary>
     void SyncSectionAppearance()
     {
+        _contentPage?.UpdateAppearance(_settingsDark, _working?.Style);
         _appearancePage?.UpdateAppearance(_settingsDark, _working?.Style);
         _behaviorPage?.UpdateAppearance(_settingsDark, _working?.Style);
         _dataPage?.UpdateAppearance(_settingsDark, _working?.Style);

@@ -347,237 +347,249 @@
 
             <!-- ==================== 内容（卡片管理） ==================== -->
             <TabItem Header="内容" Tag="&#xE0FF;">
-                <Grid Margin="18,14,18,14">
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="*" />
-                    </Grid.RowDefinitions>
+                <ContentControl x:Name="ContentPageContent"
+                                HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch">
+                    <!-- 2.51.1 阶段 2(5/6)：内容页只换页壳，卡片列表 / CardEditor 逻辑不动。
+                         卡片列表 XAML 仍留在原处；保留 legacy 页统一的 ScrollViewer + StackPanel 形状，
+                         窗口构造时用 TryExtractLegacyTabContent 提取内层 Grid，再交给固定页壳
+                         （卡片列表自带 CardScroll，不能再套页级滚动）。 -->
+                    <ScrollViewer VerticalScrollBarVisibility="Disabled"
+                                  HorizontalScrollBarVisibility="Disabled">
+                        <StackPanel>
+                            <Grid Margin="18,14,18,14">
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="*" />
+                                </Grid.RowDefinitions>
 
-                    <!-- P-9：插件加载失败的可见入口（设置页顶部横幅）。 -->
-                    <Border x:Name="PluginErrorBanner" Grid.Row="0" Visibility="Collapsed"
-                            Background="{DynamicResource BadgeBg}" BorderBrush="{DynamicResource Danger}"
-                            BorderThickness="1" CornerRadius="6" Padding="10,7" Margin="0,0,0,10">
-                        <StackPanel Orientation="Horizontal">
-                            <TextBlock Text="&#xE1C4;" FontFamily="{StaticResource LucideFont}"
-                                       Foreground="{DynamicResource Danger}" VerticalAlignment="Center" />
-                            <TextBlock x:Name="PluginErrorText" Margin="8,0,0,0" TextWrapping="Wrap"
-                                       VerticalAlignment="Center" />
-                        </StackPanel>
-                    </Border>
-
-                    <Grid Grid.Row="1" Margin="0,0,0,12">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-
-                        <StackPanel Grid.Column="0" VerticalAlignment="Top">
-                            <StackPanel Orientation="Horizontal">
-                                <Button x:Name="AddCardButton" Click="AddCardClick" Padding="12,6"
-                                        ToolTip="选择一种卡片添加到列表末尾">
+                                <!-- P-9：插件加载失败的可见入口（设置页顶部横幅）。 -->
+                                <Border x:Name="PluginErrorBanner" Grid.Row="0" Visibility="Collapsed"
+                                        Background="{DynamicResource BadgeBg}" BorderBrush="{DynamicResource Danger}"
+                                        BorderThickness="1" CornerRadius="6" Padding="10,7" Margin="0,0,0,10">
                                     <StackPanel Orientation="Horizontal">
-                                        <TextBlock Text="&#xE13D;" FontFamily="{StaticResource LucideFont}" FontSize="15"
-                                                   Foreground="{DynamicResource Accent}" VerticalAlignment="Center" />
-                                        <TextBlock Text="添加卡片" Margin="7,0,0,0" VerticalAlignment="Center" />
+                                        <TextBlock Text="&#xE1C4;" FontFamily="{StaticResource LucideFont}"
+                                                   Foreground="{DynamicResource Danger}" VerticalAlignment="Center" />
+                                        <TextBlock x:Name="PluginErrorText" Margin="8,0,0,0" TextWrapping="Wrap"
+                                                   VerticalAlignment="Center" />
                                     </StackPanel>
-                                </Button>
-                            </StackPanel>
+                                </Border>
 
-                            <!-- P10：布局快照。只存顺序 / 常驻 / 热键 / 间距；不复制内容与凭据。 -->
-                            <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
-                                <TextBlock Text="布局" VerticalAlignment="Center" Margin="0,0,7,0" />
-                                <ComboBox x:Name="LayoutCombo" Width="150" VerticalAlignment="Center"
-                                          SelectionChanged="LayoutSelectionChanged"
-                                          ToolTip="已保存的卡片布局" />
-                                <Button x:Name="SaveLayoutButton" Content="保存布局" Padding="10,4" Margin="8,0,0,0"
-                                        Click="SaveLayoutClick"
-                                        ToolTip="把当前卡片顺序 / 常驻 / 热键 / 间距存为新布局" />
-                                <Button x:Name="ApplyLayoutButton" Content="恢复布局" Padding="10,4" Margin="6,0,0,0"
-                                        Click="ApplyLayoutClick" IsEnabled="False"
-                                        ToolTip="把选中布局应用到当前卡片（不增删卡片，不改内容与凭据）" />
-                                <Button x:Name="DeleteLayoutButton" Content="删除布局" Padding="10,4" Margin="6,0,0,0"
-                                        Click="DeleteLayoutClick" IsEnabled="False"
-                                        ToolTip="删除选中布局" />
-                            </StackPanel>
-                            <TextBlock Style="{StaticResource Hint}" Margin="0,6,0,0" TextWrapping="Wrap"
-                                       Text="布局只保存顺序 / 常驻 / 热键 / 间距，不复制卡片内容与账号凭据。" />
-                        </StackPanel>
+                                <Grid Grid.Row="1" Margin="0,0,0,12">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
 
-                        <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top">
-                            <TextBlock Text="&#xE151;" FontFamily="{StaticResource LucideFont}" FontSize="14"
-                                       Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center" Margin="0,0,7,0" />
-                            <TextBox x:Name="SearchBox" Width="200" TextChanged="SearchBoxTextChanged"
-                                     ToolTip="按卡片名称 / 类型筛选" />
-                        </StackPanel>
-                    </Grid>
-
-                    <Grid Grid.Row="2">
-                        <ScrollViewer x:Name="CardScroll" VerticalScrollBarVisibility="Auto"
-                                      HorizontalScrollBarVisibility="Disabled" Padding="0,0,6,0"
-                                      ScrollViewer.IsDeferredScrollingEnabled="False">
-                            <ItemsControl x:Name="CardList"
-                                          AllowDrop="True"
-                                          DragOver="CardListDragOver"
-                                          DragLeave="CardListDragLeave"
-                                          Drop="CardListDrop">
-                                <ItemsControl.ItemTemplate>
-                                    <DataTemplate>
-                                        <Border Background="{DynamicResource CardBg}"
-                                                BorderBrush="{DynamicResource BorderSoft}"
-                                                BorderThickness="1" CornerRadius="{DynamicResource SettingsCardRadius}" Margin="0,0,0,10">
-                                            <StackPanel>
-                                                <!-- 标题栏：图标 + 名称 + 常驻/热键摘要；右侧移动 / 删除 / 展开 -->
-                                                <Border x:Name="CardHeader" Tag="CardHeader" Background="{DynamicResource HeaderBg}" BorderBrush="{DynamicResource HeaderBorder}" BorderThickness="0,0,0,1"
-                                                        CornerRadius="{Binding HeaderCorner}" Padding="12,7"
-                                                        MouseLeftButtonDown="CardHeaderClick">
-                                                    <Grid>
-                                                        <StackPanel Orientation="Horizontal">
-                                                            <TextBlock Text="&#xE0EB;"
-                                                                       FontFamily="{StaticResource LucideFont}"
-                                                                       FontSize="13" Foreground="{DynamicResource TextSecondary}"
-                                                                       Margin="0,0,7,0" VerticalAlignment="Center"
-                                                                       Cursor="SizeNS" ToolTip="按住左侧六点拖动排序"
-                                                                       Tag="{Binding}"
-                                                                       PreviewMouseLeftButtonDown="CardDragHandleDown"
-                                                                       PreviewMouseMove="CardDragHandleMove"
-                                                                       PreviewMouseLeftButtonUp="CardDragHandleUp" />
-                                                            <TextBlock Text="{Binding Icon}"
-                                                                       FontFamily="{StaticResource LucideFont}"
-                                                                       FontSize="16" Foreground="{DynamicResource Accent}"
-                                                                       VerticalAlignment="Center" />
-                                                            <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold"
-                                                                       Margin="8,0,0,0" VerticalAlignment="Center" />
-                                                            <Border Background="{DynamicResource BadgeBg}" CornerRadius="9" Padding="8,1"
-                                                                    Margin="10,0,0,0" VerticalAlignment="Center">
-                                                                <TextBlock Text="{Binding Summary}" FontSize="11"
-                                                                           Foreground="{DynamicResource TextSecondary}" />
-                                                            </Border>
-                                                        </StackPanel>
-
-                                                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                                                            <Button Style="{StaticResource IconButton}" Tag="{Binding}"
-                                                                    Click="DuplicateCardClick" ToolTip="复制这张卡片">
-                                                                <TextBlock Text="&#xE09E;"
-                                                                           FontFamily="{StaticResource LucideFont}"
-                                                                           FontSize="14" />
-                                                            </Button>
-                                                            <Button Style="{StaticResource IconButton}" Tag="{Binding}"
-                                                                    Click="MoveCardClick" ToolTip="调整显示顺序">
-                                                                <TextBlock Text="&#xE0EB;"
-                                                                           FontFamily="{StaticResource LucideFont}"
-                                                                           FontSize="14" />
-                                                            </Button>
-                                                            <Button Style="{StaticResource IconButton}" Tag="{Binding}"
-                                                                    Click="DeleteCardClick" ToolTip="删除这张卡片">
-                                                                <TextBlock Text="&#xE18E;"
-                                                                           FontFamily="{StaticResource LucideFont}"
-                                                                           FontSize="14" />
-                                                            </Button>
-                                                            <Button Style="{StaticResource IconButton}" Tag="{Binding}"
-                                                                    Click="ToggleCardClick" ToolTip="展开 / 折叠">
-                                                                <Path Data="M0,0 L5,5 L10,0" Stroke="{DynamicResource TextSecondary}"
-                                                                      StrokeThickness="1.6" VerticalAlignment="Center">
-                                                                    <Path.RenderTransform>
-                                                                        <RotateTransform Angle="{Binding ChevronAngle}"
-                                                                                         CenterX="5" CenterY="3" />
-                                                                    </Path.RenderTransform>
-                                                                </Path>
-                                                            </Button>
-                                                        </StackPanel>
-                                                    </Grid>
-                                                </Border>
-
-                                                <!-- 设置项 -->
-                                                <StackPanel x:Name="CardBodyPanel" Visibility="{Binding BodyVisibility}" Margin="14,10,14,14">
-                                                    <Grid Margin="0,0,0,10">
-                                                        <Grid.ColumnDefinitions>
-                                                            <ColumnDefinition Width="88" />
-                                                            <ColumnDefinition Width="*" />
-                                                            <ColumnDefinition Width="Auto" />
-                                                        </Grid.ColumnDefinitions>
-                                                        <TextBlock Text="名称" VerticalAlignment="Center" />
-                                                        <TextBox Grid.Column="1" Margin="0,0,20,0"
-                                                                 Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}" />
-                                                        <CheckBox Grid.Column="2" Content="常驻"
-                                                                  IsChecked="{Binding Resident}"
-                                                                  IsEnabled="{Binding ResidentEnabled}"
-                                                                  VerticalAlignment="Center"
-                                                                  ToolTip="常驻：叠层显示时一直在屏幕上；关闭后需要用呼出热键打开" />
-                                                    </Grid>
-
-                                                    <Grid Margin="0,0,0,10">
-                                                        <Grid.ColumnDefinitions>
-                                                            <ColumnDefinition Width="88" />
-                                                            <ColumnDefinition Width="*" />
-                                                            <ColumnDefinition Width="Auto" />
-                                                        </Grid.ColumnDefinitions>
-                                                        <TextBlock Text="呼出热键" VerticalAlignment="Center" />
-                                                        <StackPanel Grid.Column="1" Orientation="Horizontal">
-                                                            <TextBox Width="150" HorizontalAlignment="Left"
-                                                                     Text="{Binding Hotkey, Mode=OneWay}"
-                                                                     IsReadOnly="True"
-                                                                     IsEnabled="{Binding HotkeyEnabled}"
-                                                                     ToolTip="点这里后直接按组合键；Esc 或「清空」清除"
-                                                                     PreviewKeyDown="CardHotkeyPreviewKeyDown" />
-                                                            <Button Content="清空" Margin="8,0,0,0" Padding="10,2"
-                                                                    VerticalAlignment="Center" Click="ClearCardHotkeyClick"
-                                                                    ToolTip="清除这张卡片的呼出热键" />
-                                                        </StackPanel>
-                                                        <StackPanel Grid.Column="2" Orientation="Horizontal">
-                                                            <TextBlock Text="与上方卡片间距" VerticalAlignment="Center"
-                                                                       Margin="0,0,8,0" />
-                                                            <Slider Width="140" Minimum="0" Maximum="120"
-                                                                    Value="{Binding Spacing}"
-                                                                    IsEnabled="{Binding SpacingEnabled}" />
-                                                            <TextBlock Text="{Binding SpacingText}" Width="28"
-                                                                       TextAlignment="Right" VerticalAlignment="Center"
-                                                                       Margin="6,0,0,0" />
-                                                        </StackPanel>
-                                                    </Grid>
-
-                                                    <StackPanel Visibility="{Binding PresetVisibility}" Orientation="Horizontal" Margin="0,4,0,8">
-                                                        <TextBlock Text="预设" VerticalAlignment="Center" Margin="0,0,10,0" />
-                                                        <ComboBox Width="200"
-                                                                  ItemsSource="{Binding PresetItems}"
-                                                                  SelectedIndex="{Binding PresetIndex}" />
-                                                    </StackPanel>
-
-                                                    <StackPanel Visibility="{Binding ContentVisibility}">
-                                                        <TextBlock Text="内容" Style="{StaticResource Hint}" Margin="0,2,0,6" />
-                                                        <TextBox x:Name="ContentBox" Style="{StaticResource CodeBox}" Height="90"
-                                                                 Text="{Binding Content, UpdateSourceTrigger=PropertyChanged}"
-                                                                 AcceptsReturn="True" AcceptsTab="False" />
-                                                        <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
-                                                            <ComboBox x:Name="TokenCombo" Width="270"
-                                                                      ItemsSource="{Binding Tokens}"
-                                                                      DisplayMemberPath="Display"
-                                                                      Tag="{Binding ElementName=ContentBox}"
-                                                                      SelectionChanged="InsertTokenClick" />
-                                                            <TextBlock Text="选择占位符插入到光标处" Style="{StaticResource Hint}"
-                                                                       Margin="10,0,0,0" VerticalAlignment="Center" />
-                                                        </StackPanel>
-                                                    </StackPanel>
-
-                                                    <!-- 卡片自己的设置（命令行工具等）：由模块提供，宿主只摆位置。
-                                                         折叠时 CardEditor.SettingsSection 返回 null 且不创建，
-                                                         展开时才由属性通知实化插件区块（评审 P1-01 / P1-04）。 -->
-                                                    <ContentControl Content="{Binding SettingsSection}"
-                                                                    Visibility="{Binding SettingsSectionVisibility}" />
-
+                                    <StackPanel Grid.Column="0" VerticalAlignment="Top">
+                                        <StackPanel Orientation="Horizontal">
+                                            <Button x:Name="AddCardButton" Click="AddCardClick" Padding="12,6"
+                                                    ToolTip="选择一种卡片添加到列表末尾">
+                                                <StackPanel Orientation="Horizontal">
+                                                    <TextBlock Text="&#xE13D;" FontFamily="{StaticResource LucideFont}" FontSize="15"
+                                                               Foreground="{DynamicResource Accent}" VerticalAlignment="Center" />
+                                                    <TextBlock Text="添加卡片" Margin="7,0,0,0" VerticalAlignment="Center" />
                                                 </StackPanel>
-                                            </StackPanel>
-                                        </Border>
-                                    </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                            </ItemsControl>
-                        </ScrollViewer>
+                                            </Button>
+                                        </StackPanel>
 
-                        <TextBlock x:Name="EmptyHint" Text="没有匹配的卡片" Style="{StaticResource Hint}"
-                                   HorizontalAlignment="Center" VerticalAlignment="Center"
-                                   Visibility="Collapsed" />
-                    </Grid>
-                </Grid>
+                                        <!-- P10：布局快照。只存顺序 / 常驻 / 热键 / 间距；不复制内容与凭据。 -->
+                                        <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                                            <TextBlock Text="布局" VerticalAlignment="Center" Margin="0,0,7,0" />
+                                            <ComboBox x:Name="LayoutCombo" Width="150" VerticalAlignment="Center"
+                                                      SelectionChanged="LayoutSelectionChanged"
+                                                      ToolTip="已保存的卡片布局" />
+                                            <Button x:Name="SaveLayoutButton" Content="保存布局" Padding="10,4" Margin="8,0,0,0"
+                                                    Click="SaveLayoutClick"
+                                                    ToolTip="把当前卡片顺序 / 常驻 / 热键 / 间距存为新布局" />
+                                            <Button x:Name="ApplyLayoutButton" Content="恢复布局" Padding="10,4" Margin="6,0,0,0"
+                                                    Click="ApplyLayoutClick" IsEnabled="False"
+                                                    ToolTip="把选中布局应用到当前卡片（不增删卡片，不改内容与凭据）" />
+                                            <Button x:Name="DeleteLayoutButton" Content="删除布局" Padding="10,4" Margin="6,0,0,0"
+                                                    Click="DeleteLayoutClick" IsEnabled="False"
+                                                    ToolTip="删除选中布局" />
+                                        </StackPanel>
+                                        <TextBlock Style="{StaticResource Hint}" Margin="0,6,0,0" TextWrapping="Wrap"
+                                                   Text="布局只保存顺序 / 常驻 / 热键 / 间距，不复制卡片内容与账号凭据。" />
+                                    </StackPanel>
+
+                                    <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top">
+                                        <TextBlock Text="&#xE151;" FontFamily="{StaticResource LucideFont}" FontSize="14"
+                                                   Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center" Margin="0,0,7,0" />
+                                        <TextBox x:Name="SearchBox" Width="200" TextChanged="SearchBoxTextChanged"
+                                                 ToolTip="按卡片名称 / 类型筛选" />
+                                    </StackPanel>
+                                </Grid>
+
+                                <Grid Grid.Row="2">
+                                    <ScrollViewer x:Name="CardScroll" VerticalScrollBarVisibility="Auto"
+                                                  HorizontalScrollBarVisibility="Disabled" Padding="0,0,6,0"
+                                                  ScrollViewer.IsDeferredScrollingEnabled="False">
+                                        <ItemsControl x:Name="CardList"
+                                                      AllowDrop="True"
+                                                      DragOver="CardListDragOver"
+                                                      DragLeave="CardListDragLeave"
+                                                      Drop="CardListDrop">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <Border Background="{DynamicResource CardBg}"
+                                                            BorderBrush="{DynamicResource BorderSoft}"
+                                                            BorderThickness="1" CornerRadius="{DynamicResource SettingsCardRadius}" Margin="0,0,0,10">
+                                                        <StackPanel>
+                                                            <!-- 标题栏：图标 + 名称 + 常驻/热键摘要；右侧移动 / 删除 / 展开 -->
+                                                            <Border x:Name="CardHeader" Tag="CardHeader" Background="{DynamicResource HeaderBg}" BorderBrush="{DynamicResource HeaderBorder}" BorderThickness="0,0,0,1"
+                                                                    CornerRadius="{Binding HeaderCorner}" Padding="12,7"
+                                                                    MouseLeftButtonDown="CardHeaderClick">
+                                                                <Grid>
+                                                                    <StackPanel Orientation="Horizontal">
+                                                                        <TextBlock Text="&#xE0EB;"
+                                                                                   FontFamily="{StaticResource LucideFont}"
+                                                                                   FontSize="13" Foreground="{DynamicResource TextSecondary}"
+                                                                                   Margin="0,0,7,0" VerticalAlignment="Center"
+                                                                                   Cursor="SizeNS" ToolTip="按住左侧六点拖动排序"
+                                                                                   Tag="{Binding}"
+                                                                                   PreviewMouseLeftButtonDown="CardDragHandleDown"
+                                                                                   PreviewMouseMove="CardDragHandleMove"
+                                                                                   PreviewMouseLeftButtonUp="CardDragHandleUp" />
+                                                                        <TextBlock Text="{Binding Icon}"
+                                                                                   FontFamily="{StaticResource LucideFont}"
+                                                                                   FontSize="16" Foreground="{DynamicResource Accent}"
+                                                                                   VerticalAlignment="Center" />
+                                                                        <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold"
+                                                                                   Margin="8,0,0,0" VerticalAlignment="Center" />
+                                                                        <Border Background="{DynamicResource BadgeBg}" CornerRadius="9" Padding="8,1"
+                                                                                Margin="10,0,0,0" VerticalAlignment="Center">
+                                                                            <TextBlock Text="{Binding Summary}" FontSize="11"
+                                                                                       Foreground="{DynamicResource TextSecondary}" />
+                                                                        </Border>
+                                                                    </StackPanel>
+
+                                                                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                                                        <Button Style="{StaticResource IconButton}" Tag="{Binding}"
+                                                                                Click="DuplicateCardClick" ToolTip="复制这张卡片">
+                                                                            <TextBlock Text="&#xE09E;"
+                                                                                       FontFamily="{StaticResource LucideFont}"
+                                                                                       FontSize="14" />
+                                                                        </Button>
+                                                                        <Button Style="{StaticResource IconButton}" Tag="{Binding}"
+                                                                                Click="MoveCardClick" ToolTip="调整显示顺序">
+                                                                            <TextBlock Text="&#xE0EB;"
+                                                                                       FontFamily="{StaticResource LucideFont}"
+                                                                                       FontSize="14" />
+                                                                        </Button>
+                                                                        <Button Style="{StaticResource IconButton}" Tag="{Binding}"
+                                                                                Click="DeleteCardClick" ToolTip="删除这张卡片">
+                                                                            <TextBlock Text="&#xE18E;"
+                                                                                       FontFamily="{StaticResource LucideFont}"
+                                                                                       FontSize="14" />
+                                                                        </Button>
+                                                                        <Button Style="{StaticResource IconButton}" Tag="{Binding}"
+                                                                                Click="ToggleCardClick" ToolTip="展开 / 折叠">
+                                                                            <Path Data="M0,0 L5,5 L10,0" Stroke="{DynamicResource TextSecondary}"
+                                                                                  StrokeThickness="1.6" VerticalAlignment="Center">
+                                                                                <Path.RenderTransform>
+                                                                                    <RotateTransform Angle="{Binding ChevronAngle}"
+                                                                                                     CenterX="5" CenterY="3" />
+                                                                                </Path.RenderTransform>
+                                                                            </Path>
+                                                                        </Button>
+                                                                    </StackPanel>
+                                                                </Grid>
+                                                            </Border>
+
+                                                            <!-- 设置项 -->
+                                                            <StackPanel x:Name="CardBodyPanel" Visibility="{Binding BodyVisibility}" Margin="14,10,14,14">
+                                                                <Grid Margin="0,0,0,10">
+                                                                    <Grid.ColumnDefinitions>
+                                                                        <ColumnDefinition Width="88" />
+                                                                        <ColumnDefinition Width="*" />
+                                                                        <ColumnDefinition Width="Auto" />
+                                                                    </Grid.ColumnDefinitions>
+                                                                    <TextBlock Text="名称" VerticalAlignment="Center" />
+                                                                    <TextBox Grid.Column="1" Margin="0,0,20,0"
+                                                                             Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}" />
+                                                                    <CheckBox Grid.Column="2" Content="常驻"
+                                                                              IsChecked="{Binding Resident}"
+                                                                              IsEnabled="{Binding ResidentEnabled}"
+                                                                              VerticalAlignment="Center"
+                                                                              ToolTip="常驻：叠层显示时一直在屏幕上；关闭后需要用呼出热键打开" />
+                                                                </Grid>
+
+                                                                <Grid Margin="0,0,0,10">
+                                                                    <Grid.ColumnDefinitions>
+                                                                        <ColumnDefinition Width="88" />
+                                                                        <ColumnDefinition Width="*" />
+                                                                        <ColumnDefinition Width="Auto" />
+                                                                    </Grid.ColumnDefinitions>
+                                                                    <TextBlock Text="呼出热键" VerticalAlignment="Center" />
+                                                                    <StackPanel Grid.Column="1" Orientation="Horizontal">
+                                                                        <TextBox Width="150" HorizontalAlignment="Left"
+                                                                                 Text="{Binding Hotkey, Mode=OneWay}"
+                                                                                 IsReadOnly="True"
+                                                                                 IsEnabled="{Binding HotkeyEnabled}"
+                                                                                 ToolTip="点这里后直接按组合键；Esc 或「清空」清除"
+                                                                                 PreviewKeyDown="CardHotkeyPreviewKeyDown" />
+                                                                        <Button Content="清空" Margin="8,0,0,0" Padding="10,2"
+                                                                                VerticalAlignment="Center" Click="ClearCardHotkeyClick"
+                                                                                ToolTip="清除这张卡片的呼出热键" />
+                                                                    </StackPanel>
+                                                                    <StackPanel Grid.Column="2" Orientation="Horizontal">
+                                                                        <TextBlock Text="与上方卡片间距" VerticalAlignment="Center"
+                                                                                   Margin="0,0,8,0" />
+                                                                        <Slider Width="140" Minimum="0" Maximum="120"
+                                                                                Value="{Binding Spacing}"
+                                                                                IsEnabled="{Binding SpacingEnabled}" />
+                                                                        <TextBlock Text="{Binding SpacingText}" Width="28"
+                                                                                   TextAlignment="Right" VerticalAlignment="Center"
+                                                                                   Margin="6,0,0,0" />
+                                                                    </StackPanel>
+                                                                </Grid>
+
+                                                                <StackPanel Visibility="{Binding PresetVisibility}" Orientation="Horizontal" Margin="0,4,0,8">
+                                                                    <TextBlock Text="预设" VerticalAlignment="Center" Margin="0,0,10,0" />
+                                                                    <ComboBox Width="200"
+                                                                              ItemsSource="{Binding PresetItems}"
+                                                                              SelectedIndex="{Binding PresetIndex}" />
+                                                                </StackPanel>
+
+                                                                <StackPanel Visibility="{Binding ContentVisibility}">
+                                                                    <TextBlock Text="内容" Style="{StaticResource Hint}" Margin="0,2,0,6" />
+                                                                    <TextBox x:Name="ContentBox" Style="{StaticResource CodeBox}" Height="90"
+                                                                             Text="{Binding Content, UpdateSourceTrigger=PropertyChanged}"
+                                                                             AcceptsReturn="True" AcceptsTab="False" />
+                                                                    <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+                                                                        <ComboBox x:Name="TokenCombo" Width="270"
+                                                                                  ItemsSource="{Binding Tokens}"
+                                                                                  DisplayMemberPath="Display"
+                                                                                  Tag="{Binding ElementName=ContentBox}"
+                                                                                  SelectionChanged="InsertTokenClick" />
+                                                                        <TextBlock Text="选择占位符插入到光标处" Style="{StaticResource Hint}"
+                                                                                   Margin="10,0,0,0" VerticalAlignment="Center" />
+                                                                    </StackPanel>
+                                                                </StackPanel>
+
+                                                                <!-- 卡片自己的设置（命令行工具等）：由模块提供，宿主只摆位置。
+                                                                     折叠时 CardEditor.SettingsSection 返回 null 且不创建，
+                                                                     展开时才由属性通知实化插件区块（评审 P1-01 / P1-04）。 -->
+                                                                <ContentControl Content="{Binding SettingsSection}"
+                                                                                Visibility="{Binding SettingsSectionVisibility}" />
+
+                                                            </StackPanel>
+                                                        </StackPanel>
+                                                    </Border>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </ScrollViewer>
+
+                                    <TextBlock x:Name="EmptyHint" Text="没有匹配的卡片" Style="{StaticResource Hint}"
+                                               HorizontalAlignment="Center" VerticalAlignment="Center"
+                                               Visibility="Collapsed" />
+                                </Grid>
+                            </Grid>
+                        </StackPanel>
+                    </ScrollViewer>
+                </ContentControl>
             </TabItem>
 
             <!-- ==================== 外观 ==================== -->

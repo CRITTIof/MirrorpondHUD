@@ -43,6 +43,7 @@ public partial class SettingsWindow
             BeginDataDeviceEnumeration();
             // 已创建的分区跟随新的工作副本 / 外观令牌；首次构造时页宿主还没创建，由 CreateSettingsPageHosts 读取。
             SyncSectionAppearance();
+            _contentPage?.Reload(_working);
             _appearancePage?.Reload(_working);
             _behaviorPage?.Reload(_working);
             _dataPage?.Reload(_working);

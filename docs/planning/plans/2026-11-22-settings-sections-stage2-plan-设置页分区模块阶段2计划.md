@@ -100,6 +100,15 @@
 ### M5 内容页外壳
 
 - 卡片列表保持 `CardEditor`；只把页壳换成 `SettingsPageHost`，不强行套分区契约。
+- **已完成 M5**：目录注册零分区页 `content`（Title 内容 / IconGlyph 与 XAML 内容页 Tag 同源 /
+  Sections 空，目录顺序第一）；`SettingsWindow.xaml` 内容 TabItem 外壳换成 `ContentPageContent`，
+  卡片列表 / `CardEditor` / `Cards.cs` 逻辑不动。内容页页壳用 `SettingsPageHost` 固定模式：
+  不套页级 `ScrollViewer + StackPanel`（竖直 StackPanel 的无限高度会把卡片 Grid 星号行压成 Auto），
+  窗口用 `TryExtractLegacyTabContent`（穿透外层 `ContentControl`）取出 legacy 内层 StackPanel，
+  再把唯一内容根 Grid 交给固定页壳；失败保留原页并记 Error，`_working is null` 给可见占位。
+  `MigratedPages` 与 LoadUi / 保存后刷新 / 外观刷新 / 保存校验遍历顺序为内容 → 外观 → 数据源 →
+  行为 → 热键（零分区无副作用）。验收：5 页截图与改动前逐字节一致，内容页滚动 / 搜索 / 添加 /
+  删除 / 布局工具栏行为不变。
 
 ### M6 门禁/文档/AOCI
 
