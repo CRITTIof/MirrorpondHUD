@@ -194,6 +194,8 @@ public sealed class SettingsSectionsTests
 
         // 目录顺序即标签页顺序：内容页在第 0 位。
         Assert.Same(page, SettingsSectionCatalog.Pages[0]);
+        Assert.Equal(new[] { "content", "appearance", "data", "behavior", "hotkeys" },
+            SettingsSectionCatalog.Pages.Select(p => p.Id));
     }
 
     [Fact]

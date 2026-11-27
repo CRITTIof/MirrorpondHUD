@@ -45,8 +45,8 @@ public partial class SettingsWindow
             SyncSectionAppearance();
             _contentPage?.Reload(_working);
             _appearancePage?.Reload(_working);
-            _behaviorPage?.Reload(_working);
             _dataPage?.Reload(_working);
+            _behaviorPage?.Reload(_working);
             _hotkeysPage?.Reload(_working);
             // 分区重新读过快照：安排后台回填并补失败提示（旧 LoadUi 的 Fill* + 失败位就是这一步）。
             RestartDataDeviceSnapshots();

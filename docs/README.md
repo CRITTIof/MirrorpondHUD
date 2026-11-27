@@ -80,6 +80,7 @@
 - [并行审阅方法设计（2026-11-14）](planning/specs/2026-11-14-parallel-review-method-design-并行审阅方法设计.md)
 - [设置页控件模块化设计（2026-11-21）](planning/specs/2026-11-21-settings-control-modularization-design-设置页控件模块化设计.md)
 - [设置页控件套件实施计划（2026-11-21）](planning/plans/2026-11-21-settings-control-kit-plan-设置页控件套件实施计划.md)
+- [设置页分区模块阶段2计划（2026-11-22）](planning/plans/2026-11-22-settings-sections-stage2-plan-设置页分区模块阶段2计划.md)
 
 ## 版本记录
 

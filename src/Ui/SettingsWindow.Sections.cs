@@ -155,17 +155,6 @@ public partial class SettingsWindow
             AppearancePageContent.Content = _appearancePage;
         }
 
-        SettingsPageDefinition behavior = SettingsSectionCatalog.Find(SettingsSectionCatalog.BehaviorPageId);
-        if (behavior is null)
-        {
-            Log.Warn("行为页分区目录缺失，行为页保持空白容器（未回退到旧 XAML）");
-        }
-        else
-        {
-            _behaviorPage = new SettingsPageHost(behavior, context);
-            BehaviorPageContent.Content = _behaviorPage;
-        }
-
         SettingsPageDefinition data = SettingsSectionCatalog.Find(SettingsSectionCatalog.DataPageId);
         if (data is null)
         {
@@ -178,6 +167,17 @@ public partial class SettingsWindow
             DataPageContent.Content = _dataPage;
             // 分区已读当前快照：此时再启动「稍后回填」泵，冷缓存占位不会被永远留在界面上。
             HookDataPageSnapshots();
+        }
+
+        SettingsPageDefinition behavior = SettingsSectionCatalog.Find(SettingsSectionCatalog.BehaviorPageId);
+        if (behavior is null)
+        {
+            Log.Warn("行为页分区目录缺失，行为页保持空白容器（未回退到旧 XAML）");
+        }
+        else
+        {
+            _behaviorPage = new SettingsPageHost(behavior, context);
+            BehaviorPageContent.Content = _behaviorPage;
         }
 
         SettingsPageDefinition hotkeys = SettingsSectionCatalog.Find(SettingsSectionCatalog.HotkeysPageId);
@@ -335,8 +335,8 @@ public partial class SettingsWindow
     {
         _contentPage?.UpdateAppearance(_settingsDark, _working?.Style);
         _appearancePage?.UpdateAppearance(_settingsDark, _working?.Style);
-        _behaviorPage?.UpdateAppearance(_settingsDark, _working?.Style);
         _dataPage?.UpdateAppearance(_settingsDark, _working?.Style);
+        _behaviorPage?.UpdateAppearance(_settingsDark, _working?.Style);
         _hotkeysPage?.UpdateAppearance(_settingsDark, _working?.Style);
     }
 

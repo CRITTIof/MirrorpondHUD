@@ -2,7 +2,6 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
-        xmlns:ui="clr-namespace:MirrorpondHUD.Ui.Controls;assembly=MirrorpondHUD.UiKit"
         Title="镜潭一览 · 设置" Width="1120" Height="820" MinWidth="1000" MinHeight="700"
         WindowStyle="None" ResizeMode="CanResize"
         AllowsTransparency="False"
@@ -594,7 +593,7 @@
 
             <!-- ==================== 外观 ==================== -->
             <TabItem Header="外观" Tag="&#xE1DD;">
-                <!-- 2.51.1 阶段 2(6/6)：外观页 11 个分区全部迁到 src/Ui/Settings/Sections/，
+                <!-- 2.51.1 阶段 2(5/6)：外观页 11 个分区全部迁到 src/Ui/Settings/Sections/，
                      顺序为「主题」10 /「配色方案」11 /「卡片」12 /「文字」15 /「CLI」20 /
                      「背景」30 /「装饰」40 /「等高线」50 /「动效」60 /「终末地视觉」70 /「高级」90。
                      页宿主自己就是 ScrollViewer + StackPanel，这里只留一个容器，不再有 legacy XAML。 -->

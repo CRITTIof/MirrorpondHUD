@@ -35,8 +35,8 @@ internal static class SettingsSectionCatalog
         // 顺序即导航扩展顺序，与标签页一致（内容 / 外观 / 数据源 / 行为 / 热键）。
         CreateContentPage(),
         CreateAppearancePage(),
-        CreateBehaviorPage(),
         CreateDataPage(),
+        CreateBehaviorPage(),
         CreateHotkeysPage(),
     };
 
