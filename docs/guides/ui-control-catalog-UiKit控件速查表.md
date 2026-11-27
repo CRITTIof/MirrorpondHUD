@@ -97,17 +97,17 @@
 
 | 部件 | Style key | 默认位置 | 外观包可定制¹ | 几何归属 |
 | --- | --- | --- | --- | --- |
-| 页容器 | `SettingsPageShell` | `Theme.xaml:693` | 背景、内边距（阶段 2 生效） | 页面留白由页面代码给 |
-| 分区容器 | `SettingsSection` | `Theme.xaml:135` | —（阶段 2 生效；recipe 不覆盖，标题走 `SectionTitleStyle`，容器模板留给后续分区模块） | 分区间距固定 |
+| 页容器 | `SettingsPageShell` | `Theme.xaml:693` | 背景、内边距（预留 key） | 页面留白由页面代码给 |
+| 分区容器 | `SettingsSection` | `Theme.xaml:135` | 标题样式（分区宿主消费；recipe 不覆盖容器几何） | 分区间距固定 |
 | 表单行 | `SettingsFormRow` | `Theme.xaml:211` | 背景、边框 | `Profile.RowSpacing` |
 | 表单标签 | `SettingsFormLabel` | `Theme.xaml:216` | 字体族、前景 | `Profile.LabelWidth` / `LabelFontSize` |
 | 行内提示 | `SettingsFormHint` | `Theme.xaml:225` | 字体族、颜色 | `Profile.HintIndent`；间距按 `HintSpacing` 主模式、例外逐行覆盖 |
-| 复选框 | `SettingsCheckBox` | `Theme.xaml:669` | 方框模板、勾选/禁用态（阶段 2 生效；当前由 `CardToggle` 兜底读取） | 默认 15×15、圆角 2 |
-| 文本输入 | `SettingsTextInput` | `Theme.xaml:671` | TextBox 模板、内边距（阶段 2 生效） | 行内宽度由 `CardSettingsForm` 给 |
-| 下拉 | `SettingsSelect` | `Theme.xaml:673` | ComboBox 模板、弹层（阶段 2 生效） | 同上 |
-| 数字输入 | `SettingsNumber` | `Theme.xaml:676` | 输入框模板（阶段 2 生效） | 同上 |
-| 滑杆 | `SettingsSlider` | `Theme.xaml:678` | 轨道、Thumb、刻度（阶段 2 生效） | 同上 |
-| 分段选择 | `SettingsSegmented` | `Theme.xaml:681` | 按钮组、选中态（阶段 2 生效） | 同上 |
+| 复选框 | `SettingsCheckBox` | `Theme.xaml:669` | 方框模板、勾选/禁用态（`CardToggle` 消费） | 默认 15×15、圆角 2 |
+| 文本输入 | `SettingsTextInput` | `Theme.xaml:671` | TextBox 模板、内边距（分区宿主助手消费） | 行内宽度由 `CardSettingsForm` 给 |
+| 下拉 | `SettingsSelect` | `Theme.xaml:673` | ComboBox 模板、弹层（预留；宿主页仍用窗口级隐式样式） | 同上 |
+| 数字输入 | `SettingsNumber` | `Theme.xaml:676` | 输入框模板（预留） | 同上 |
+| 滑杆 | `SettingsSlider` | `Theme.xaml:678` | 轨道、Thumb、刻度（分区宿主助手消费） | 同上 |
+| 分段选择 | `SettingsSegmented` | `Theme.xaml:681` | 按钮组、选中态（预留） | 同上 |
 | 颜色标签 | `SettingsColorLabel` | `Theme.xaml:683` | 字体、字号、前景 | `CardColorPicker` 的 76 标题列 |
 | 色块 | `SettingsColorSwatch` | `Theme.xaml:687` | 边框、圆角、尺寸 | 色块 20×20 |
 | 颜色输入 | `SettingsColorInput` | `Theme.xaml:689` | TextBox 模板 | `Fixed248` 的弹性列 |
@@ -117,11 +117,11 @@
 > ¹ 「内边距 / 字号 / 尺寸 / 线宽 / 间距」是该部件的视觉语义，不是可调几何：recipe 可以改模板与画刷，
 > 但**不得写几何 setter**，几何一律以「几何归属」列与 `SettingsFormProfile` 为准（见下）。
 
-> **阶段 2 生效**：上表标注的 8 个 key（`SettingsSection`、`SettingsCheckBox`、`SettingsTextInput`、
-> `SettingsSelect`、`SettingsNumber`、`SettingsSlider`、`SettingsSegmented`、`SettingsPageShell`）在设置页
-> 分区模块落地前没有设置页消费者——外观包 recipe 会正常替换资源，但未迁移的裸 XAML 控件不会引用这些 key。
-> 其中 `SettingsCheckBox` 已由 `CardToggle.ApplyStyle` 按「具名样式 > 全局隐式样式」兜底读取（卡片设置页可见），
-> 设置页自身套用这些 key 仍要等阶段 2 的分区模块。
+> **阶段 2 已落地**：五页（内容 / 外观 / 数据源 / 行为 / 热键）均由 `SettingsPageHost` 承载；
+> 外观 11 分区、数据源 7、行为 4、热键 2（global + 扁平 cards）全部模块化，内容页为零分区固定页壳，
+> 只保留卡片列表 legacy。已迁分区用 `Card*` 表单与 `Settings*` 具名样式；宿主 ComboBox / Slider
+> 仍沿用迁移前窗口级隐式样式（像素基线），`SettingsSelect` / `SettingsNumber` / `SettingsSegmented` /
+> `SettingsPageShell` 仍是预留 key，新增分区不要为了“用上 key”而绕开 `CardSettingsForm`。
 
 **几何归属**（设计 §4.4）：标签列宽、行距、标签字号、提示间距与行内提示开关只由 `SettingsFormProfile` 决定，
 外观包 recipe 不得覆盖，否则切包会让 110/10/13 基线与 23 处行内说明漂移：
@@ -129,7 +129,7 @@
 - `SettingsFormProfile.CardDefault`：118px 标签 / 8 行距 / 12 字号 / `HintSpacing` 3 / `HintIndent` 0 / 不显示行内提示 / `UseHostStyles=false`
   —— 9 张内置卡的设置页只看这一档，改它会漂移所有卡片；
 - `SettingsFormProfile.SettingsPage`：110 / 10 / 13 / `HintSpacing` 主模式 10 / `HintIndent` 110 / 显示行内提示 / `UseHostStyles=true`
-  —— `SettingsPageHost`（阶段 2）落地后，由它创建的设置分区显式传入；提示按主模式匹配、旧页 8 等例外逐行用
+  —— `SettingsPageHost` 创建的分区显式传入；提示按主模式匹配、旧页 8 等例外逐行用
   `CardSettingsForm.AddRow(..., hintSpacing)` / `CardFormRow.HintSpacing` 覆盖；
 - 颜色行用 `ColorFieldLayout.Fixed248`（宽 248、标题列 76、色块在输入框右侧、最右取色按钮），
   卡片默认 `Adaptive` 不加按钮，保持插件卡片行宽与列顺序不变。

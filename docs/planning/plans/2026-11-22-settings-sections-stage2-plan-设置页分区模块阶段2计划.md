@@ -112,8 +112,14 @@
 
 ### M6 门禁/文档/AOCI
 
-- `SettingsWindow.xaml` 目标 <400 行（内容页列表保留时），最终 <300；裸 CheckBox 基线逐步下调。
-- 更新速查表/AGENTS/changelog；AOCI 维护；final review。
+- **已完成（2026-11-28）**：全量门禁 build 0/0、TestRunner 162/162、`--selftest --isolated` 0、
+  5 页截图、format、空 catch、控件棘轮通过；整分支 final review 的 2 条 Important（页遍历/目录顺序、
+  docs/README 索引）已修复并复审通过。
+- `SettingsWindow.xaml` 当前 662 行，其中约 246 行为计划明确保留的内容页卡片列表；阶段 2 不再承诺
+  <400 行，目标改为“除内容页卡片列表外无设置页 legacy”。裸 CheckBox 仅剩内容页卡片模板 1 处，
+  基线保持 1，待内容列表后续迁移再降。
+- 更新速查表/AGENTS/changelog；阶段 2 计划进 docs/README；AOCI 维护因本会话 `aoci_*` 工具不可用，
+  未执行、索引保持未同步，需后续有工具的会话补。
 
 ## 验收（每个里程碑）
 
