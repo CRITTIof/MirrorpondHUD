@@ -2362,8 +2362,10 @@ public sealed class SettingsSectionsTests
         Assert.False(EffectiveVisible(stretch));
 
         // 角处理 / 进度条 / 圆环 / 边缘条 / 投影 → 写回 Style / Overlay。
-        cornerStyle.SelectedIndex = 1;
+        cornerStyle.SelectedIndex = 2;
         Assert.Equal("Cut", settings.Style.CornerStyle);
+        cornerStyle.SelectedIndex = 1;
+        Assert.Equal("Apple", settings.Style.CornerStyle);
         cornerRadius.Value = 18;
         Assert.Equal(18, settings.Overlay.CornerRadius);
         shapes[0].SelectedIndex = 3;
@@ -2430,7 +2432,7 @@ public sealed class SettingsSectionsTests
         Assert.Equal("next.png", imagePath.Text);
         Assert.Equal(0.3, imageOpacity.Value);
         Assert.Equal(3, stretch.SelectedIndex);
-        Assert.Equal(1, cornerStyle.SelectedIndex);
+        Assert.Equal(2, cornerStyle.SelectedIndex);
         Assert.Equal(30, cornerRadius.Value);
         Assert.Equal(2, shapes[0].SelectedIndex);
         Assert.Equal(1, shapes[1].SelectedIndex);

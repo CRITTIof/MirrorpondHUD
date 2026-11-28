@@ -5,16 +5,20 @@ using System.Windows.Media;
 namespace MirrorpondHUD.Ui;
 
 /// <summary>
-/// 2.46.3：卡片角处理。Round = 原圆角；Cut = 45° 切角。
+/// 卡片角处理。Round = 原圆角；Apple = 连续曲率圆角；Cut = 45° 切角。
 /// 有边缘条的一侧永远是直角（设计稿要求），所以几何需要知道边缘条在哪一侧。
 /// </summary>
 internal static class CardShapeGeometry
 {
     public const string Round = "Round";
+    public const string Apple = "Apple";
     public const string Cut = "Cut";
 
     public static bool IsCut(string style) =>
         string.Equals(style, Cut, StringComparison.OrdinalIgnoreCase);
+
+    public static bool IsApple(string style) =>
+        string.Equals(style, Apple, StringComparison.OrdinalIgnoreCase);
 
     public static double CutFor(Size size) =>
         Math.Max(8.0, Math.Min(28.0, Math.Min(size.Width, size.Height) * 0.07));
@@ -68,19 +72,53 @@ internal static class CardShapeGeometry
             ctx.BeginFigure(new Point(left, 0), true, true);
             ctx.LineTo(new Point(w - right, 0), true, false);
             if (right > 0.01)
-                ctx.ArcTo(new Point(w, right), new Size(right, right), 0, false, SweepDirection.Clockwise, true, true);
+                AddCorner(ctx, w - right, right, right, IsApple(cornerStyle), 0);
             ctx.LineTo(new Point(w, h - right), true, false);
             if (right > 0.01)
-                ctx.ArcTo(new Point(w - right, h), new Size(right, right), 0, false, SweepDirection.Clockwise, true, true);
+                AddCorner(ctx, w - right, h - right, right, IsApple(cornerStyle), 1);
             ctx.LineTo(new Point(left, h), true, false);
             if (left > 0.01)
-                ctx.ArcTo(new Point(0, h - left), new Size(left, left), 0, false, SweepDirection.Clockwise, true, true);
+                AddCorner(ctx, left, h - left, left, IsApple(cornerStyle), 2);
             ctx.LineTo(new Point(0, left), true, false);
             if (left > 0.01)
-                ctx.ArcTo(new Point(left, 0), new Size(left, left), 0, false, SweepDirection.Clockwise, true, true);
+                AddCorner(ctx, left, left, left, IsApple(cornerStyle), 3);
         }
         geo.Freeze();
         return geo;
+    }
+
+    static void AddCorner(StreamGeometryContext ctx, double centerX, double centerY, double radius, bool apple, int quadrant)
+    {
+        if (!apple)
+        {
+            Point end = quadrant switch
+            {
+                0 => new Point(centerX + radius, centerY),
+                1 => new Point(centerX, centerY + radius),
+                2 => new Point(centerX - radius, centerY),
+                _ => new Point(centerX, centerY - radius)
+            };
+            ctx.ArcTo(end, new Size(radius, radius), 0, false, SweepDirection.Clockwise, true, true);
+            return;
+        }
+
+        // Apple 圆角直接采样超椭圆 |x/r|^4 + |y/r|^4 = 1。
+        // 采样点落在真实曲线上，直线端的切线为 0，曲率从接缝处连续变化。
+        const int segments = 32;
+        for (int i = 1; i <= segments; i++)
+        {
+            double t = i * Math.PI * 0.5 / segments;
+            double sin = Math.Sqrt(Math.Sin(t));
+            double cos = Math.Sqrt(Math.Cos(t));
+            Point point = quadrant switch
+            {
+                0 => new Point(centerX + radius * sin, centerY - radius * cos),
+                1 => new Point(centerX + radius * cos, centerY + radius * sin),
+                2 => new Point(centerX - radius * sin, centerY + radius * cos),
+                _ => new Point(centerX - radius * cos, centerY - radius * sin)
+            };
+            ctx.LineTo(point, true, false);
+        }
     }
 }
 

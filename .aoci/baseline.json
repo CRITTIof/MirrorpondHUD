@@ -1,7 +1,7 @@
 {
   "version": 1,
   "created_at": "2026-11-21T01:20:50Z",
-  "updated_at": "2026-11-28T15:26:12Z",
+  "updated_at": "2026-11-28T15:32:44Z",
   "files": {
     ".editorconfig": {
       "role": "index",
@@ -77,9 +77,9 @@
     },
     "aoci.code.txt": {
       "role": "index",
-      "sha256": "4f22e63a531a31fb0778a149fa481b7d1d7a07f33cecf5c8c3fbd8384470a494",
-      "size": 172734,
-      "normalized_sha256": "4f22e63a531a31fb0778a149fa481b7d1d7a07f33cecf5c8c3fbd8384470a494"
+      "sha256": "d4d323faa8a1a78111552bd2459b2d491c2e479318691ec7ee7e4b65a9649777",
+      "size": 172835,
+      "normalized_sha256": "d4d323faa8a1a78111552bd2459b2d491c2e479318691ec7ee7e4b65a9649777"
     },
     "aoci.meta.txt": {
       "role": "index",
@@ -1321,9 +1321,9 @@
     },
     "docs/changelog/version-history-版本记录.md": {
       "role": "index",
-      "sha256": "7199118d2e96c83361140d7308645efda6313c2cd4fe03402a4f8989704e7c74",
-      "size": 131245,
-      "normalized_sha256": "7199118d2e96c83361140d7308645efda6313c2cd4fe03402a4f8989704e7c74"
+      "sha256": "8dd2572e1be764fa6b72ed70868c88106d883c6e4821a228cd221d028a0fb9b6",
+      "size": 131916,
+      "normalized_sha256": "8dd2572e1be764fa6b72ed70868c88106d883c6e4821a228cd221d028a0fb9b6"
     },
     "docs/design/settings-page-design-language-设置页通用设计语言.md": {
       "role": "index",
@@ -4405,9 +4405,9 @@
     },
     "tests/MirrorpondHUD.Tests/WindowRegionGeometryTests.cs": {
       "role": "observe",
-      "sha256": "b6a570c972a8f2589abbe264474cc4aa326503794711b8cc856f7398f183be71",
-      "size": 1723,
-      "normalized_sha256": "b6a570c972a8f2589abbe264474cc4aa326503794711b8cc856f7398f183be71"
+      "sha256": "7bf59b3df0792ea477eb144306a2c85a36a6873e3b288ed997324b915e7e2ccf",
+      "size": 3180,
+      "normalized_sha256": "959768e9e022b02abf95ba5b9339dee8573cd3abe042d4c76c1586eff55574e9"
     },
     "tests/MirrorpondHUD.Tests/bin/Debug/.msCoverageSourceRootsMapping_MirrorpondHUD.Tests": {
       "role": "observe",
@@ -4421,8 +4421,8 @@
     },
     "tests/MirrorpondHUD.Tests/bin/Release/MirrorpondHUD.Contracts.pdb": {
       "role": "observe",
-      "sha256": "2df27efc30d976ba31b6f453b5291bb2a780dac90634a44b9c5c08781def30c9",
-      "size": 34488
+      "sha256": "450dba604f90de385e22c10345232a126e21ed3765372a40a5c6698e6d0d99fb",
+      "size": 34484
     },
     "tests/MirrorpondHUD.Tests/bin/Release/MirrorpondHUD.Tests.deps.json": {
       "role": "observe",
@@ -4432,8 +4432,8 @@
     },
     "tests/MirrorpondHUD.Tests/bin/Release/MirrorpondHUD.Tests.pdb": {
       "role": "observe",
-      "sha256": "b12d9729b69d017b07f2d5cfe57c9fd50dd32ad8ea2fb615f976724d590b74c9",
-      "size": 66264
+      "sha256": "80f593b1185634f4c45a45dcc9cc9a7557dfdb7816fcb8d291e56b03de5ca30f",
+      "size": 66504
     },
     "tests/MirrorpondHUD.Tests/bin/Release/MirrorpondHUD.Tests.runtimeconfig.json": {
       "role": "observe",
@@ -4443,7 +4443,7 @@
     },
     "tests/MirrorpondHUD.Tests/bin/Release/MirrorpondHUD.UiKit.pdb": {
       "role": "observe",
-      "sha256": "ba5d9e7f27e03943147d88e13d193826b7bc6034c79a8f00aecc63d325c06119",
+      "sha256": "8c6a65911b12fe8aa15dd4d4e3e8b4826002122419001b040811d809930c3eaf",
       "size": 149484
     },
     "tests/MirrorpondHUD.Tests/bin/Release/MirrorpondHUD.deps.json": {
@@ -4454,8 +4454,8 @@
     },
     "tests/MirrorpondHUD.Tests/bin/Release/MirrorpondHUD.pdb": {
       "role": "observe",
-      "sha256": "620a63f2983938facebc98bbe401afde7699ddb028b9e2186f433cdc9149cf54",
-      "size": 277096
+      "sha256": "809761515b08800b6c1fcd585f1c8ac556954f13332f3a6ff478611fe07c21ad",
+      "size": 276160
     },
     "tests/MirrorpondHUD.Tests/bin/Release/MirrorpondHUD.runtimeconfig.json": {
       "role": "observe",
@@ -4533,15 +4533,15 @@
     },
     "tests/MirrorpondHUD.Tests/obj/Release/MirrorpondHUD.Tests.AssemblyInfo.cs": {
       "role": "observe",
-      "sha256": "4073de9da99288b3965700298f0f023bdac4f12a3202b6303a5ab051fada8113",
+      "sha256": "9255b3b7209dd2e4fcafa16f15d36f809a721011552c512402dc8c0a4828b3eb",
       "size": 1206,
-      "normalized_sha256": "31b9726b6e972250d7fa04a0a30b085c00a3b4a51ca0a73c9a3d17f051321759"
+      "normalized_sha256": "cc90ecb8bb865f78d0b275f0fc25afaeddec023e0c0b3c939e350751637ee586"
     },
     "tests/MirrorpondHUD.Tests/obj/Release/MirrorpondHUD.Tests.AssemblyInfoInputs.cache": {
       "role": "observe",
-      "sha256": "c21aa45f20abd1a13dc961473668424df845602581f8f99499bec90954e62a92",
+      "sha256": "191b80cbb3a938a1b570664d18c82cfa0b2bbdeeeca24a4d602f2084dae5de5a",
       "size": 66,
-      "normalized_sha256": "3c8c49e5bd3d007a345276211b35c0b99e496cf5d592767949f07f178db3f697"
+      "normalized_sha256": "9fdc5fd6e7124abf043abf27da63b32dfc5669d2953d4422e3e408cfde8a6258"
     },
     "tests/MirrorpondHUD.Tests/obj/Release/MirrorpondHUD.Tests.GeneratedMSBuildEditorConfig.editorconfig": {
       "role": "observe",
@@ -4556,7 +4556,7 @@
     },
     "tests/MirrorpondHUD.Tests/obj/Release/MirrorpondHUD.Tests.csproj.AssemblyReference.cache": {
       "role": "observe",
-      "sha256": "80483252b9f951375fd2116c354152267d96361c5b70cfff8e1e2c3847ab255e",
+      "sha256": "c26fe85e6f09ab29326c590b061f427f4d89f6a5ec881f09bb066dd5cb7d4cdc",
       "size": 14106
     },
     "tests/MirrorpondHUD.Tests/obj/Release/MirrorpondHUD.Tests.csproj.CoreCompileInputs.cache": {
@@ -4579,14 +4579,14 @@
     },
     "tests/MirrorpondHUD.Tests/obj/Release/MirrorpondHUD.Tests.pdb": {
       "role": "observe",
-      "sha256": "b12d9729b69d017b07f2d5cfe57c9fd50dd32ad8ea2fb615f976724d590b74c9",
-      "size": 66264
+      "sha256": "80f593b1185634f4c45a45dcc9cc9a7557dfdb7816fcb8d291e56b03de5ca30f",
+      "size": 66504
     },
     "tests/MirrorpondHUD.Tests/obj/Release/MirrorpondHUD.Tests.sourcelink.json": {
       "role": "observe",
-      "sha256": "3b78f34d692014afd6950c15b6cc8110018e01c0d6fc877bbab3be1ebcd25298",
+      "sha256": "94568ba8c073705a4a3667c06f55b3ef5a9c87b3f0cc8f2fa2203e08432af282",
       "size": 148,
-      "normalized_sha256": "3b78f34d692014afd6950c15b6cc8110018e01c0d6fc877bbab3be1ebcd25298"
+      "normalized_sha256": "94568ba8c073705a4a3667c06f55b3ef5a9c87b3f0cc8f2fa2203e08432af282"
     },
     "tests/MirrorpondHUD.Tests/obj/project.assets.json": {
       "role": "observe",
@@ -4654,8 +4654,8 @@
     },
     "tests/TestRunner/bin/Release/MirrorpondHUD.Contracts.pdb": {
       "role": "observe",
-      "sha256": "2df27efc30d976ba31b6f453b5291bb2a780dac90634a44b9c5c08781def30c9",
-      "size": 34488
+      "sha256": "450dba604f90de385e22c10345232a126e21ed3765372a40a5c6698e6d0d99fb",
+      "size": 34484
     },
     "tests/TestRunner/bin/Release/MirrorpondHUD.Tests.deps.json": {
       "role": "observe",
@@ -4665,8 +4665,8 @@
     },
     "tests/TestRunner/bin/Release/MirrorpondHUD.Tests.pdb": {
       "role": "observe",
-      "sha256": "b12d9729b69d017b07f2d5cfe57c9fd50dd32ad8ea2fb615f976724d590b74c9",
-      "size": 66264
+      "sha256": "80f593b1185634f4c45a45dcc9cc9a7557dfdb7816fcb8d291e56b03de5ca30f",
+      "size": 66504
     },
     "tests/TestRunner/bin/Release/MirrorpondHUD.Tests.runtimeconfig.json": {
       "role": "observe",
@@ -4676,7 +4676,7 @@
     },
     "tests/TestRunner/bin/Release/MirrorpondHUD.UiKit.pdb": {
       "role": "observe",
-      "sha256": "ba5d9e7f27e03943147d88e13d193826b7bc6034c79a8f00aecc63d325c06119",
+      "sha256": "8c6a65911b12fe8aa15dd4d4e3e8b4826002122419001b040811d809930c3eaf",
       "size": 149484
     },
     "tests/TestRunner/bin/Release/MirrorpondHUD.deps.json": {
@@ -4687,8 +4687,8 @@
     },
     "tests/TestRunner/bin/Release/MirrorpondHUD.pdb": {
       "role": "observe",
-      "sha256": "620a63f2983938facebc98bbe401afde7699ddb028b9e2186f433cdc9149cf54",
-      "size": 277096
+      "sha256": "809761515b08800b6c1fcd585f1c8ac556954f13332f3a6ff478611fe07c21ad",
+      "size": 276160
     },
     "tests/TestRunner/bin/Release/MirrorpondHUD.runtimeconfig.json": {
       "role": "observe",
@@ -4704,8 +4704,8 @@
     },
     "tests/TestRunner/bin/Release/TestRunner.pdb": {
       "role": "observe",
-      "sha256": "b3488a02f774f4fbabf9a6a1c4c1ac4ee8270b79254a38ff6421b5001fec0c8b",
-      "size": 15236
+      "sha256": "2b6a6da1bcea2b47f0bacd15655886198959df8e074ec09f1abc3000fb020335",
+      "size": 15232
     },
     "tests/TestRunner/bin/Release/TestRunner.runtimeconfig.json": {
       "role": "observe",
@@ -4767,15 +4767,15 @@
     },
     "tests/TestRunner/obj/Release/TestRunner.AssemblyInfo.cs": {
       "role": "observe",
-      "sha256": "4a570c705cd2a90a179bdc20213bec4d44689dd19ea56b337046001b94ee82a6",
+      "sha256": "f94352511b5abe371753ad7335f127e3923bfdb9e92e251525dca049de38e243",
       "size": 1179,
-      "normalized_sha256": "464cad1fce22c91aa0f03ead4089e0997beeee100ed0454ffe975c4f29304b8f"
+      "normalized_sha256": "4b64ce883bd022c5c035df6a4c529bb51c22b788fb909dcf32ab265d33d79763"
     },
     "tests/TestRunner/obj/Release/TestRunner.AssemblyInfoInputs.cache": {
       "role": "observe",
-      "sha256": "662342aa0dbac29fa3032a43f3430f096209ba597a647e4eff8b7fa7a295771a",
+      "sha256": "647ec04f2724ea023efc23192b198756c289a8eb189ae40c3076adf97d553018",
       "size": 66,
-      "normalized_sha256": "d230ddb36e59f711e0af04ae1fb993625a67b3af3e4862c79804b578e8a307be"
+      "normalized_sha256": "e88b0d34426a06a7fdd8a153896b9ebbbaca1f6d7e5d2edd6e8eab6f3df8c1c6"
     },
     "tests/TestRunner/obj/Release/TestRunner.GeneratedMSBuildEditorConfig.editorconfig": {
       "role": "observe",
@@ -4790,7 +4790,7 @@
     },
     "tests/TestRunner/obj/Release/TestRunner.csproj.AssemblyReference.cache": {
       "role": "observe",
-      "sha256": "04768742ccd9387fdcd7f5e6b069cbcb2827959845df574e7e6a68ff8547c60b",
+      "sha256": "396af970d740efaadd207798e2a5c5eb95b84aded3448a0c8338fd838cb2ce70",
       "size": 16163
     },
     "tests/TestRunner/obj/Release/TestRunner.csproj.CoreCompileInputs.cache": {
@@ -4818,14 +4818,14 @@
     },
     "tests/TestRunner/obj/Release/TestRunner.pdb": {
       "role": "observe",
-      "sha256": "b3488a02f774f4fbabf9a6a1c4c1ac4ee8270b79254a38ff6421b5001fec0c8b",
-      "size": 15236
+      "sha256": "2b6a6da1bcea2b47f0bacd15655886198959df8e074ec09f1abc3000fb020335",
+      "size": 15232
     },
     "tests/TestRunner/obj/Release/TestRunner.sourcelink.json": {
       "role": "observe",
-      "sha256": "3b78f34d692014afd6950c15b6cc8110018e01c0d6fc877bbab3be1ebcd25298",
+      "sha256": "94568ba8c073705a4a3667c06f55b3ef5a9c87b3f0cc8f2fa2203e08432af282",
       "size": 148,
-      "normalized_sha256": "3b78f34d692014afd6950c15b6cc8110018e01c0d6fc877bbab3be1ebcd25298"
+      "normalized_sha256": "94568ba8c073705a4a3667c06f55b3ef5a9c87b3f0cc8f2fa2203e08432af282"
     },
     "tests/TestRunner/obj/TestRunner.csproj.nuget.dgspec.json": {
       "role": "observe",

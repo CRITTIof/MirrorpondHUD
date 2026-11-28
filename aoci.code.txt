@@ -43,7 +43,7 @@ ui-endfield-old-终末地旧版调研.md[SU3M]: F:被现行规范取代的终末
 version-history-2.4.1-2.44.2-版本记录归档.md[SV6L]: F:2.4.1–2.44.2 的版本记录归档：82 节逐版记录背景、改动、文件、实测与风险，并汇总跨版本已知代价与不在版本里的东西。 | R:code:docs/changelog/version-history-版本记录.md,code:Directory.Build.props | A:§0 总览表（版本/日期/提交/主题/改动规模）、每版「背景/改动/文件/实测/风险」五段、§83 不在版本里的东西、§84 已知代价 | S:本文档已停更，2.45.0 起一律追加到 changelog/version-history-版本记录.md；文件行的 +/− 是 git diff --shortstat 实测值，不是估计。
 
 ===/<repository>/docs/changelog/===
-version-history-版本记录.md[SV8L]: F:记录2.45.0起的演进、修复与验证，包括系统图标、独立动效页及弹窗主题边界。 | R:code:Directory.Build.props | A:总览、实时预览关键修复、Apple连续曲率圆角、系统主题图标与独立动效页、弹窗圆角与主题边界 | S:历史数字不代表当前验证；弹窗轮复跑191通过且既有Apple几何测试失败，首次预览缓存失败复跑通过；系统主题切换未真机实测。
+version-history-版本记录.md[SV8L]: F:记录2.45.0起的演进、修复及验证，包括系统图标、独立动效页、弹窗主题边界和Apple圆角测试误判修复。 | R:code:Directory.Build.props | A:总览、实时预览关键修复、Apple连续曲率圆角、系统主题图标与独立动效页、弹窗圆角与主题边界、Apple圆角几何测试误判修复 | S:历史数字不代表当前验证；Apple测试原误用段对象数判断曲率，改为实际轮廓断言后194通过0失败，模拟普通圆角回归会失败；系统主题切换未真机实测。
 
 ===/<repository>/docs/design/===
 settings-page-design-language-设置页通用设计语言.md[SU7S]: F:定义可跨桌面项目复用的应用级设置页信息架构、固定形状与几何、表单控件、操作反馈及移植验收标准。 | R:code:src/UiKit/SettingsFormProfile.cs,code:src/UiKit/SettingsControlStyles.cs,code:src/Ui/Settings/SettingsPageHost.cs,code:docs/guides/ui-control-catalog-UiKit控件速查表.md | A:页面骨架、固定形状与几何、颜色与文字、移植实施约定、验收清单 | S:导航、基础形状与表单几何构成稳定基线；集中定义后全页复用，不得随页面或状态变化而漂移。

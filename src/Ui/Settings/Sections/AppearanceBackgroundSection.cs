@@ -143,6 +143,7 @@ internal sealed class AppearanceBackgroundSection : SettingsSectionBase
         _cornerStyle = SettingsSectionControls.HostCombo(92);
         _cornerStyle.Margin = new Thickness(0, 0, 10, 0);
         _cornerStyle.Items.Add(SettingsSectionControls.HostItem("圆角", "Round"));
+        _cornerStyle.Items.Add(SettingsSectionControls.HostItem("Apple 圆角", "Apple"));
         _cornerStyle.Items.Add(SettingsSectionControls.HostItem("切角", "Cut"));
         _cornerStyle.SelectionChanged += (sender, e) => WriteCornerStyle();
         cornerContent.Children.Add(_cornerStyle);
@@ -156,7 +157,7 @@ internal sealed class AppearanceBackgroundSection : SettingsSectionBase
         cornerContent.Children.Add(cornerBox);
 
         _cornerHint = SettingsSectionControls.HostHint(
-            "系统亚克力由 DWM 底板决定圆角，这里不可调", new Thickness(10, 0, 0, 0));
+            "Apple 圆角使用连续曲率，内部内容与卡片外轮廓统一裁剪；系统亚克力由 DWM 底板决定圆角", new Thickness(10, 0, 0, 0));
         _cornerHint.VerticalAlignment = VerticalAlignment.Center;
         _cornerHint.Visibility = Visibility.Collapsed;
         cornerContent.Children.Add(_cornerHint);
@@ -432,8 +433,8 @@ internal sealed class AppearanceBackgroundSection : SettingsSectionBase
             _imagePath.Text = style.BackgroundImage ?? "";
             _stretch.SelectedIndex = StretchIndex(style.ImageStretch);
             _imageOpacity.SetValue(style.ImageOpacity);
-            _cornerStyle.SelectedIndex =
-                string.Equals(style.CornerStyle, "Cut", StringComparison.OrdinalIgnoreCase) ? 1 : 0;
+            _cornerStyle.SelectedIndex = string.Equals(style.CornerStyle, "Cut", StringComparison.OrdinalIgnoreCase)
+                ? 2 : string.Equals(style.CornerStyle, "Apple", StringComparison.OrdinalIgnoreCase) ? 1 : 0;
             _cornerRadius.SetValue(overlay?.CornerRadius ?? 0);
             _progressShape.SelectedIndex = ShapeIndex(style.ProgressShape);
             _ringShape.SelectedIndex = ShapeIndex(style.RingShape);

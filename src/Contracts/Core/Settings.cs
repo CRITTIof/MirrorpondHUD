@@ -212,11 +212,14 @@ public sealed class Settings
         }
     }
 
-    /// <summary>2.46.3：角处理两档；未知值回退原版圆角。</summary>
+    /// <summary>角处理：Round = 圆角；Apple = Apple 连续曲率圆角；Cut = 切角。</summary>
     public static string NormalizeCornerStyle(string value) =>
         string.Equals((value ?? "").Trim(), "Cut", StringComparison.OrdinalIgnoreCase)
         || string.Equals((value ?? "").Trim(), "切角", StringComparison.OrdinalIgnoreCase)
-            ? "Cut" : "Round";
+            ? "Cut"
+            : string.Equals((value ?? "").Trim(), "Apple", StringComparison.OrdinalIgnoreCase)
+              || string.Equals((value ?? "").Trim(), "连续曲率", StringComparison.OrdinalIgnoreCase)
+                ? "Apple" : "Round";
 
     /// <summary>
     /// 全局进度条 / 圆环形状四档：Auto / Square / Round / Segmented（大小写不敏感）。
@@ -677,7 +680,7 @@ public sealed class StyleSettings
     /// <summary>卡片对齐：Left = 所有卡片左边缘共线，Right = 右边缘共线；Auto = 按整叠卡片在屏幕左 / 右半边决定。</summary>
     public string CardAlign = "Auto";
 
-    /// <summary>2.46.3：角处理。Round = 原圆角；Cut = 45° 切角（共用 Overlay.CornerRadius 大小）。</summary>
+    /// <summary>角处理。Round = 原圆角；Apple = 连续曲率圆角；Cut = 45° 切角（共用 Overlay.CornerRadius 大小）。</summary>
     public string CornerStyle = "Round";
 
     /// <summary>
