@@ -700,7 +700,7 @@ menu.ShowAt(targetElement);
   目标元素必须已进入可视树；关闭 / 卡片销毁时要调 `Close()` / `Detach()` / `Dismiss()`，避免残留窗口和定时器；
 - `CardToast.Show` 会自动加入宿主、底部居中、按顺序向上堆叠并自动消失；点击 Action 只执行回调，不自动关闭；
 - `CardDialog` 的 Enter = 确认、Esc = 取消；重复 `ShowAsync` 返回同一个 Task，不会叠出第二层遮罩；
-- 浮层颜色 / 字体 / 圆角都走 `StyleSettings`，`CardContextMenu` 的条目是自绘模板，不使用系统白底；
+- 浮层颜色 / 字体走 `StyleSettings`，弹窗外框固定为 8 DIP 圆角，`CardContextMenu` 的条目是自绘模板，不使用系统白底；
 - 版本 2.19.0 不包含独立的成功色令牌，`CardToastTone.Success` 用内定的绿色，Warning 用内定黄色。
 
 ### 6.6 控件详解（API / 行为 / 示例）
@@ -1499,3 +1499,8 @@ P-6（2.44.2 审阅）确认：`CardSettings.Extras` 在运行期会缓存插件
 - 插件不要把需要确定性释放的资源放在 `Extras`；模块级资源请在 `ICardModuleLifetime.OnPluginUnloading`
   里释放（`Discard` 路径也会调用）。
 - 未来若改为“Extras 只存 JSON 节点”，会作为 `apiVersion` 变更单独发布。
+
+
+### 共用窗口弹窗的主题边界
+
+`HudDialog` 和 `HudColorPicker` 在可见 owner 内使用传入的 `StyleSettings` 颜色与字体，表面始终不透明；设置编辑器应传宿主提供的设置页样式。无 owner 或 owner 不可见时使用独立中性白底黑字、黑色主按钮。两者外框及卡片内浮层统一 8 DIP 圆角，不再由卡片圆角决定；本次只改内部实现，公开方法签名、apiVersion 和 contractsVersion 不变。

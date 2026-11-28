@@ -191,10 +191,12 @@
 | `CardContextMenu` | `CardOverlayControls.cs:752` | 右键菜单：条目/分隔/分组标题/危险项/快捷键 | `Add`、`AddSeparator`、`AddHeader`、`ShowAt`、`ApplyStyle` | 🟡 | 优先复用 |
 | `CardToast` | `CardOverlayControls.cs:1015` | 自动消失的浮层提示（4 种语气） | `Text`、`Tone`、`Closed`、Dismiss | 🟡 | 优先复用 |
 | `CardToastTone` | `CardOverlayControls.cs:29` | Toast 语气 | `Info`/`Success`/`Warning`/`Danger` | 🟡 | 保留 |
-| `HudDialog` | `HudDialog.cs:67` | **系统级**对话框（需要 `Window` owner，非叠层内） | `Show`、`ShowConfirm`、`ShowError`、`ShowWarning`、`DefaultWidth` | 🟢 | 优先复用（替代 `MessageBox`） |
+| `HudDialog` | `HudDialog.cs:67` | **系统级**对话框（8 DIP 圆角；有可见 owner 时读取主题，无 owner 时白底黑色主按钮） | `Show`、`ShowConfirm`、`ShowError`、`ShowWarning`、`DefaultWidth` | 🟢 | 优先复用（替代 `MessageBox`） |
 | `HudDialogButtons` / `HudDialogResult` | `HudDialog.cs:14/36` | 系统对话框的按钮/结果枚举 | — | 🟢 | 保留 |
 | `HudDialogIcon` | `HudDialog.cs:23` | 对话框图标枚举 | — | 🟡 | **预留：当前不生效**（`HudDialog` 传参恒为 `None`，`showIcon` 只透传不读取；删除属插件 ABI 变更，需先 `[Obsolete]`） |
 | `HudColorPicker` | `HudColorPicker.cs:20` | 系统级取色对话框 | `Pick(owner, current, dark, style)` | 🟢 | 优先复用 |
+
+> 弹窗外框统一 8 DIP 圆角，不随卡片半径放大。`HudColorPicker` 与 `HudDialog` 共用表面和主题解析；设置窗需传当前设置页令牌，而非卡片主题。
 
 > 选 `CardDialog` 还是 `HudDialog`：**叠层卡片内部**用 `CardDialog`（不抢窗口、跟随叠层鼠标穿透策略）；**设置窗 / 启动 / 全局确认**用 `HudDialog`（`AGENTS §10` 要求不得 `MessageBox.Show`）。
 

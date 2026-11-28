@@ -194,7 +194,7 @@ public class CardModal : Grid
         // 面板保持不透明：浮层上的字不能和底下的卡片内容叠在一起。
         _panel.Background = CardPalette.Brush(background, 1.0);
         _panel.BorderBrush = CardPalette.Brush(tokens.Border);
-        _panel.CornerRadius = new CornerRadius(CardPalette.Corner(cornerRadius, 6));
+        _panel.CornerRadius = new CornerRadius(HudDialogSurface.Radius);
         _panel.Padding = new Thickness(Math.Max(14, s.Padding));
         _panel.MaxWidth = 560;
 
@@ -596,7 +596,7 @@ public class CardPopover : Popup
         _border.Background = CardPalette.Brush(background, 1.0);
         _border.BorderBrush = CardPalette.Brush(_tokens.Border);
         _border.BorderThickness = new Thickness(1);
-        _border.CornerRadius = new CornerRadius(CardPalette.Corner(cornerRadius, 6));
+        _border.CornerRadius = new CornerRadius(HudDialogSurface.Radius);
         _border.Padding = new Thickness(12, 8, 12, 8);
         _border.MaxWidth = 520;
 
@@ -771,7 +771,7 @@ public sealed class CardContextMenu : ContextMenu
         "<ControlTemplate xmlns=\"http://schemas.microsoft.com/winfx/2006/xaml/presentation\" " +
         "xmlns:x=\"http://schemas.microsoft.com/winfx/2006/xaml\" TargetType=\"{x:Type ContextMenu}\">" +
         "<Border Background=\"%BACKGROUND%\" BorderBrush=\"%BORDER%\" BorderThickness=\"1\" " +
-        "CornerRadius=\"10\" Padding=\"4,6\">" +
+        "CornerRadius=\"8\" Padding=\"4,6\">" +
         "<ItemsPresenter/>" +
         "</Border>" +
         "</ControlTemplate>";
@@ -1147,7 +1147,7 @@ public sealed class CardToast : Border
         Background = CardPalette.Brush(fill, 0.98);
         BorderBrush = CardPalette.Brush(tint, 0.55);
         BorderThickness = new Thickness(1);
-        CornerRadius = new CornerRadius(CardPalette.Corner(cornerRadius, 8));
+        CornerRadius = new CornerRadius(HudDialogSurface.Radius);
         Padding = new Thickness(14, 10, 14, 10);
 
         TextElement.SetFontFamily(this, CardPalette.ResolveFont(_style.FontFamily));

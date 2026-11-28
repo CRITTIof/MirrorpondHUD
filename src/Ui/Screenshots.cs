@@ -606,7 +606,7 @@ public static class Screenshots
 
     /// <summary>
     /// 对话框验收样张：2×2 四格 —— 三个「设置窗之外」的弹窗（明亮、不画状态图标）
-    /// 加一个「设置窗内」的变体（跟随明暗、保留方形状态标记），一张图同时验收两条宿主路径。
+    /// 加一个「设置窗内」的变体（跟随明暗、读取主题令牌），一张图同时验收两条宿主路径。
     ///
     /// 直接用 <see cref="HudDialogPanel"/> 离屏渲染，而不是真的弹四个窗口：
     /// 截图模式必须能在没有用户交互的 CI / 远程桌面上跑完，且渲染结果与窗口内面板是同一份布局。
@@ -615,20 +615,21 @@ public static class Screenshots
     {
         try
         {
-            // 明暗走 dark 参数：默认暗色（--dialog-light 切纸白），不再从样式背景亮度推断；
-            // 对话框底色固定取设置窗令牌，样式只剩字体有用，所以这里传 null。
+            // 外部提示固定中性黑白；内部样张读取当前设置页外观包与明暗。
             bool dark = !light;
-            StyleSettings style = null;
+            SettingsTheme.Apply(dark);
+            SettingsAppearanceRuntime.Apply(SettingsAppearanceCatalog.Find(ConfigStore.Load().Behavior.SettingsAppearanceId), dark, null);
+            StyleSettings style = SettingsEditorTheme.Create();
 
             var column = new StackPanel { Width = HudDialog.DefaultWidth };
-            AddDialogSample(column, style, "文件中转站 · 收纳完成",
+            AddDialogSample(column, null, "文件中转站 · 收纳完成",
                 "12 个文件已收纳到接收目录。\n文件保留 24 小时后自动清理。",
                 HudDialogButtons.Ok, HudDialogIcon.Info, dark);
-            AddDialogSample(column, style, "镜潭一览 · 托盘不可用",
+            AddDialogSample(column, null, "镜潭一览 · 托盘不可用",
                 "托盘图标添加失败，程序仍在运行，但托盘入口没有出现。\n" +
                 "可以按 Ctrl+Alt+S 打开设置，或重新登录 Windows 后重试。",
                 HudDialogButtons.Ok, HudDialogIcon.Warning, dark);
-            AddDialogSample(column, style, "镜潭一览 · 启动失败",
+            AddDialogSample(column, null, "镜潭一览 · 启动失败",
                 "启动失败：无法读取配置文件 settings.json。\n" +
                 "详细信息已写入日志：bin\\Release\\mirrorpond.log",
                 HudDialogButtons.Ok, HudDialogIcon.Error, dark);
@@ -706,13 +707,15 @@ public static class Screenshots
     }
 
     /// <summary>
-    /// 取色器验收样张：一张图并排暗色 / 明亮两套面板，用于目检 22px 圆角、HSV 色板、
-    /// Hex / RGB 输入、当前 / 新色预览与黄底墨字主按钮；两格给不同初始色，顺带验证回退与色相游标。
+    /// 取色器验收样张：一张图并排暗色 / 明亮两套面板，用于目检 8 DIP 圆角、HSV 色板、
+    /// Hex / RGB 输入、当前 / 新色预览与高对比主按钮；两格给不同初始色，顺带验证回退与色相游标。
     /// </summary>
     public static bool CaptureColorPicker(string path)
     {
         try
         {
+            SettingsTheme.Apply(true);
+            SettingsAppearanceRuntime.Apply(SettingsAppearanceCatalog.Find(ConfigStore.Load().Behavior.SettingsAppearanceId), true, null);
             var row = new StackPanel { Orientation = Orientation.Horizontal };
             row.Children.Add(PickerSample("暗色 · 设置窗内", true, "#2F6FEB"));
             row.Children.Add(PickerSample("明亮 · 设置窗外", false, "#B7A400"));
@@ -752,7 +755,7 @@ public static class Screenshots
         }
     }
 
-    /// <summary>一格取色器样张：说明 + 中性底板 + 面板本身（面板自己画 22px 圆角与 1px 线）。</summary>
+    /// <summary>一格取色器样张：说明 + 中性底板 + 面板本身（面板自己画 8 DIP 圆角与 1px 线）。</summary>
     static FrameworkElement PickerSample(string caption, bool dark, string color)
     {
         var stack = new StackPanel { Width = HudDialog.DefaultWidth + 40, Margin = new Thickness(12) };
@@ -769,7 +772,7 @@ public static class Screenshots
             Padding = new Thickness(20),
             CornerRadius = new CornerRadius(8),
             Background = new SolidColorBrush(dark ? Color.FromRgb(0x0B, 0x0B, 0x0B) : Color.FromRgb(0xD9, 0xD9, 0xD2)),
-            Child = HudColorPicker.CreatePanel(color, dark)
+            Child = HudColorPicker.CreatePanel(color, dark, dark ? SettingsEditorTheme.Create() : null)
         });
         return stack;
     }

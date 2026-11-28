@@ -1015,7 +1015,7 @@ public sealed class OverlayController : IDisposable
         UiLoadShed.Enter(DialogShedReason);
         try
         {
-            HudDialog.ShowWarning(owner, "MirrorpondHUD", message, _settings.Style);
+            HudDialog.ShowWarning(owner, "MirrorpondHUD", message, SettingsEditorTheme.Create());
         }
         finally
         {

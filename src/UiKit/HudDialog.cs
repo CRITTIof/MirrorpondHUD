@@ -43,18 +43,8 @@ public enum HudDialogResult
 }
 
 /// <summary>
-/// 宿主与插件共用的自绘对话框：22px 圆角「浮起面板」，不用系统 MessageBox。
-///
-/// 为什么不用 <see cref="MessageBox"/>：系统弹窗不受主题控制（白底、直角、系统图标），
-/// 在深色卡片与 Endfield 主题下像一块外来面板；插件里也无从取得与本项目一致的层级与色彩。
-///
-/// 视觉规格（见 docs/design/ui-endfield-终末地工业界面.md §3.2/§3.3/§3.5 + 设置窗 SettingsTheme）：
-/// - 形状与设置主界面同一档圆角：外层 22px 圆角 + 1px 线，内容按圆角裁切；
-/// - 暗色 #141414 底 / #F5F5F0 字 / #FFFA00 信号黄；明亮 #F2F2EC 底 / #FFFFFF 面板 /
-///   #151515 字 / #B7A400 暗金强调（亮黄在纸白上不可见，不能当文字/竖条色）；
-/// - 层级只靠标题字号 / 字重 + 3px 强调竖条；信号色只作填充 + 墨字，不做黄字；
-/// - 按钮 6px 圆角（与设置窗控件同档）：主行动黄底墨字、次级透明 + 1px 线、危险红描边红字；
-/// - 状态色（危险 / 提醒 / 信息）只用在设置窗内的方形小标记上，且配字形，不单靠颜色。
+/// 宿主与插件共用的自绘对话框：8 DIP 圆角，内部读取宿主主题，外部使用中性黑白样式。
+/// 弹窗表面始终不透明，避免卡片的透明度和图片干扰正文。
 ///
 /// 用法：
 /// <code>
@@ -75,19 +65,9 @@ public static class HudDialog
     /// </summary>
     /// <param name="okText">主行动文案；null 按按钮组合取默认（确定 / 是）。</param>
     /// <param name="cancelText">取消 / 否的文字；null 取默认（取消 / 否）。YesNoCancel 的“否”固定为“否”。</param>
-    /// <param name="danger">
-    /// true 时主行动改成红描边 + 红字（危险确认），与次级按钮共用同一套形态。
-    /// 不传 = 普通主行动（信号黄实心 + 墨字，6px 圆角）。
-    /// </param>
-    /// <param name="dark">
-    /// 明暗：false（默认）= 外部明亮，true = 暗色。
-    /// 为什么默认明亮：设置窗之外的弹窗浮在任意桌面 / 卡片上，纸白面板与用户对系统确认框的心智一致；
-    /// 设置窗内的弹窗由调用方传 <c>dark: _settingsDark</c>，跟着设置窗一起切，不出现“暗窗里跳出白框”。
-    /// </param>
-    /// <param name="showIcon">
-    /// 是否画左侧方形状态标记。默认 false：外部弹窗只要一句结论，图标位会把正文挤右、也与卡片无关；
-    /// 设置窗内传 true，保留「方形色标 + 字形」这套状态语义。
-    /// </param>
+    /// <param name="danger">内部危险确认使用主题危险色；外部仍使用黑色主按钮。</param>
+    /// <param name="dark">内部未传样式时的明暗回退；无可见 owner 的外部提示始终为中性白色。</param>
+    /// <param name="showIcon">保留调用签名；弹窗不显示状态符号。</param>
     public static HudDialogResult Show(Window owner, string title, string message,
         HudDialogButtons buttons = HudDialogButtons.Ok,
         HudDialogIcon icon = HudDialogIcon.None,
@@ -105,7 +85,7 @@ public static class HudDialog
 
         try
         {
-            window = new HudDialogWindow(title, message, buttons, icon, style, okText, cancelText, danger,
+            window = new HudDialogWindow(title, message, buttons, icon, HudDialogTheme.ForOwner(owned, style, dark), okText, cancelText, danger,
                                          dark, showIcon);
             if (owned)
             {
@@ -422,7 +402,7 @@ internal sealed class HudDialogPanel : Grid
         Grid.SetRow(footer, 2);
         layout.Children.Add(footer);
 
-        // 与设置主界面同一档圆角：22px 表面 + 1px 线，内容按圆角裁切。
+        // 弹窗圆角独立于卡片外形，使用 DWM 普通窗口的 8 DIP 规格。
         // 上下各留 20px，3px 强调竖条落在弧线之内，不会被圆角吃掉。
         Children.Add(HudDialogSurface.Wrap(layout, theme.Surface, theme.Line, theme.OuterLine,
                                            new Thickness(24, 20, 24, 20)));
@@ -442,7 +422,8 @@ internal sealed class HudDialogPanel : Grid
             Height = 16,
             Background = CardPalette.Brush(theme.AccentOnSurface),
             VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(0, 0, 10, 0)
+            Margin = new Thickness(0, 0, 10, 0),
+            Visibility = theme.IsNeutral ? Visibility.Collapsed : Visibility.Visible
         };
         header.Children.Add(bar);
 
@@ -566,7 +547,7 @@ internal sealed class HudDialogPanel : Grid
         {
             HudDialog.HudDialogButtonSpec spec = specs[i];
             HudDialogButtonTone tone = spec.Primary
-                ? (danger ? HudDialogButtonTone.Danger : HudDialogButtonTone.Primary)
+                ? (danger && !theme.IsNeutral ? HudDialogButtonTone.Danger : HudDialogButtonTone.Primary)
                 : HudDialogButtonTone.Secondary;
 
             var button = new HudDialogButton(spec.Text, tone, theme)
@@ -615,7 +596,7 @@ internal enum HudDialogButtonTone
 internal sealed class HudDialogButton : Button
 {
     // 6px 圆角：与设置窗控件（Theme.xaml 按钮 4–6px、色块 4px）同档。
-    // 32px 高的按钮用 6px 才和 22px 圆角的面板同调；继续用切角会像上一个版本的残留。
+    // 按钮半径小于弹窗外框，避免小尺寸控件变成胶囊。
     const double Radius = 6;
     const double MinHeightValue = 32;
 
@@ -785,14 +766,14 @@ internal sealed class HudDialogButton : Button
 }
 
 /// <summary>
-/// 对话框表面：22px 圆角 + 1px 线的「浮起面板」，与设置主界面同一档圆角。
+/// 对话框表面：最外层采用 DWM 普通窗口的 8 DIP 圆角。
 ///
 /// 为什么必须自己裁切：<see cref="Border"/> 的 CornerRadius 只影响背景与描边，
 /// 不会剪掉子元素 —— 悬停底、色块、输入框都会在弧线外露出直角，圆角就只“画”了一半。
 /// </summary>
 internal static class HudDialogSurface
 {
-    internal const double Radius = 22;
+    internal const double Radius = 8;
 
     /// <summary>把内容放进圆角表面；内容按缩进后的矩形裁切，圆角本身由 Border 画。</summary>
     internal static Border Wrap(FrameworkElement content, Color background, Color line, Color outerLine,
@@ -800,7 +781,7 @@ internal static class HudDialogSurface
     {
         var surface = new Border
         {
-            CornerRadius = new CornerRadius(Radius),
+            CornerRadius = new CornerRadius(Radius - 2),
             BorderThickness = new Thickness(1),
             BorderBrush = CardPalette.Brush(line),
             Background = CardPalette.Brush(background),
@@ -815,7 +796,7 @@ internal static class HudDialogSurface
         {
             clip.Rect = new Rect(0, 0, content.ActualWidth, content.ActualHeight);
             double inset = Math.Min(padding.Left, padding.Top);
-            clip.RadiusX = clip.RadiusY = Math.Max(0, Radius - inset);
+            clip.RadiusX = clip.RadiusY = Math.Max(0, Radius - 2 - inset);
         };
 
         surface.Child = content;
@@ -824,7 +805,7 @@ internal static class HudDialogSurface
         // 深色/浅色各用一档中性色，足够把对话框从背景里“拎出来”又不抢内容。
         var outline = new Border
         {
-            CornerRadius = new CornerRadius(Radius + 2),
+            CornerRadius = new CornerRadius(Radius),
             BorderThickness = new Thickness(1),
             BorderBrush = CardPalette.Brush(outerLine),
             Padding = new Thickness(2),
@@ -836,14 +817,12 @@ internal static class HudDialogSurface
 }
 
 /// <summary>
-/// 对话框用到的全部颜色与字体：明暗**不再**从背景亮度推断，而由调用方显式给 <c>dark</c>。
-///
-/// 为什么底色不吃 <see cref="StyleSettings"/> 的背景：卡片底色可能半透明、带花纹或极亮，
-/// 系统级确认面浮在桌面上时正文会读不清；对话框固定跟设置窗的两套 Endfield 令牌，
-/// StyleSettings 只贡献字体（用户选的字体要跟着走）。
+/// 内部弹窗解析宿主令牌；无宿主的外部弹窗使用独立的中性样式。
+/// 颜色集中由 StyleSettings / ThemeResolver 提供，应用主题不能污染外部提示。
 /// </summary>
 internal sealed class HudDialogTheme
 {
+    internal bool IsNeutral;
     internal Color Surface;
     internal Color Panel;
     internal Color Field;
@@ -859,35 +838,70 @@ internal sealed class HudDialogTheme
     internal Color DangerColor;
     internal FontFamily Font;
 
+    internal static StyleSettings ForOwner(bool owned, StyleSettings style, bool dark) =>
+        owned ? style ?? DefaultStyle(dark) : null;
+
+    static StyleSettings DefaultStyle(bool dark) => new()
+    {
+        Background = dark ? "#141414" : "#FFFFFF",
+        Foreground = dark ? "#F5F5F0" : "#000000",
+        Accent = dark ? "#FFFA00" : "#000000",
+        FontFamily = "Microsoft YaHei UI"
+    };
+
+    static StyleSettings NeutralStyle() => new()
+    {
+        Background = "#FFFFFF", Foreground = "#000000", Accent = "#000000",
+        Danger = "#000000", Muted = "#626262", Border = "#E0E0E0",
+        Panel = "#F2F2F2", FontFamily = "Microsoft YaHei UI"
+    };
+
     internal static HudDialogTheme Resolve(StyleSettings style, bool dark)
     {
-        string font = style is not null && !string.IsNullOrWhiteSpace(style.FontFamily)
-            ? style.FontFamily
-            : "Microsoft YaHei UI";
-
-        // 两套令牌与 SettingsTheme 一一对应：暗色是 Endfield 墨版 #141414/#F5F5F0/#FFFA00，
-        // 明亮是 paper 版 #F2F2EC 底 / #FFFFFF 面板 / #151515 字 / #626262 次级 / #E6E6E6 线。
-        // 强调色在浅底上用暗金 #B7A400（亮黄当文字/竖条几乎不可见），主按钮仍保留黄底墨字。
-        Color accent = dark ? Color.FromRgb(0xFF, 0xFA, 0x00) : Color.FromRgb(0xF2, 0xE9, 0x00);
-
+        // null 是外部样式的明确边界，dark 和全局资源都不能改变它。
+        bool neutral = style is null;
+        StyleSettings s = style ?? NeutralStyle();
+        ThemeTokens tokens = ThemeResolver.Resolve(s);
+        Color surface = ThemeResolver.WithAlpha(CardPalette.TryColor(s.Background,
+            dark ? Colors.Black : Colors.White), 1);
+        Color text = CardPalette.TryColor(s.Foreground, dark ? Colors.White : Colors.Black);
+        Color accent = Composite(tokens.Accent, surface);
+        Color ink = Contrast(accent, Colors.Black) >= Contrast(accent, Colors.White) ? Colors.Black : Colors.White;
         return new HudDialogTheme
         {
-            Surface = dark ? Color.FromRgb(0x14, 0x14, 0x14) : Color.FromRgb(0xF2, 0xF2, 0xEC),
-            // Panel 只用于悬停底 / 关闭键 / 取色器面板，不参与层级（层级靠字号字重 + 3px 竖条）。
-            Panel = dark ? Color.FromRgb(0x1E, 0x1E, 0x1E) : Color.FromRgb(0xFF, 0xFF, 0xFF),
-            // Field 是输入框底：浅色用纯白，暗色比表面再沉一档，输入区才有“凹陷”的可读边界。
-            Field = dark ? Color.FromRgb(0x0E, 0x11, 0x13) : Color.FromRgb(0xFF, 0xFF, 0xFF),
-            Text = dark ? Color.FromRgb(0xF5, 0xF5, 0xF0) : Color.FromRgb(0x15, 0x15, 0x15),
-            Secondary = dark ? Color.FromRgb(0x8A, 0x8A, 0x8A) : Color.FromRgb(0x62, 0x62, 0x62),
-            Line = dark ? Color.FromRgb(0x38, 0x38, 0x38) : Color.FromRgb(0xE6, 0xE6, 0xE6),
-            OuterLine = dark ? Color.FromRgb(0x5E, 0x5E, 0x5E) : Color.FromRgb(0xC8, 0xC8, 0xC0),
+            IsNeutral = neutral,
+            Surface = surface,
+            Panel = Composite(tokens.Panel, surface),
+            Field = surface,
+            Text = text,
+            Secondary = Composite(tokens.Muted, surface),
+            Line = Composite(tokens.Border, surface),
+            OuterLine = Composite(tokens.Border, surface),
             AccentColor = accent,
-            AccentOnSurface = dark ? accent : Color.FromRgb(0xB7, 0xA4, 0x00),
-            AccentInk = dark ? Color.FromRgb(0x14, 0x14, 0x14) : Color.FromRgb(0x11, 0x11, 0x11),
-            // 危险色与设置窗同值：暗 #F62A2A / 亮 #B83A2E（浅底上的纯红会发飘）。
-            DangerColor = dark ? Color.FromRgb(0xF6, 0x2A, 0x2A) : Color.FromRgb(0xB8, 0x3A, 0x2E),
-            Font = CardPalette.ResolveFont(font)
+            // 亮黄等低对比强调色仍可用于按钮填充，标题条和焦点环则用可读的前景色。
+            AccentOnSurface = Contrast(accent, surface) >= 3 ? accent : text,
+            AccentInk = ink,
+            DangerColor = Composite(tokens.Danger, surface),
+            Font = CardPalette.ResolveFont(s.FontFamily)
         };
+    }
+
+    static Color Composite(Color color, Color surface) =>
+        ThemeResolver.WithAlpha(CardPalette.Blend(surface, color, color.A / 255.0), 1);
+
+    static double Contrast(Color first, Color second)
+    {
+        double a = Luminance(first), b = Luminance(second);
+        return (Math.Max(a, b) + 0.05) / (Math.Min(a, b) + 0.05);
+    }
+
+    static double Luminance(Color color) =>
+        0.2126 * Linear(color.R) + 0.7152 * Linear(color.G) + 0.0722 * Linear(color.B);
+
+    static double Linear(byte channel)
+    {
+        double value = channel / 255.0;
+        return value <= 0.04045 ? value / 12.92 : Math.Pow((value + 0.055) / 1.055, 2.4);
     }
 
     internal static (Color Role, string Glyph) IconOf(HudDialogIcon icon) => icon switch

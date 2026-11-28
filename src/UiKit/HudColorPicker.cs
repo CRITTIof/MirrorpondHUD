@@ -11,8 +11,8 @@ using MirrorpondHUD.Core;
 namespace MirrorpondHUD.Ui.Controls;
 
 /// <summary>
-/// 宿主与插件共用的自绘取色器：与 <see cref="HudDialog"/> 同一套 22px 圆角表面、1px 线、
-/// 明暗两套令牌与黄底墨字主按钮，所以从设置窗点「取色」不会跳出一个系统配色面板。
+/// 宿主与插件共用的自绘取色器：与 <see cref="HudDialog"/> 同一套 8 DIP 圆角表面、1px 线、
+/// 宿主主题令牌与高对比主按钮，所以从设置窗点「取色」不会跳出一个系统配色面板。
 ///
 /// 为什么不用 <c>System.Windows.Forms.ColorDialog</c>：它不受主题控制（白底、直角、系统字体），
 /// 在暗色设置窗里像一块外来面板；而且 UiKit 的公开控件不应替调用方决定用哪个 UI 框架。
@@ -30,7 +30,7 @@ public static class HudColorPicker
     /// </summary>
     /// <param name="current">当前颜色值，接受 <c>#RRGGBB</c> 与 <c>#AARRGGBB</c>；非法 / 空值回退 <see cref="FallbackColor"/>。</param>
     /// <param name="dark">跟随宿主明暗：设置窗内传当前设置窗的明暗，窗外固定明亮。</param>
-    /// <param name="style">只取字体，颜色固定走对话框令牌（见 <see cref="HudDialogTheme"/>）。</param>
+    /// <param name="style">读取宿主颜色与字体，外部使用中性黑白令牌（见 <see cref="HudDialogTheme"/>）。</param>
     public static string Pick(Window owner, string current, bool dark, StyleSettings style = null)
     {
         ColorPickerWindow window = null;
@@ -40,7 +40,7 @@ public static class HudColorPicker
 
         try
         {
-            window = new ColorPickerWindow(current, dark, style);
+            window = new ColorPickerWindow(current, dark, HudDialogTheme.ForOwner(owned, style, dark));
             if (owned)
             {
                 window.Owner = owner;
@@ -198,7 +198,7 @@ internal sealed class ColorPickerPanel : Grid
         Grid.SetRow(footer, 2);
         layout.Children.Add(footer);
 
-        // 与对话框同一条圆角：22px 表面 + 1px 线，内容按圆角裁切。
+        // 与对话框同一条圆角：8 DIP 表面 + 1px 线，内容按圆角裁切。
         Children.Add(HudDialogSurface.Wrap(layout, _theme.Surface, _theme.Line, _theme.OuterLine,
                                            new Thickness(24, 20, 24, 20)));
 
@@ -229,7 +229,8 @@ internal sealed class ColorPickerPanel : Grid
             Height = 16,
             Background = CardPalette.Brush(_theme.AccentOnSurface),
             VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(0, 0, 10, 0)
+            Margin = new Thickness(0, 0, 10, 0),
+            Visibility = _theme.IsNeutral ? Visibility.Collapsed : Visibility.Visible
         };
         header.Children.Add(bar);
 
