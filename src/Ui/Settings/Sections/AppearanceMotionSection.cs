@@ -36,10 +36,13 @@ namespace MirrorpondHUD.Ui;
 /// 减少动效 / 动效档位「无」会停用循环效果与整体动效（灰掉而不是隐藏，用户仍看得到之前的选择）；
 /// 循环效果决定五个参数行里哪几个可见。本分区把三处合成一次重算，输入没变时结果与旧入口一致。
 /// </summary>
-internal sealed class AppearanceMotionSection : SettingsSectionBase
+internal sealed class AppearanceMotionSection : SettingsSectionBase, ISettingsSectionPendingEdits
 {
     SettingsSectionContext _context;
 
+    CardToggle _dataMotion;
+    CardFormRow _dataDurationRow;
+    NumberRow _dataDurationNumber;
     CardToggle _intro;
     CardFormRow _introRow;
     CardToggle _reduceMotion;
@@ -88,6 +91,21 @@ internal sealed class AppearanceMotionSection : SettingsSectionBase
 
     /// <summary>正在程序化套值（Reload / 数字框回填）：此时控件事件不是用户操作，不写树、不标脏。</summary>
     bool _syncing;
+
+    public bool HasPendingEdits
+    {
+        get
+        {
+            foreach (NumberRow row in _numberRows)
+            {
+                if (double.TryParse(row.Box.Text, NumberStyles.Float, CultureInfo.CurrentCulture, out double value)
+                    && double.IsFinite(value)
+                    && Math.Clamp(value, row.Slider.Minimum, row.Slider.Maximum) != row.Slider.Value)
+                    return true;
+            }
+            return false;
+        }
+    }
 
     public override string Id => "appearance.motion";
 
@@ -197,6 +215,21 @@ internal sealed class AppearanceMotionSection : SettingsSectionBase
 
         _introOptions = BuildIntroOptions();
         form.Children.Add(_introOptions);
+
+        _dataMotion = SettingsSectionControls.HostToggle("数据卡片数值平滑过渡");
+        _dataMotion.Checked += (sender, e) => DataMotionChanged();
+        _dataMotion.Unchecked += (sender, e) => DataMotionChanged();
+        SettingsSectionControls.AddWholeRow(form, _dataMotion, new Thickness(0, 0, 0, 8));
+        _dataDurationRow = BuildNumberRow(form, "数据过渡时长", "ms", 6, 80, 1000, 10, "0",
+            (value, notify) =>
+            {
+                BehaviorSettings behavior = _context?.Settings?.Behavior;
+                if (behavior is null) return;
+                int duration = (int)Math.Round(value);
+                if (behavior.DataMeterDurationMs == duration) return;
+                behavior.DataMeterDurationMs = duration;
+                if (notify) _context.Changed?.Invoke();
+            }, out _dataDurationNumber);
 
         Reload(context.Settings);
         return form;
@@ -482,6 +515,14 @@ internal sealed class AppearanceMotionSection : SettingsSectionBase
         ApplyMotionState();
     }
 
+    void DataMotionChanged()
+    {
+        if (_syncing || _context?.Settings?.Behavior is null) return;
+        _context.Settings.Behavior.DataMeterMotion = _dataMotion.IsChecked == true;
+        _context.Changed?.Invoke();
+        ApplyMotionState();
+    }
+
     void ReduceMotionChanged()
     {
         if (_syncing) return;
@@ -694,6 +735,9 @@ internal sealed class AppearanceMotionSection : SettingsSectionBase
         _contourSpeedRow.IsEnabled = loopUsable;
 
         bool motionUsable = !reduceMotion && !motionOff;
+        _dataMotion.IsEnabled = motionUsable;
+        _dataDurationRow.IsEnabled = motionUsable;
+        _dataDurationRow.Visibility = _dataMotion.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
         _overallMotion.IsEnabled = motionUsable;
         _cardSlide.IsEnabled = motionUsable;
         _textEffect.IsEnabled = motionUsable;
@@ -749,6 +793,8 @@ internal sealed class AppearanceMotionSection : SettingsSectionBase
         _syncing = true;
         try
         {
+            _dataMotion.IsChecked = behavior.DataMeterMotion;
+            SetNumberRow(_dataDurationNumber, behavior.DataMeterDurationMs);
             _intro.IsChecked = behavior.IntroEnabled;
             _reduceMotion.IsChecked = behavior.ReduceMotion;
             _overallMotion.IsChecked = behavior.OverallMotion;

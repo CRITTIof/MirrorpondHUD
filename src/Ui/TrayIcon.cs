@@ -111,11 +111,13 @@ public sealed class TrayIcon : IDisposable
         readonly uint _taskbarCreated;
         readonly Action<int, int> _callback;
         readonly Action _taskbarRebuilt;
+        readonly Action _themeChanged;
 
-        public TrayHostWindow(Action<int, int> callback, Action taskbarRebuilt)
+        public TrayHostWindow(Action<int, int> callback, Action taskbarRebuilt, Action themeChanged)
         {
             _callback = callback;
             _taskbarRebuilt = taskbarRebuilt;
+            _themeChanged = themeChanged;
             _taskbarCreated = RegisterWindowMessage("TaskbarCreated");
 
             CreateHandle(new WinForms.CreateParams
@@ -155,6 +157,7 @@ public sealed class TrayIcon : IDisposable
                 return;
             }
 
+            if (SystemThemeIcons.IsThemeMessage(m.Msg)) _themeChanged();
             base.WndProc(ref m);
         }
 
@@ -169,13 +172,14 @@ public sealed class TrayIcon : IDisposable
     readonly MenuItem _visibilityItem;
     readonly MenuItem _settingsItem;
     readonly MenuItem _lockItem;
-    readonly Icon _icon;
+    Icon _icon;
+    bool _systemLight;
 
     /// <summary>
     /// S-16：句柄是否归本类销毁。只有从共享 HICON 复制出来的兜底图标为 true ——
     /// <c>Icon.FromHandle</c> 不接管句柄所有权，必须自己 DestroyIcon。
     /// </summary>
-    readonly bool _ownsIconHandle;
+    bool _ownsIconHandle;
 
     bool _added;
     bool _addFailed;
@@ -191,7 +195,8 @@ public sealed class TrayIcon : IDisposable
 
     public TrayIcon()
     {
-        (Icon icon, bool ownsHandle) loaded = LoadIcon();
+        _systemLight = SystemThemeIcons.IsSystemLight();
+        (Icon icon, bool ownsHandle) loaded = LoadIcon(_systemLight);
         _icon = loaded.icon;
         _ownsIconHandle = loaded.ownsHandle;
 
@@ -219,7 +224,7 @@ public sealed class TrayIcon : IDisposable
         exit.Click += (s, e) => { Exit?.Invoke(); };
         _menu.Items.Add(exit);
 
-        _window = new TrayHostWindow(OnTrayMessage, OnTaskbarRebuilt);
+        _window = new TrayHostWindow(OnTrayMessage, OnTaskbarRebuilt, RefreshTheme);
     }
 
     public bool Visible
@@ -367,6 +372,7 @@ public sealed class TrayIcon : IDisposable
             Log.Info("托盘已被用户关闭，任务栏重建后不再重新添加");
             return;
         }
+        RefreshTheme();
         AddIcon();
     }
 
@@ -430,22 +436,56 @@ public sealed class TrayIcon : IDisposable
         return text.Substring(0, max - 1) + "…";
     }
 
-    static (Icon Icon, bool OwnsHandle) LoadIcon()
+    void RefreshTheme()
     {
-        // 2.49.x：外部可见图标统一黑色品牌标识（与设置窗 / OverlayWindow / ApplicationIcon 同一份），
-        // 不再按任务栏明暗切两套彩色图；对比度交给图标自身的透明留白。
-        string name = "assets/MirrorpondHUDLogoBlack.ico";
+        if (_disposed) return;
+        bool light = SystemThemeIcons.IsSystemLight();
+        if (_systemLight == light) return;
+        (Icon icon, bool ownsHandle) next = LoadIcon(light);
+        if (_added)
+        {
+            var data = NewData();
+            data.uFlags = NIF_ICON;
+            data.hIcon = next.icon.Handle;
+            if (!Shell_NotifyIcon(NIM_MODIFY, ref data))
+            {
+                Log.Warn($"更新托盘主题图标失败 err={Marshal.GetLastWin32Error()}，保留原图标");
+                ReleaseIcon(next.icon, next.ownsHandle);
+                return;
+            }
+        }
+        Icon previous = _icon;
+        bool owned = _ownsIconHandle;
+        _icon = next.icon;
+        _ownsIconHandle = next.ownsHandle;
+        _systemLight = light;
+        ReleaseIcon(previous, owned);
+    }
+
+    static void ReleaseIcon(Icon icon, bool ownsHandle) => SafeRelease.Run(() =>
+    {
+        if (ownsHandle && !DestroyIcon(icon.Handle))
+            Log.Warn($"释放托盘图标句柄失败 err={Marshal.GetLastWin32Error()}");
+        icon.Dispose();
+    }, "托盘图标");
+
+    static (Icon Icon, bool OwnsHandle) LoadIcon(bool light)
+    {
+        string name = SystemThemeIcons.AssetFor(light);
         try
         {
             System.Windows.Resources.StreamResourceInfo info =
                 System.Windows.Application.GetResourceStream(new Uri(name, UriKind.Relative));
             if (info is not null)
             {
-                var icon = new Icon(info.Stream, new System.Drawing.Size(32, 32));
-                info.Stream.Dispose();
-                // 资源图标自己拥有句柄，Dispose 时由 Icon 自己销毁。
-                return (icon, false);
+                using (info.Stream)
+                {
+                    var icon = new Icon(info.Stream, new System.Drawing.Size(32, 32));
+                    return (icon, false);
+                }
+
             }
+            Log.Warn($"托盘图标资源缺失: {name}，改用系统图标");
         }
         catch (Exception ex)
         {
@@ -471,12 +511,6 @@ public sealed class TrayIcon : IDisposable
         SafeRelease.Run(RemoveIcon, "托盘图标移除");
         SafeRelease.Run(_window.Destroy, "托盘宿主窗口");
 
-        SafeRelease.Run(() =>
-        {
-            // S-16：只有 CopyIcon 出来的兜底句柄需要显式销毁；
-            // Icon.FromHandle 的 Dispose 不会释放 HICON，而资源图标由 Icon 自己负责。
-            if (_ownsIconHandle) DestroyIcon(_icon.Handle);
-            _icon.Dispose();
-        }, "托盘图标");
+        ReleaseIcon(_icon, _ownsIconHandle);
     }
 }

@@ -42,6 +42,7 @@ public partial class SettingsWindow
     /// 与卡片 / 文字 / CLI / 背景 / 装饰 / 等高线 / 动效 / 终末地视觉 / 高级一起按 Order 创建。
     /// </summary>
     SettingsPageHost _appearancePage;
+    SettingsPageHost _motionPage;
 
     /// <summary>
     /// 已迁移页宿主（保存前校验遍历用）。顺序固定为内容 → 外观 → 数据源 → 行为 → 热键，
@@ -51,6 +52,7 @@ public partial class SettingsWindow
     {
         if (_contentPage is not null) yield return _contentPage;
         if (_appearancePage is not null) yield return _appearancePage;
+        if (_motionPage is not null) yield return _motionPage;
         if (_dataPage is not null) yield return _dataPage;
         if (_behaviorPage is not null) yield return _behaviorPage;
         if (_hotkeysPage is not null) yield return _hotkeysPage;
@@ -126,6 +128,12 @@ public partial class SettingsWindow
                 Margin = new Thickness(18, 16, 18, 0),
                 TextWrapping = TextWrapping.Wrap,
             };
+            MotionPageContent.Content = new TextBlock
+            {
+                Text = "设置副本不可用，动效页无法加载，详情见日志",
+                Margin = new Thickness(18, 16, 18, 0),
+                TextWrapping = TextWrapping.Wrap,
+            };
             return;
         }
 
@@ -154,6 +162,14 @@ public partial class SettingsWindow
             _appearancePage = new SettingsPageHost(appearance, context);
             AppearancePageContent.Content = _appearancePage;
         }
+
+        SettingsPageDefinition motion = SettingsSectionCatalog.Find(SettingsSectionCatalog.MotionPageId);
+        if (motion is not null)
+        {
+            _motionPage = new SettingsPageHost(motion, context);
+            MotionPageContent.Content = _motionPage;
+        }
+        else Log.Error("动效页分区目录缺失，动效页无法加载");
 
         SettingsPageDefinition data = SettingsSectionCatalog.Find(SettingsSectionCatalog.DataPageId);
         if (data is null)
@@ -337,6 +353,7 @@ public partial class SettingsWindow
     {
         _contentPage?.UpdateAppearance(_settingsDark, _working?.Style);
         _appearancePage?.UpdateAppearance(_settingsDark, _working?.Style);
+        _motionPage?.UpdateAppearance(_settingsDark, _working?.Style);
         _dataPage?.UpdateAppearance(_settingsDark, _working?.Style);
         _behaviorPage?.UpdateAppearance(_settingsDark, _working?.Style);
         _hotkeysPage?.UpdateAppearance(_settingsDark, _working?.Style);

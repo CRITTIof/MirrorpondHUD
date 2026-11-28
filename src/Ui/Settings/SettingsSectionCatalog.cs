@@ -7,11 +7,8 @@ namespace MirrorpondHUD.Ui;
 /// 设置页分区注册表（设计 §5.3 / §6.3）。显式列出每个页的分区工厂，不从反射扫描：
 /// 反射会让「新增模块忘了注册」变成静默不可见，而显式列表在编译期就能发现类型被删 / 改名。
 ///
-/// 当前注册内容页（M5 外壳）、行为页（M1 试点）、热键页（M2）、数据源页（M3）与外观页
-/// （M4e：11 个分区全部迁完，「主题」10 →「配色方案」11 →「卡片」12 →「文字」15 →「CLI」20 →
-/// 「背景」30 →「装饰」40 →「等高线」50 →「动效」60 →「终末地视觉」70 →「高级」90）。
-/// 外观页不再有 legacy XAML，TabItem 里只留 <c>ContentControl</c> 容器。内容页是零分区页：
-/// 卡片列表 / <c>CardEditor</c> 仍是 XAML，只换页壳（M5），不套分区契约。
+/// 导航按内容、外观、动效、数据源、行为、热键排列。动效独立成页；外观页保留十个分区。
+/// 内容页是零分区固定页壳，卡片列表与编辑器仍由 XAML 承载。
 /// </summary>
 internal static class SettingsSectionCatalog
 {
@@ -27,14 +24,16 @@ internal static class SettingsSectionCatalog
     /// <summary>热键页标识；窗口据此取页定义。</summary>
     public const string HotkeysPageId = "hotkeys";
 
-    /// <summary>外观页标识；窗口据此取页定义（M4e 起 11 个分区全部迁完）。</summary>
+    /// <summary>外观页标识；窗口据此取页定义（动效拆出后保留十个分区）。</summary>
     public const string AppearancePageId = "appearance";
+    public const string MotionPageId = "motion";
 
     static readonly SettingsPageDefinition[] PageList =
     {
-        // 顺序即导航扩展顺序，与标签页一致（内容 / 外观 / 数据源 / 行为 / 热键）。
+        // 顺序即导航扩展顺序，与标签页一致（内容 / 外观 / 动效 / 数据源 / 行为 / 热键）。
         CreateContentPage(),
         CreateAppearancePage(),
+        CreateMotionPage(),
         CreateDataPage(),
         CreateBehaviorPage(),
         CreateHotkeysPage(),
@@ -65,7 +64,7 @@ internal static class SettingsSectionCatalog
         "\uE0FF");
 
     /// <summary>
-    /// 外观页（M4e 已完成 11 个分区）：顺序即迁移前页面顺序，Order 之间留出插槽。
+    /// 外观页（动效拆出后保留十个分区）：顺序即迁移前页面顺序，Order 之间留出插槽。
     /// 「主题」10 /「配色方案」11 是最后迁的两个，迁完后页 XAML 不再有 legacy 子树，
     /// 页宿主构造时只按本列表创建分区。
     /// </summary>
@@ -81,9 +80,14 @@ internal static class SettingsSectionCatalog
         _ => new AppearanceBackgroundSection(),
         _ => new AppearanceDecorationSection(),
         _ => new AppearanceContourSection(),
-        _ => new AppearanceMotionSection(),
         _ => new AppearanceEndfieldSection(),
         _ => new AppearanceAdvancedSection());
+
+    static SettingsPageDefinition CreateMotionPage() => new(
+        MotionPageId,
+        "动效",
+        "\uE29A",
+        _ => new AppearanceMotionSection());
 
     static SettingsPageDefinition CreateBehaviorPage() => new(
         BehaviorPageId,

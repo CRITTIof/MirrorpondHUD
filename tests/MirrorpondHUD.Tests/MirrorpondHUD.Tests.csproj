@@ -19,6 +19,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="../../src/Plugins/Data/DataMeterTransition.cs" Link="DataMeterTransition.cs" />
     <ProjectReference Include="..\..\MirrorpondHUD.csproj" />
   </ItemGroup>
 

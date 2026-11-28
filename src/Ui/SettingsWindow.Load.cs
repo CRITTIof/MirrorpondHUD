@@ -45,6 +45,7 @@ public partial class SettingsWindow
             SyncSectionAppearance();
             _contentPage?.Reload(_working);
             _appearancePage?.Reload(_working);
+            _motionPage?.Reload(_working);
             _dataPage?.Reload(_working);
             _behaviorPage?.Reload(_working);
             _hotkeysPage?.Reload(_working);
@@ -132,6 +133,7 @@ public partial class SettingsWindow
                 // 外观页的模糊强度 / 刷新帧率数字框、主题 / 配色方案里的取色器都是延迟提交：
                 // 直接点保存时补一次，避免半截输入被丢掉。
                 _appearancePage?.CommitPendingEdits();
+                _motionPage?.CommitPendingEdits();
             }
 
             // 卡片对齐 / 字体 / 字号 / 加粗 / 等宽读数 / 文字颜色 / 对齐 / 内边距 / 行高 / 描边

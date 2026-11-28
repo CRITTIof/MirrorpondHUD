@@ -417,9 +417,9 @@ internal static class SettingsProbe
     /// </summary>
     static void RunInteractions(SettingsWindow window)
     {
-        int pages = window.NavList is null ? 0 : Math.Min(5, window.NavList.Items.Count);
-        if (pages < 5)
-            Log.Warn($"--perf-settings 设置页只有 {pages} 个页签（期望 5），切页样本偏少");
+        int pages = window.NavList is null ? 0 : window.NavList.Items.Count;
+        if (pages < 6)
+            Log.Warn($"--perf-settings 设置页只有 {pages} 个页签（期望 6），切页样本偏少");
 
         // --- 切页 + 每页一组展开/折叠（报告要求 5 组） ---
         int groups = 0;

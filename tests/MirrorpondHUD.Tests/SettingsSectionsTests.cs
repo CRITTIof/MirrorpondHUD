@@ -194,7 +194,7 @@ public sealed class SettingsSectionsTests
 
         // 目录顺序即标签页顺序：内容页在第 0 位。
         Assert.Same(page, SettingsSectionCatalog.Pages[0]);
-        Assert.Equal(new[] { "content", "appearance", "data", "behavior", "hotkeys" },
+        Assert.Equal(new[] { "content", "appearance", "motion", "data", "behavior", "hotkeys" },
             SettingsSectionCatalog.Pages.Select(p => p.Id));
     }
 
@@ -339,11 +339,12 @@ public sealed class SettingsSectionsTests
         {
             new SettingsPageHost(new SettingsPageDefinition("content", "内容", ""), CreateContext()),
             new SettingsPageHost(new SettingsPageDefinition("appearance", "外观", ""), CreateContext()),
+            new SettingsPageHost(new SettingsPageDefinition("motion", "动效", ""), CreateContext()),
             new SettingsPageHost(new SettingsPageDefinition("data", "数据源", ""), CreateContext()),
             new SettingsPageHost(new SettingsPageDefinition("behavior", "行为", ""), CreateContext()),
             new SettingsPageHost(new SettingsPageDefinition("hotkeys", "热键", ""), CreateContext()),
         };
-        string[] fields = { "_contentPage", "_appearancePage", "_dataPage", "_behaviorPage", "_hotkeysPage" };
+        string[] fields = { "_contentPage", "_appearancePage", "_motionPage", "_dataPage", "_behaviorPage", "_hotkeysPage" };
         for (int i = 0; i < fields.Length; i++)
         {
             typeof(SettingsWindow).GetField(fields[i], BindingFlags.Instance | BindingFlags.NonPublic)
@@ -1448,7 +1449,7 @@ public sealed class SettingsSectionsTests
     // ==================== 外观页（M4a 高级 / M4b 动效 + 终末地视觉） ====================
 
     [Fact]
-    public void CatalogRegistersAppearancePageWithElevenSectionsInVisualOrder()
+    public void CatalogRegistersAppearancePageWithTenSectionsInVisualOrder()
     {
         SettingsPageDefinition page = SettingsSectionCatalog.Find(SettingsSectionCatalog.AppearancePageId);
         Assert.NotNull(page);
@@ -1457,7 +1458,7 @@ public sealed class SettingsSectionsTests
         Assert.Equal("\uE1DD", page.IconGlyph);
 
         List<ISettingsSection> sections = page.Sections.Select(factory => factory(CreateContext())).ToList();
-        Assert.Equal(11, sections.Count);
+        Assert.Equal(10, sections.Count);
         Assert.Collection(sections,
             section =>
             {
@@ -1517,13 +1518,6 @@ public sealed class SettingsSectionsTests
             },
             section =>
             {
-                Assert.Equal("appearance.motion", section.Id);
-                Assert.Equal("动效", section.Title);
-                Assert.Equal(60, section.Order);
-                Assert.False(section.IsFlat);
-            },
-            section =>
-            {
                 Assert.Equal("appearance.endfield", section.Id);
                 Assert.Equal("终末地视觉", section.Title);
                 Assert.Equal(70, section.Order);
@@ -1543,7 +1537,7 @@ public sealed class SettingsSectionsTests
     }
 
     [Fact]
-    public void AppearancePageHostCreatesElevenSectionsWithoutLegacy() => RunSta(() =>
+    public void AppearancePageHostCreatesTenSectionsWithoutLegacy() => RunSta(() =>
     {
         var page = new SettingsPageHost(
             SettingsSectionCatalog.Find(SettingsSectionCatalog.AppearancePageId), CreateContext());
@@ -1551,12 +1545,12 @@ public sealed class SettingsSectionsTests
         // M4e：外观页不再有 legacy 子树，11 个分区就是整页内容，按 Order 升序：
         // 主题 → 配色方案 → 卡片 → 文字 → CLI → 背景 → 装饰 → 等高线 → 动效 →
         // 终末地视觉 → 高级，与迁移前页面顺序一致。
-        Assert.Equal(11, page.Panel.Children.Count);
+        Assert.Equal(10, page.Panel.Children.Count);
         Assert.Equal(new[]
                      {
                          "appearance.theme", "appearance.palette", "appearance.cards",
                          "appearance.text", "appearance.cli", "appearance.background",
-                         "appearance.decoration", "appearance.contour", "appearance.motion",
+                         "appearance.decoration", "appearance.contour",
                          "appearance.endfield", "appearance.advanced",
                      },
                      page.Sections.Select(host => host.Section.Id).ToArray());
@@ -1778,7 +1772,7 @@ public sealed class SettingsSectionsTests
             changed: () => changes++,
             appearanceChanged: () => appearanceChanges++);
         var page = new SettingsPageHost(
-            SettingsSectionCatalog.Find(SettingsSectionCatalog.AppearancePageId), context);
+            SettingsSectionCatalog.Find(SettingsSectionCatalog.MotionPageId), context);
         DependencyObject motion = SectionBody(page, "appearance.motion");
 
         CardToggle intro = ToggleByText(motion, "启动时播放打字动画");
@@ -1976,7 +1970,7 @@ public sealed class SettingsSectionsTests
             changed: () => changes++,
             appearanceChanged: () => appearanceChanges++);
         var page = new SettingsPageHost(
-            SettingsSectionCatalog.Find(SettingsSectionCatalog.AppearancePageId), context);
+            SettingsSectionCatalog.Find(SettingsSectionCatalog.MotionPageId), context);
         DependencyObject motion = SectionBody(page, "appearance.motion");
 
         TextBox welcome = FindAll<TextBox>(motion).Single(box => box.Text == "Hello");
@@ -2005,7 +1999,7 @@ public sealed class SettingsSectionsTests
         settings.Behavior.ReduceMotion = false;
 
         var page = new SettingsPageHost(
-            SettingsSectionCatalog.Find(SettingsSectionCatalog.AppearancePageId), CreateContext(settings));
+            SettingsSectionCatalog.Find(SettingsSectionCatalog.MotionPageId), CreateContext(settings));
         DependencyObject motion = SectionBody(page, "appearance.motion");
 
         CardToggle intro = ToggleByText(motion, "启动时播放打字动画");
@@ -2827,7 +2821,9 @@ public sealed class SettingsSectionsTests
             .Single(host => host.Section.Id == "appearance.decoration");
         var contourHost = (SettingsSectionHost)page.Sections
             .Single(host => host.Section.Id == "appearance.contour");
-        var motionHost = (SettingsSectionHost)page.Sections
+        var motionPage = new SettingsPageHost(
+            SettingsSectionCatalog.Find(SettingsSectionCatalog.MotionPageId), context);
+        var motionHost = (SettingsSectionHost)motionPage.Sections
             .Single(host => host.Section.Id == "appearance.motion");
 
         // 装饰展开 + 纹样 = Contour：等高线可见，嵌套间距补偿生效。

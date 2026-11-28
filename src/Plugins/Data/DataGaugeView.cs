@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -33,6 +34,18 @@ internal sealed class DataGaugeView : Grid
     readonly ICardMetricsHost _metricsHost;
     readonly MetricsSnapshot _initial;
     readonly DispatcherTimer _timer;
+    readonly DispatcherTimer _motionTimer;
+    BehaviorSettings _behavior;
+    readonly Dictionary<FrameworkElement, MeterTrack> _tracks = new();
+
+    sealed class MeterTrack
+    {
+        public readonly DataMeterTransition Transition = new();
+        public Action<double> Write;
+    }
+
+    static double Now => Stopwatch.GetTimestamp() * 1000.0 / Stopwatch.Frequency;
+
     readonly string _kind;
     readonly string _shape;
     readonly List<RingCell> _rings = new();
@@ -72,6 +85,7 @@ internal sealed class DataGaugeView : Grid
                          string kind, string shape, string items)
     {
         _style = settings?.Style ?? new StyleSettings();
+        _behavior = settings?.Behavior ?? new BehaviorSettings();
         _corner = Math.Max(0, settings?.Overlay?.CornerRadius ?? 10);
         _metricsHost = host as ICardMetricsHost;
         _initial = initial;
@@ -99,6 +113,11 @@ internal sealed class DataGaugeView : Grid
             Interval = TimeSpan.FromMilliseconds(RefreshMs)
         };
         _timer.Tick += (s, e) => Refresh();
+        _motionTimer = new DispatcherTimer(DispatcherPriority.Background)
+        {
+            Interval = TimeSpan.FromMilliseconds(33)
+        };
+        _motionTimer.Tick += (s, e) => AnimateFrame();
 
         Loaded += (s, e) =>
         {
@@ -109,11 +128,16 @@ internal sealed class DataGaugeView : Grid
         {
             _disposed = true;
             _timer.Stop();
+            FinishTransitions();
         };
         IsVisibleChanged += (s, e) =>
         {
             if (IsVisible) StartTimer();
-            else _timer.Stop();
+            else
+            {
+                _timer.Stop();
+                FinishTransitions();
+            }
         };
 
         Refresh();
@@ -124,13 +148,23 @@ internal sealed class DataGaugeView : Grid
     {
         _wanted = visible;
         if (visible) StartTimer();
-        else _timer.Stop();
+        else
+        {
+            _timer.Stop();
+            FinishTransitions();
+        }
+    }
+
+    public void UpdateMotionSettings(Settings settings)
+    {
+        _behavior = settings?.Behavior ?? new BehaviorSettings();
+        if (!_behavior.DataMeterMotion || _behavior.ReduceMotion) FinishTransitions();
     }
 
     void StartTimer()
     {
         // 截图 / 设置预览没有 ICardMetricsHost：只显示 CardRenderContext 里的快照，不轮询。
-        if (_disposed || !_wanted || !IsLoaded || _metricsHost is null) return;
+        if (_disposed || !_wanted || !IsLoaded || !IsVisible || _metricsHost is null) return;
 
         if (!_timer.IsEnabled) _timer.Start();
         Refresh();
@@ -229,7 +263,7 @@ internal sealed class DataGaugeView : Grid
         foreach (RingCell cell in _rings)
         {
             bool available = TryPercent(snapshot, cell.Key, warmup, out double percent);
-            cell.Ring.Value = available ? SafePercent(percent) : 0;
+            SetMeter(cell.Ring, available ? SafePercent(percent) : 0, available, value => cell.Ring.Value = value);
             cell.Ring.ShowValue = available;
             cell.Ring.Tone = available ? CardBadgeTone.Accent : CardBadgeTone.Neutral;
             cell.Fallback.Visibility = available ? Visibility.Collapsed : Visibility.Visible;
@@ -299,7 +333,7 @@ internal sealed class DataGaugeView : Grid
             bool available = TryPercent(snapshot, cell.Key, warmup, out double percent);
             double value = available ? SafePercent(percent) : 0;
 
-            cell.Bar.Value = value / 100.0;
+            SetMeter(cell.Bar, value / 100.0, available, current => cell.Bar.Value = current);
             cell.Value.Text = available ? value.ToString("0") + "%" : "—";
             cell.Value.Foreground = available ? _valueBrush : _mutedBrush;
         }
@@ -367,7 +401,7 @@ internal sealed class DataGaugeView : Grid
     }
 
     /// <summary>统一写值；不可用时显示"—"，可用时清掉上一轮的显式文本、恢复自动生成。</summary>
-    static void SetInline(CardInlineRing ring, bool available, double value, double maximum, bool fraction)
+    void SetInline(CardInlineRing ring, bool available, double value, double maximum, bool fraction)
     {
         if (!available)
         {
@@ -375,6 +409,7 @@ internal sealed class DataGaugeView : Grid
             ring.Maximum = 100;
             ring.ValueText = null;
             ring.Tone = CardBadgeTone.Neutral;
+            SetMeter(ring, 0, false, current => ring.SetValue(current));
             ring.SetValue(0, "—");
             return;
         }
@@ -383,7 +418,54 @@ internal sealed class DataGaugeView : Grid
         ring.Maximum = fraction ? Math.Max(1, maximum) : 100;
         ring.Tone = CardBadgeTone.Accent;
         ring.ValueText = null;
-        ring.SetValue(value);
+        SetMeter(ring, value, true, current => ring.SetValue(current));
+    }
+
+    void SetMeter(FrameworkElement element, double value, bool available, Action<double> write)
+    {
+        if (!_tracks.TryGetValue(element, out MeterTrack track))
+        {
+            track = new MeterTrack { Write = write };
+            _tracks.Add(element, track);
+        }
+        bool animate = available && !_disposed && _wanted && IsLoaded && IsVisible
+            && _metricsHost is not null && _behavior.DataMeterMotion && !_behavior.ReduceMotion
+            && Settings.NormalizeMotionProfile(_style.MotionProfile) != "Off"
+            && UiLoadShed.LevelFor(this) != UiLoadShedLevel.Occluded;
+        track.Transition.SetTarget(value, Now, _behavior.DataMeterDurationMs, animate);
+        track.Write(track.Transition.Value);
+        if (track.Transition.Active && !_motionTimer.IsEnabled) _motionTimer.Start();
+    }
+
+    void AnimateFrame()
+    {
+        if (_disposed || !_wanted || !IsVisible || UiLoadShed.LevelFor(this) == UiLoadShedLevel.Occluded)
+        {
+            FinishTransitions();
+            return;
+        }
+        _motionTimer.Interval = TimeSpan.FromMilliseconds(
+            UiLoadShed.LevelFor(this) == UiLoadShedLevel.Foreground ? 66 : 33);
+        bool active = false;
+        double now = Now;
+        foreach (MeterTrack track in _tracks.Values)
+        {
+            if (!track.Transition.Active) continue;
+            track.Write(track.Transition.Sample(now));
+            active |= track.Transition.Active;
+        }
+        if (!active) _motionTimer.Stop();
+    }
+
+    void FinishTransitions()
+    {
+        _motionTimer.Stop();
+        foreach (MeterTrack track in _tracks.Values)
+        {
+            if (!track.Transition.Active) continue;
+            track.Transition.Finish();
+            track.Write(track.Transition.Value);
+        }
     }
 
     // ==================== 取值 ====================

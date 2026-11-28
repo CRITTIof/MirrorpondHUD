@@ -1609,3 +1609,11 @@ P2 87 项与 P3 62 项覆盖玻璃线程、媒体状态机、文本布局、插�
 - 新增聚焦回归：预览期间运行期保存仅写正式树并合并 runtime 字段、正式保存推进草稿、getter 替换旧引用、
   恢复 / 放弃的 false / exception 均保留 dirty 与状态且停表。TestRunner **172/172**；Release 构建 **0 警告 / 0 错误**；
   `--selftest --isolated` 退出 **0**；`dotnet format --verify-no-changes` 通过。
+
+### 系统主题图标与独立动效页（2026-11-28）
+
+- 任务栏及托盘读取 Windows `SystemUsesLightTheme`：系统浅色使用黑色品牌图标，深色使用白色品牌图标；监听系统主题通知实时刷新，Explorer 重建后仍按系统主题恢复托盘。
+- 设置侧栏新增独立「动效」页，原外观动效分区整体迁入；接通保存、恢复、判脏、延迟输入提交与主题应用回填。
+- 数据卡片进度条、大圆环、紧凑圆环支持平滑数值过渡，默认 220ms，可关闭或调整为 80–1000ms。首次真实采样和不可用占位直接显示；新采样从当前显示值接续，隐藏/卸载/遮挡终止动画，前台降帧。
+- `Behavior.DataMeterMotion` 与 `DataMeterDurationMs` 为新增公开字段，不改变既有 DTO 字段、插件接口或 apiVersion；行为更新通过现有 `UpdateContent` 契约传入复用视图。
+- 验证：Release 构建 0 警告 / 0 错误；隔离 selftest 退出 0；设置六页及卡片截图成功，动效侧栏与参数已核对；format 与两项棘轮通过。TestRunner 187 通过 / 1 失败，唯一失败为改动前已存在的 AppleGeometryUsesContinuousCurvature；未实测 Windows 明暗切换。

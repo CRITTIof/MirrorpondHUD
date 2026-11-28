@@ -579,3 +579,10 @@ CliPanelView（src/UiKit/CliUi.cs）
 - F9 端到端：模拟热键唤起 → 敲 `echo hello` → 回车，再截窗口画面，确认焦点、执行、回显（脚本在验收仓库里）。
 
 
+
+
+### 数据仪表数值过渡与设置页（2026-11-28）
+
+侧栏按内容、外观、动效、数据源、行为、热键排列。动效页注册在 `SettingsSectionCatalog`，沿用分区提交、校验、工作树替换和实时预览生命周期。
+数据插件使用本地 `DataMeterTransition` 按实际时间推进条形、大环及紧凑环的显示值，采样不变时不重启动画。首次采样/不可用占位不插值；隐藏、卸载、遮挡后停止，离屏预览无采样宿主也不启动。`Behavior.DataMeterMotion` 默认 true，`DataMeterDurationMs` 默认 220，范围 80–1000。减少动效及 Off 档优先禁用。
+行为设置变化不改变宿主内容/样式签名，数据插件必须在 `UpdateContent` 中接收新工作树，不能永久持有构造时的旧 Behavior。

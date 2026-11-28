@@ -547,3 +547,8 @@ P5 未做。显式引用 UiKit 的临时插件加载验证通过（未固化为�
 影子复制、占位卡、manifest / Kind 校验与加载报告让坏插件只影响自己；**不提供热插拔 / 热重载**，
 替换插件后重启宿主。沙箱、签名 / 白名单仍未做，Contracts 仍含 Settings / ThemeTokens 等通用类型。
 `AssemblyLoadContext` 只解决加载与依赖隔离，不解决沙箱、卸载和契约演进。
+
+
+### 数据动效设置的契约评估（2026-11-28）
+
+`BehaviorSettings` 新增 public 字段 `DataMeterMotion` / `DataMeterDurationMs`，保留无参构造及既有字段形状；是配置能力增量，不删除或更改插件接口，apiVersion 仍为 2。构建生成的 contractsVersion 继续使用宿主版本。数据插件的过渡状态属于插件内部实现，不进入 Contracts 或 UiKit 公共 ABI；行为设置通过已有 `UpdateContent` 接收新树。发布时更新数据插件与宿主并重启，影子加载无热更新。

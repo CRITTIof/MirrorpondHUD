@@ -95,6 +95,7 @@ public sealed class Settings
 
         Behavior.RefreshMs = (int)Clamp(Behavior.RefreshMs, 100, 5000);
         Behavior.TypeSpeedMs = (int)Clamp(Behavior.TypeSpeedMs, 8, 300);
+        Behavior.DataMeterDurationMs = (int)Clamp(Behavior.DataMeterDurationMs, 80, 1000);
         Behavior.CursorStyle = NormalizeCursor(Behavior.CursorStyle);
         Behavior.CardSlide = NormalizeCardSlide(Behavior.CardSlide);
         Behavior.SettingsTheme = NormalizeSettingsTheme(Behavior.SettingsTheme);
@@ -966,6 +967,10 @@ public sealed class BehaviorSettings
     public bool IntroEnabled = true;
     /// <summary>减少动效：关闭卡片呼出 / 消失 / 补位动画（无障碍 / 远程桌面偏好）。</summary>
     public bool ReduceMotion = false;
+
+    /// <summary>数据卡片进度条与圆环数值变化时平滑过渡；减少动效与 Off 档优先关闭。</summary>
+    public bool DataMeterMotion = true;
+    public int DataMeterDurationMs = 220;
 
     /// <summary>
     /// 显示 / 隐藏全部时是否播放整体动效。关闭后全局切换瞬时完成；

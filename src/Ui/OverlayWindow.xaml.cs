@@ -121,6 +121,7 @@ public partial class OverlayWindow : Window
     public OverlayWindow(Settings settings)
     {
         InitializeComponent();
+        SystemThemeIcons.Attach(this);
         _settings = settings;
         _glassRuntime = new GlassRuntime(this);
 

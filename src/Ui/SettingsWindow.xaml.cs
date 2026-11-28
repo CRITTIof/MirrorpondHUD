@@ -7,7 +7,6 @@ using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Interop;
 using System.Windows.Media;
-using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using MirrorpondHUD.Cards;
 using MirrorpondHUD.Core;
@@ -16,7 +15,7 @@ using MirrorpondHUD.Ui.Controls;
 namespace MirrorpondHUD.Ui;
 
 /// <summary>
-/// 镜潭一览的设置窗口（5 个页：内容 / 外观 / 数据源 / 行为 / 热键）。
+/// 镜潭一览的设置窗口（6 个页：内容 / 外观 / 动效 / 数据源 / 行为 / 热键）。
 ///
 /// 本类是 partial，按职责拆在下列文件里（审阅报告 §4.2 / 第三批第 13 项）：
 /// <list type="bullet">
@@ -106,6 +105,7 @@ public partial class SettingsWindow : Window
     {
         long perfConstruct = SettingsPerf.Begin(SettingsPerf.Stages.Construct);
         InitializeComponent();
+        SystemThemeIcons.Attach(this);
         FontFamily = HudFont.Default;
 
         _settingsDark = SettingsTheme.IsDark(live is null ? null : live.Behavior.SettingsTheme);
@@ -498,6 +498,7 @@ public partial class SettingsWindow : Window
         // CLI 尺寸框同理：旧 ReadUiCore 判脏会把框里的值读进探测副本；迁进 appearance.cli 后
         // 窗口读不到这些框，由分区报告「框里有尚未落树的合法输入」（阶段 2 M4d）。
         if (_appearancePage?.HasPendingEdits == true) return true;
+        if (_motionPage?.HasPendingEdits == true) return true;
 
         try
         {
@@ -677,37 +678,8 @@ public partial class SettingsWindow : Window
         UpdateBrandLogo();
     }
 
-    /// <summary>
-    /// 品牌标识（2.49.x）：标题栏 Logo 已改成「黑色遮罩 + Accent 填充」（XAML 定义，换明暗/外观包
-    /// 自动跟色），这里只负责窗口图标。外部可见图标统一黑色，任务栏不再按明暗切两种黄色。
-    /// </summary>
-    void UpdateBrandLogo()
-    {
-        const string icon = "assets/MirrorpondHUDLogoBlack.ico";
-        try
-        {
-            Icon = LoadLargestIconFrame(icon);
-        }
-        catch (Exception ex)
-        {
-            Log.Warn($"设置窗口图标加载失败({icon}): {ex.Message}");
-        }
-    }
-
-    /// <summary>ICO 解码器按帧保存多尺寸；取最大一帧给 Window.Icon，避免系统先取到 16px 帧。</summary>
-    static BitmapSource LoadLargestIconFrame(string asset)
-    {
-        var uri = new Uri("pack://application:,,,/" + asset, UriKind.Absolute);
-        BitmapDecoder decoder = BitmapDecoder.Create(uri, BitmapCreateOptions.None, BitmapCacheOption.OnLoad);
-        BitmapFrame largest = null;
-        foreach (BitmapFrame frame in decoder.Frames)
-        {
-            if (largest is null || frame.PixelWidth > largest.PixelWidth) largest = frame;
-        }
-        if (largest is null) throw new InvalidOperationException($"ICO 没有可用帧: {asset}");
-        largest.Freeze();
-        return largest;
-    }
+    /// <summary>窗口图标跟随系统外壳明暗，与设置页配色独立。</summary>
+    void UpdateBrandLogo() => SystemThemeIcons.Apply(this);
 
     protected override void OnClosing(System.ComponentModel.CancelEventArgs e)
     {
@@ -802,6 +774,7 @@ public partial class SettingsWindow : Window
         // 字体下拉视图归「外观·文字」分区所有（阶段 2 M4d）：字体表本身在进程级静态缓存里，
         // 这里只让分区把当前窗口的视图 / 列表引用放掉，下次 Reload 走缓存重建。
         _appearancePage?.ReleaseTransientState();
+        _motionPage?.ReleaseTransientState();
     }
 
     /// <summary>

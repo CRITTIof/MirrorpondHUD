@@ -237,6 +237,7 @@ public partial class SettingsWindow
             SyncSectionAppearance();
             // 整棵 Style 被替换：外观页全部已创建分区按新树重读（未创建分区等首次展开自然读）。
             _appearancePage?.Reload(_working);
+            _motionPage?.Reload(_working);
             // 内容页零分区：转发外观刷新只是为了遍历口径一致（卡片编辑器配色由宿主另走）。
             _contentPage?.RefreshAppearance(_working.Style);
             // 行为 / 数据源 / 热键只做外观级轻量刷新，不重跑设备枚举、不覆盖未提交输入。

@@ -114,6 +114,13 @@ public sealed class DataCard : RichCardModuleBase, ICardSettingsModule, ICardEdi
     }
 
     /// <summary>宿主隐藏 / 显示卡片时转给视图：隐藏后停表，不再每 250ms 读快照。</summary>
+    public override void UpdateContent(FrameworkElement content, CardRenderContext context)
+    {
+        // 行为变化不会改变宿主的样式签名；复用视图时也必须接收当前树，避免沿用旧的动效开关。
+        if (content is DataGaugeView view) view.UpdateMotionSettings(context?.Settings);
+    }
+
+    /// <summary>隐藏后同时停止采样轮询和数值过渡。</summary>
     public override void OnVisibilityChanged(FrameworkElement content, bool visible)
     {
         if (content is DataGaugeView view) view.SetVisible(visible);

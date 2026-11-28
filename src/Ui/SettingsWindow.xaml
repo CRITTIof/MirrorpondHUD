@@ -272,6 +272,13 @@
                 </ListBoxItem>
                 <ListBoxItem>
                     <StackPanel Orientation="Horizontal">
+                        <TextBlock Text="&#xE29A;" FontFamily="{StaticResource LucideFont}"
+                                   Style="{x:Null}" FontSize="15" Margin="0,0,12,0" VerticalAlignment="Center" />
+                        <TextBlock Text="动效" Style="{x:Null}" FontSize="14" VerticalAlignment="Center" />
+                    </StackPanel>
+                </ListBoxItem>
+                <ListBoxItem>
+                    <StackPanel Orientation="Horizontal">
                         <TextBlock Text="&#xE0AD;" FontFamily="{StaticResource LucideFont}"
                                    Style="{x:Null}" FontSize="15" Margin="0,0,12,0" VerticalAlignment="Center" />
                         <TextBlock Text="数据源" Style="{x:Null}" FontSize="14" VerticalAlignment="Center" />
@@ -593,11 +600,14 @@
 
             <!-- ==================== 外观 ==================== -->
             <TabItem Header="外观" Tag="&#xE1DD;">
-                <!-- 2.51.1 阶段 2(5/6)：外观页 11 个分区全部迁到 src/Ui/Settings/Sections/，
-                     顺序为「主题」10 /「配色方案」11 /「卡片」12 /「文字」15 /「CLI」20 /
-                     「背景」30 /「装饰」40 /「等高线」50 /「动效」60 /「终末地视觉」70 /「高级」90。
-                     页宿主自己就是 ScrollViewer + StackPanel，这里只留一个容器，不再有 legacy XAML。 -->
+                <!-- 外观页保留十个分区；动效由独立侧栏页承载。 -->
                 <ContentControl x:Name="AppearancePageContent"
+                                HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" />
+            </TabItem>
+
+            <!-- 动效独立于外观，使用统一分区生命周期。 -->
+            <TabItem Header="动效" Tag="&#xE29A;">
+                <ContentControl x:Name="MotionPageContent"
                                 HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" />
             </TabItem>
 
