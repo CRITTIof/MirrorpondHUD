@@ -859,7 +859,8 @@ public sealed class OverlayController : IDisposable
             // 第 5 个参数把「当前实际实现」提供给设置窗：下拉框是用户的期望，运行时状态才是事实。
             _settingsWindow = new SettingsWindow(_settings, ApplySettings, ApplyAnchor, ClearKeys,
                                                  () => CurrentGlassState,
-                                                 () => _settingsApplier.LastApplyWarning);
+                                                 () => _settingsApplier.LastApplyWarning,
+                                                 ApplyPreview);
             // 2.52.0：设置窗可见期间给后台取样泵降载。挂在这里而不是 ShowSettings 末尾：
             // 窗口隐藏（关闭走的是隐藏而不是销毁）时也要能收到通知，否则泵会一直停在低频。
             _settingsWindow.IsVisibleChanged += (s, e) => SyncSettingsLoadShed();
@@ -1032,6 +1033,17 @@ public sealed class OverlayController : IDisposable
         bool applied = _settingsApplier.Apply(settings);
         // 置顶 / 显示模式可能刚被改过（设置窗自己就有"置顶"开关），卡片与设置窗的上下关系
         // 变了，遮挡结论必须立刻重算，否则会按旧 Z 序冻结 / 不冻结。
+        UpdateSettingsOccluder();
+        return applied;
+    }
+
+    /// <summary>
+    /// 设置窗的实时预览（2.51.1）：只把草稿应用到叠层，不落盘 / 不注册热键 / 不改开机自启。
+    /// 与 <see cref="ApplySettings"/> 一样，置顶开关可能刚被改过，遮挡结论要立即重算。
+    /// </summary>
+    internal bool ApplyPreview(Settings settings)
+    {
+        bool applied = _settingsApplier.ApplyPreview(settings);
         UpdateSettingsOccluder();
         return applied;
     }

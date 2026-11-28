@@ -20,9 +20,10 @@ namespace MirrorpondHUD.Ui;
 ///
 /// 本类是 partial，按职责拆在下列文件里（审阅报告 §4.2 / 第三批第 13 项）：
 /// <list type="bullet">
-/// <item><c>SettingsWindow.xaml.cs</c>：本文件 —— 构造、事件挂接、Reload、恢复默认、关闭与释放、克隆。</item>
+/// <item><c>SettingsWindow.xaml.cs</c>：本文件 —— 构造、事件挂接、Reload、恢复上次保存、关闭与释放、克隆。</item>
 /// <item><c>SettingsWindow.Load.cs</c>：LoadUi / ReadUi 两个总入口（顺序与语义是硬契约）。</item>
 /// <item><c>SettingsWindow.Save.cs</c>：ValidateSettings / SaveClick / 运行时字段合并（P1-5、P0-2）。</item>
+/// <item><c>SettingsWindow.Preview.cs</c>：实时预览（2.51.1）——草稿防抖、应用 / 放弃 / 停止的时机。</item>
 /// <item><c>SettingsWindow.Cards.cs</c>：「内容」页卡片列表与呼出热键。</item>
 /// <item><c>SettingsWindow.Appearance.cs</c>：「外观」页的宿主侧收口——背景 / 主题文件对话框、
 ///   设置页外观资源与预览底色防抖、外观落树后的分区 / 边框 / 编辑器刷新。</item>
@@ -50,7 +51,7 @@ public partial class SettingsWindow : Window
     Settings _runtimeBaseline;
     /// <summary>控制器当前持有的 Settings 对象；热键切 Chat 模式、热键被占用回退都直接改这一份。</summary>
     Settings _liveSettings;
-    /// <summary>点了「恢复默认值」后以界面为准，不再把 live 的运行时字段合并回来。</summary>
+    /// <summary>点了「恢复默认设置…」后以界面为准，不再把 live 的运行时字段合并回来。</summary>
     bool _skipRuntimeMerge;
     bool _suppress;
     /// <summary>正在把控件值读回设置树：读取期间不能因为「改外观」把刚套用的主题名清掉。</summary>
@@ -89,11 +90,14 @@ public partial class SettingsWindow : Window
     /// 第 5 个参数读「当前实际玻璃实现」（可为 null：无头截图等没有宿主窗口的场景）。
     /// 第 6 个参数读「本次应用的非致命警告」（S-06：如开机自启写注册表失败），
     /// 可为 null；类型均为程序集内部类型，所以构造函数保持 internal。
+    /// 第 7 个参数是实时预览回调（2.51.1，可为 null：无头截图 / 测试宿主不需要叠层预览），
+    /// 放在末尾保证旧调用点（截图 / 性能探针）不受影响。
     /// </summary>
     internal SettingsWindow(Settings live, Func<Settings, bool> onApply,
                             Action<double, double, int> onPosition, Action onClearKeys,
                             Func<GlassRuntimeState> glassState = null,
-                            Func<string> applyWarning = null)
+                            Func<string> applyWarning = null,
+                            Func<Settings, bool> onPreview = null)
     {
         long perfConstruct = SettingsPerf.Begin(SettingsPerf.Stages.Construct);
         InitializeComponent();
@@ -114,6 +118,7 @@ public partial class SettingsWindow : Window
         _onClearKeys = onClearKeys;
         _glassState = glassState;
         _applyWarning = applyWarning;
+        _onPreview = onPreview;
         _liveSettings = live;
         try
         {
@@ -439,6 +444,8 @@ public partial class SettingsWindow : Window
         UpdateSwatches();
         // S-10：预览走防抖，拖动滑块 / 连续输入时只渲染最后一帧。
         RequestThemePreview();
+        // 2.51.1：外观 / 卡片内容 / 顺序的草稿也要实时落到叠层（与缩略图防抖各自独立）。
+        RequestLivePreview();
     }
 
     /// <summary>用户改了任一设置：标题加 *，关闭时提示保存 / 放弃。</summary>
@@ -447,6 +454,8 @@ public partial class SettingsWindow : Window
         if (_suppress || _readingUi) return;
         _dirty = true;
         if (!Title.EndsWith(" *", StringComparison.Ordinal)) Title = $"{Title} *";
+        // 2.51.1：草稿变化后延迟一拍预览；ReadUi / 无工作副本 / 加载失败时由 RequestLivePreview 自行跳过。
+        RequestLivePreview();
     }
 
     void ClearDirty()
@@ -503,9 +512,55 @@ public partial class SettingsWindow : Window
         }
     }
 
-    // ==================== 恢复默认 / 关闭 ====================
+    // ==================== 恢复 / 关闭 ====================
 
-    void ResetClick(object sender, RoutedEventArgs e)
+    /// <summary>
+    /// 底栏「恢复」：回到**上次保存并应用**的状态，不写盘、不重载默认。
+    ///
+    /// 与「恢复默认设置…」的区别：恢复只丢弃本次打开窗口后的草稿（含实时预览），
+    /// 完整默认（卡片 / 数据源 / 热键 / 行为全部重置）在外观页由 <see cref="ResetAllDefaults"/> 承担。
+    /// 顺序：停预览计时器 → Reload 界面副本 → 重新应用 live 设置到叠层 → 清脏标记。
+    /// 先 Reload 再应用叠层，保证界面与叠层来自同一份 live 树。
+    /// </summary>
+    void RestoreClick(object sender, RoutedEventArgs e) => RestoreLiveState();
+
+    /// <summary>
+    /// 恢复的实现（按钮与回归测试共用）。先 Reload 界面副本，再把 live 设置推回叠层，
+    /// 顺序与关闭放弃相反：恢复时界面立即显示 live 值，叠层随后对齐；失败时状态行如实说明。
+    /// </summary>
+    internal void RestoreLiveState()
+    {
+        StopLivePreview();
+
+        if (_liveSettings is null)
+        {
+            StatusText.Text = "无法恢复：没有可用的上次保存设置（详情见日志）";
+            return;
+        }
+
+        bool reloaded = Reload(_liveSettings);
+        // Reload 的回填事件可能又起一拍预览；恢复是终态，必须确保计时器已停。
+        StopLivePreview();
+        ApplyPreviewToOverlay(_liveSettings, "恢复上次保存设置");
+
+        // 无论界面副本刷新是否成功，叠层已经回到 live：脏标记必须清掉，
+        // 否则用户接下来点关闭还会被未保存提示拦住（而草稿其实已经丢弃）。
+        ClearDirty();
+
+        if (!reloaded)
+        {
+            StatusText.Text = "已把叠层恢复到上次保存状态，但设置界面刷新失败（详情见日志）";
+            return;
+        }
+
+        StatusText.Text = "已恢复到上次保存并应用的状态";
+    }
+
+    /// <summary>
+    /// 完整恢复默认设置（原底栏「恢复默认」的全部逻辑）：卡片 / 数据源 / 热键 / 行为全部重置，
+    /// 只改当前工作副本并标脏，点「保存并应用」才落盘。入口在「外观 · 主题」分区。
+    /// </summary>
+    internal void ResetAllDefaults()
     {
         var fresh = new Settings();
         fresh.Normalize();
@@ -676,8 +731,13 @@ public partial class SettingsWindow : Window
                     ClearDirty();
                     // S-11：判脏 / 主题预览可能已经动过 _working（读回控件、归一化、草稿提交）。
                     // 选择“放弃”必须从 live 设置重载，不能让被改过的副本留在内存里。
+                    // 2.51.1：先停预览计时器并把叠层恢复到 live，再 Reload 界面——
+                    // 只 Reload 界面会留下“窗口显示旧值、叠层还是草稿样式”的混合状态。
+                    AbortLivePreview();
                     if (!Reload(_liveSettings))
                         Log.Warn("放弃修改时重载设置失败，内存副本可能仍含未保存改动");
+                    // Reload 的回填事件可能又起一拍预览；窗口马上要隐藏，这里统一停表。
+                    StopLivePreview();
                 }
             }
 
@@ -701,6 +761,9 @@ public partial class SettingsWindow : Window
     /// </summary>
     void HideAfterCloseFade()
     {
+        // 2.51.1：窗口隐藏后不再有编辑，任何尚未拍下的预览都必须停掉；
+        // 保存 / 放弃路径已经停过一次，这里兜住“没有脏标记但计时器还挂着”的边界。
+        StopLivePreview();
         Hide();
         ReleaseTransientState();
     }
@@ -744,6 +807,9 @@ public partial class SettingsWindow : Window
 
     public void CloseForReal()
     {
+        // 真正关闭（含退出软件）：进程/窗口都要没了，不再回滚叠层；只停止预览计时器，
+        // 避免窗口销毁前最后一拍还去改运行期设置。
+        StopLivePreview();
         _reallyClose = true;
         ReleaseCardEditors();
         Close();

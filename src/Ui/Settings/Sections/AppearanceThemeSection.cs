@@ -215,7 +215,7 @@ internal sealed class AppearanceThemeSection : SettingsSectionBase,
         previewBgRow.Children.Add(resetPreviewBg);
         left.Children.Add(previewBgRow);
 
-        // 导入 / 导出 / 还原默认。无宿主回调时禁用（离屏 / 测试环境），并给按钮可见原因。
+        // 导入 / 导出 / 仅还原外观。无宿主回调时禁用（离屏 / 测试环境），并给按钮可见原因。
         var actions = new StackPanel
         {
             Orientation = Orientation.Horizontal,
@@ -239,10 +239,30 @@ internal sealed class AppearanceThemeSection : SettingsSectionBase,
         exportButton.Click += ExportThemeClick;
         actions.Children.Add(exportButton);
 
-        var resetButton = new Button { Content = "还原默认", Padding = new Thickness(12, 5, 12, 5) };
+        // 2.51.1：原底栏「恢复默认」只到外观字段，这里改名「仅还原外观」与新入口区分；
+        // 文案变长但仍在左列（星号）内，不改变按钮几何与同排顺序。
+        var resetButton = new Button { Content = "仅还原外观", Padding = new Thickness(12, 5, 12, 5) };
+        resetButton.ToolTip = "只还原外观字段（主题 / 配色 / 卡片样式等），不改卡片、数据源、热键与行为。";
         resetButton.Click += ResetThemeClick;
         actions.Children.Add(resetButton);
         left.Children.Add(actions);
+
+        // 2.51.1：完整恢复默认（原底栏按钮）放到第二行。四个按钮挤在同一行会把左列
+        // 撑到预览缩略图下方，外观页截图会发生非预期位移；换行只增加 8px 上边距。
+        var defaultsRow = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Margin = new Thickness(0, 8, 0, 0),
+        };
+        var resetAllButton = new Button
+        {
+            Content = "恢复默认设置…",
+            Padding = new Thickness(12, 5, 12, 5),
+            ToolTip = "把全部设置恢复为默认值（含卡片、数据源、热键、行为），点“保存并应用”后生效。",
+        };
+        resetAllButton.Click += ResetAllDefaultsClick;
+        defaultsRow.Children.Add(resetAllButton);
+        left.Children.Add(defaultsRow);
 
         ImportButton = importButton;
         ExportButton = exportButton;
@@ -256,6 +276,11 @@ internal sealed class AppearanceThemeSection : SettingsSectionBase,
         {
             exportButton.IsEnabled = false;
             exportButton.ToolTip = "当前宿主不支持主题导出（缺少文件对话框）";
+        }
+        if (_context?.ResetDefaults is null)
+        {
+            resetAllButton.IsEnabled = false;
+            resetAllButton.ToolTip = "当前宿主不支持完整恢复默认设置";
         }
 
         left.SetValue(Grid.ColumnProperty, 0);
@@ -664,6 +689,22 @@ internal sealed class AppearanceThemeSection : SettingsSectionBase,
         {
             _applyingTheme = false;
         }
+    }
+
+    /// <summary>
+    /// 2.51.1：完整恢复默认设置（原底栏按钮迁到这里）。重置整个工作副本并标脏，
+    /// 只改草稿不落盘；实际重置由窗口的 <c>ResetAllDefaults</c> 做（分区拿不到工作副本以外的状态）。
+    /// </summary>
+    void ResetAllDefaultsClick(object sender, RoutedEventArgs e)
+    {
+        if (_context?.ResetDefaults is null)
+        {
+            _themeStatusText.Text = "当前宿主不支持恢复默认设置";
+            return;
+        }
+
+        _context.ResetDefaults();
+        _themeStatusText.Text = "已恢复默认设置，点“保存并应用”生效";
     }
 
     // ==================== 外观增量应用 ====================

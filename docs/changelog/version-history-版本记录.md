@@ -1428,7 +1428,7 @@ P2 87 项与 P3 62 项覆盖玻璃线程、媒体状态机、文本布局、插�
 
 ---
 
-## 32. v2.51.1（设置页控件套件与滚动条跟手，未推送）
+## 32. v2.51.1（设置页控件套件、滚动条跟手与实时预览，未推送）
 
 ### 设置页控件套件
 
@@ -1553,6 +1553,28 @@ P2 87 项与 P3 62 项覆盖玻璃线程、媒体状态机、文本布局、插�
   6/6 改为 5/6。复核通过后，阶段 2 以 18 个提交收口（`SettingsWindow.xaml` 662 行，
   内容页卡片列表保留；裸 CheckBox 仅剩卡片模板 1 处）。AOCI 因本会话无 `aoci_*` 工具未维护，
   `.aoci/` 与 `aoci*.txt` 仍待有工具的会话同步。
+
+### 实时预览与恢复语义（2.51.1 增量）
+
+- 预览后端：`SettingsApplier` 拆出 `ApplyCore(settings, persist)`；`Apply` 仍是完整应用，
+  新增 `ApplyPreview` 只做 Normalize / SyncCards（含卡片内容与顺序）/ 引擎 / 可见性 / 立即重绘，
+  不 SaveSettings、不 RebuildHotkeys、不 ApplyAutoStart、不提前结束启动动画；失败回滚与正式应用同路径。
+  `OverlayController.ApplyPreview` 在应用后重算设置窗遮挡。
+- 设置窗：构造参数末尾新增可选 `Func<Settings,bool> onPreview`，旧截图 / 性能探针调用点不变。
+  新增 `SettingsWindow.Preview.cs`：180ms `DispatcherTimer` 防抖，`MarkDirty` / `UiChanged` 后启动；
+  加载失败 / 无工作副本 / 控件回填中不启动。Tick 走 `ReadUi → TryClone → onPreview`，防重入，
+  失败只进日志与状态行，不弹窗、不阻断开 / 保存。保存成功后停表并刷新 live / baseline；
+  关闭放弃先停表、把 `_liveSettings` 推回叠层，再 Reload；真正关闭软件只停表不回滚。
+- 按钮：底栏「恢复默认」改为「恢复」（`RestoreClick`），Reload 上次保存并应用的状态、回滚预览、
+  清脏标记并显示「已恢复到上次保存并应用的状态」。原完整默认逻辑移到 `ResetAllDefaults()`，
+  经 `SettingsSectionContext.ResetDefaults` 接到外观 · 主题分区新增的「恢复默认设置…」按钮；
+  同排原「还原默认」改名「仅还原外观」并保留原行为。新按钮另起一行，避免四按钮把左列挤出预览缩略图。
+- 验证：TestRunner 169/169（新增 ApplyPreview 不落盘 / 不注册热键 / 不改自启 / 卡片内容与顺序 /
+  回滚 / 窗口计时器 / 放弃 / 恢复 / 外观默认按钮）；`--selftest --isolated` 退出 0；`dotnet format`
+  通过；空 catch 27/27；控件棘轮 1/0/0；设置页 5 页截图正常（`.superpowers/live-preview/`）。
+- 真实窗口探针（真实 `OverlayController` + `SettingsWindow`，临时配置目录）通过：改外观 / 卡片内容 /
+  顺序后叠层设置树、卡片 Dialog、整叠物理顺序都变；放弃后回到打开前 live；保存后磁盘外观 / 顺序 /
+  名称可再读；底部恢复按钮把叠层推回上次保存并清除星号；关闭放弃回滚并清除星号。
 
 ### 版本与验证
 

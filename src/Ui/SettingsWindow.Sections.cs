@@ -312,6 +312,8 @@ public partial class SettingsWindow
         ApplyAppearance = ApplyAppearanceDelta,
         // 导出前提交未失焦输入（迁移前的 ReadUi()）。
         ReadSettings = ReadUi,
+        // 2.51.1：完整恢复默认设置从底栏移到外观 · 主题分区（比“仅还原外观”粒度更大）。
+        ResetDefaults = ResetAllDefaults,
         // 背景图片对话框归窗口：模块只拿结果（取消 / 失败 = null）。
         PickImageFile = PickImageFile,
         // 旧「高级」分区末尾的「当前实际：…」；无头截图没有宿主，传 null。

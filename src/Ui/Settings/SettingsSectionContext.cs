@@ -155,6 +155,13 @@ internal sealed class SettingsSectionContext
     /// 导出主题必须包含用户刚敲进去还没失焦的颜色 / 数字；无宿主时模块退回当前工作副本。
     /// </summary>
     public Func<Settings> ReadSettings { get; init; }
+
+    /// <summary>
+    /// 完整恢复默认设置（2.51.1）：原底栏「恢复默认」的逻辑移到外观 · 主题分区的
+    /// 「恢复默认设置…」按钮。重置的是整个工作副本（卡片 / 数据源 / 热键 / 行为都在内），
+    /// 只标脏不落盘，点「保存并应用」后才生效；无宿主时为 null，模块据此禁用按钮。
+    /// </summary>
+    public Action ResetDefaults { get; init; }
 }
 
 /// <summary>

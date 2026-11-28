@@ -115,9 +115,33 @@ internal sealed class SettingsApplier
         };
     }
 
-    public bool Apply(Settings settings)
+    /// <summary>正式应用：把设置交给运行中的叠层，并注册热键、同步开机自启、写入磁盘。</summary>
+    public bool Apply(Settings settings) => ApplyCore(settings, persist: true);
+
+    /// <summary>
+    /// 实时预览（2.51.1）：把设置窗里的草稿应用到叠层 / 卡片，**不落盘、不注册热键、不改开机自启**，
+    /// 也不提前收掉启动打字动画。失败回滚与正式应用共用同一条路径。
+    ///
+    /// 为什么卡片内容 / 顺序也要一起同步：预览的验收目标不是“只换颜色”，用户在外观页调完颜色后
+    /// 还可能在内容页改名 / 改模板 / 拖动顺序，切回卡片时必须看到同一份草稿。
+    /// 预览只改内存里的实时设置树；关闭时由设置窗重新应用 <c>_liveSettings</c> 回到上次保存的状态。
+    /// </summary>
+    public bool ApplyPreview(Settings settings) => ApplyCore(settings, persist: false);
+
+    /// <summary>
+    /// 设置应用的唯一入口。<paramref name="persist"/> 为 false 时只做运行期生效的步骤：
+    /// Normalize / SyncCards / 引擎与可见性刷新 / 立即重绘；落盘、热键与开机自启全部跳过。
+    /// </summary>
+    bool ApplyCore(Settings settings, bool persist)
     {
-        _host.ExitCommandLine();
+        if (settings is null)
+        {
+            Log.Warn("设置应用被忽略：传入的设置对象为空");
+            return false;
+        }
+
+        // 预览不打断命令行：设置窗打开时命令行已经退出，预览路径没有理由再动它。
+        if (persist) _host.ExitCommandLine();
         LastApplyWarning = null;
 
         // 位置与锁定是运行时状态：只由拖动、F8 和托盘菜单改变。
@@ -129,7 +153,8 @@ internal sealed class SettingsApplier
         settings.Overlay.MonitorDevice = current.Overlay.MonitorDevice;
         settings.Overlay.Locked = current.Overlay.Locked;
 
-        _host.FinishIntro();
+        // 正式应用会结束启动动画；预览只是“看看效果”，不能把用户还没看完的动画吃掉。
+        if (persist) _host.FinishIntro();
 
         var summoned = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
         foreach (CardSlot slot in _host.Cards) summoned[slot.Config.Id] = slot.Summoned;
@@ -149,7 +174,7 @@ internal sealed class SettingsApplier
         {
             // SyncCards 可能已经改了一部分槽位（RebindSlot 先于 cards.Clear）。
             // 这里恢复旧 Settings，再用旧树重建一次卡片视图，避免“运行用旧树、内存是新树”。
-            Log.Error("应用设置失败，回滚到旧设置", ex);
+            Log.Error(persist ? "应用设置失败，回滚到旧设置" : "预览设置失败，回滚到旧设置", ex);
             _host.Settings = current;
             try
             {
@@ -168,20 +193,33 @@ internal sealed class SettingsApplier
         CardMotion.ApplySettings(settings);
 
         _host.UpdateEngine();
-        // 先注册热键：注册失败会改写内存里的回退组合键，统一在下面一次落盘。
-        // 旧顺序是“先存盘、再让路由器存第二次并 Reload”，LastSaveError 会被后一次覆盖，
-        // 保存状态可能说反（S-02），并且整棵卡片列表会被重建三次（S-04）。
-        _host.RebuildHotkeys();
 
-        // 内存里的设置已经生效；落盘失败时必须如实告诉窗口，不能谎报成功（P0-2）。
-        bool saved = SaveSettings();
-        ApplyAutoStart();
+        if (persist)
+        {
+            // 先注册热键：注册失败会改写内存里的回退组合键，统一在下面一次落盘。
+            // 旧顺序是“先存盘、再让路由器存第二次并 Reload”，LastSaveError 会被后一次覆盖，
+            // 保存状态可能说反（S-02），并且整棵卡片列表会被重建三次（S-04）。
+            _host.RebuildHotkeys();
+
+            // 内存里的设置已经生效；落盘失败时必须如实告诉窗口，不能谎报成功（P0-2）。
+            bool saved = SaveSettings();
+            ApplyAutoStart();
+            _host.RefreshTray();
+            _host.RefreshVisibility();
+            _render.RenderNow();
+
+            Log.Info($"设置已应用（卡片 {_host.Cards.Count} 张{(saved ? "" : "，未写入磁盘")}）");
+            return saved;
+        }
+
+        // 预览路径到这里为止：不 SaveSettings（不改 ConfigStore.LastSaveError）、不 RebuildHotkeys、
+        // 不 ApplyAutoStart。托盘菜单里的文字也跟随草稿，否则会出现“叠层变了、托盘还是旧值”。
         _host.RefreshTray();
         _host.RefreshVisibility();
         _render.RenderNow();
 
-        Log.Info($"设置已应用（卡片 {_host.Cards.Count} 张{(saved ? "" : "，未写入磁盘")}）");
-        return saved;
+        Log.Debug($"设置预览已应用（不落盘，卡片 {_host.Cards.Count} 张）");
+        return true;
     }
 
     /// <summary>按新设置增删 / 重排卡片窗口，保留仍在列表里的窗口和它们的呼出状态。</summary>

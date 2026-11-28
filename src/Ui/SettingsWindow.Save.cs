@@ -163,6 +163,9 @@ public partial class SettingsWindow
         // 之后热键切模式就落在它上面；记下来供下次保存前的运行时字段合并。
         _liveSettings = s;
         _skipRuntimeMerge = false;
+        // 2.51.1：控制器已把这份设置作为 live 生效，预览使命结束。落盘失败（saved=false）时
+        // 内存树同样是这份设置，也不该再让旧草稿的计时器把叠层盖回去。
+        StopLivePreview();
 
         // 控制器会把实时锚点带回来，同步到界面，避免下次保存又写回旧坐标。
         SyncAnchor(s.Overlay.X, s.Overlay.Y, s.Overlay.Monitor);
