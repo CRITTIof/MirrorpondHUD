@@ -40,6 +40,9 @@ public partial class SettingsWindow : Window
     /// <summary>读「当前实际玻璃实现」；无头截图等没有宿主的场景为 null。经分区上下文交给外观·高级分区。</summary>
     readonly Func<GlassRuntimeState> _glassState;
     readonly Func<string> _applyWarning;
+    readonly Func<Settings> _persistedSettings;
+
+    Settings CurrentPersistedSettings => _persistedSettings is null ? _liveSettings : _persistedSettings();
     /// <summary>--perf-settings 的「布局」段令牌：构造结束开始，OnContentRendered 结束。</summary>
     long _perfLayoutToken;
 
@@ -91,13 +94,15 @@ public partial class SettingsWindow : Window
     /// 第 6 个参数读「本次应用的非致命警告」（S-06：如开机自启写注册表失败），
     /// 可为 null；类型均为程序集内部类型，所以构造函数保持 internal。
     /// 第 7 个参数是实时预览回调（2.51.1，可为 null：无头截图 / 测试宿主不需要叠层预览），
-    /// 放在末尾保证旧调用点（截图 / 性能探针）不受影响。
+    /// 第 8 个参数读取当前正式持久树；恢复 / 放弃不能依赖打开窗口时的旧引用。
+    /// 可选参数保证截图 / 性能探针调用点不受影响。
     /// </summary>
     internal SettingsWindow(Settings live, Func<Settings, bool> onApply,
                             Action<double, double, int> onPosition, Action onClearKeys,
                             Func<GlassRuntimeState> glassState = null,
                             Func<string> applyWarning = null,
-                            Func<Settings, bool> onPreview = null)
+                            Func<Settings, bool> onPreview = null,
+                            Func<Settings> persistedSettings = null)
     {
         long perfConstruct = SettingsPerf.Begin(SettingsPerf.Stages.Construct);
         InitializeComponent();
@@ -119,6 +124,7 @@ public partial class SettingsWindow : Window
         _glassState = glassState;
         _applyWarning = applyWarning;
         _onPreview = onPreview;
+        _persistedSettings = persistedSettings;
         _liveSettings = live;
         try
         {
@@ -519,40 +525,43 @@ public partial class SettingsWindow : Window
     ///
     /// 与「恢复默认设置…」的区别：恢复只丢弃本次打开窗口后的草稿（含实时预览），
     /// 完整默认（卡片 / 数据源 / 热键 / 行为全部重置）在外观页由 <see cref="ResetAllDefaults"/> 承担。
-    /// 顺序：停预览计时器 → Reload 界面副本 → 重新应用 live 设置到叠层 → 清脏标记。
-    /// 先 Reload 再应用叠层，保证界面与叠层来自同一份 live 树。
+    /// 顺序：停预览计时器 → 应用当前持久树到叠层 → Reload 界面副本 → 成功后清脏标记。
+    /// 失败保留草稿和可见状态，不让界面刷新掩盖恢复失败。
     /// </summary>
     void RestoreClick(object sender, RoutedEventArgs e) => RestoreLiveState();
 
     /// <summary>
-    /// 恢复的实现（按钮与回归测试共用）。先 Reload 界面副本，再把 live 设置推回叠层，
-    /// 顺序与关闭放弃相反：恢复时界面立即显示 live 值，叠层随后对齐；失败时状态行如实说明。
+    /// 恢复的实现（按钮与回归测试共用）。恢复和关闭放弃都读取当前持久树，
+    /// 叠层恢复失败时不刷新界面、不清脏，状态行保留错误供用户重试。
     /// </summary>
     internal void RestoreLiveState()
     {
         StopLivePreview();
 
-        if (_liveSettings is null)
+        Settings persisted = CurrentPersistedSettings;
+        if (persisted is null)
         {
+            _dirty = true;
             StatusText.Text = "无法恢复：没有可用的上次保存设置（详情见日志）";
             return;
         }
 
-        bool reloaded = Reload(_liveSettings);
-        // Reload 的回填事件可能又起一拍预览；恢复是终态，必须确保计时器已停。
+        // 先恢复叠层，失败时保留草稿和状态，不能被 Reload / ClearDirty 覆盖错误。
+        if (!ApplyPreviewToOverlay(persisted, "恢复上次保存设置"))
+        {
+            _dirty = true;
+            return;
+        }
+        bool reloaded = Reload(persisted);
         StopLivePreview();
-        ApplyPreviewToOverlay(_liveSettings, "恢复上次保存设置");
-
-        // 无论界面副本刷新是否成功，叠层已经回到 live：脏标记必须清掉，
-        // 否则用户接下来点关闭还会被未保存提示拦住（而草稿其实已经丢弃）。
-        ClearDirty();
-
         if (!reloaded)
         {
+            _dirty = true;
             StatusText.Text = "已把叠层恢复到上次保存状态，但设置界面刷新失败（详情见日志）";
             return;
         }
 
+        ClearDirty();
         StatusText.Text = "已恢复到上次保存并应用的状态";
     }
 
@@ -728,16 +737,21 @@ public partial class SettingsWindow : Window
 
                 if (answer == HudDialogResult.No)
                 {
-                    ClearDirty();
-                    // S-11：判脏 / 主题预览可能已经动过 _working（读回控件、归一化、草稿提交）。
-                    // 选择“放弃”必须从 live 设置重载，不能让被改过的副本留在内存里。
-                    // 2.51.1：先停预览计时器并把叠层恢复到 live，再 Reload 界面——
-                    // 只 Reload 界面会留下“窗口显示旧值、叠层还是草稿样式”的混合状态。
-                    AbortLivePreview();
-                    if (!Reload(_liveSettings))
-                        Log.Warn("放弃修改时重载设置失败，内存副本可能仍含未保存改动");
-                    // Reload 的回填事件可能又起一拍预览；窗口马上要隐藏，这里统一停表。
+                    // 恢复失败时不能隐藏窗口，否则状态行不可见、下次打开还会丢掉失败草稿。
+                    if (!AbortLivePreview())
+                    {
+                        e.Cancel = true;
+                        return;
+                    }
+                    if (!Reload(CurrentPersistedSettings))
+                    {
+                        _dirty = true;
+                        StatusText.Text = "放弃修改时设置界面刷新失败，请重试恢复（详情见日志）";
+                        e.Cancel = true;
+                        return;
+                    }
                     StopLivePreview();
+                    ClearDirty();
                 }
             }
 

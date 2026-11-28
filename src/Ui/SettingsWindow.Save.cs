@@ -250,7 +250,8 @@ public partial class SettingsWindow
         if (_skipRuntimeMerge || target is null || _liveSettings is null || _runtimeBaseline is null) return;
         if (ReferenceEquals(target, _liveSettings)) return;
 
-        Settings live = _liveSettings;
+        Settings live = CurrentPersistedSettings;
+        if (live is null) return;
         Settings baseline = _runtimeBaseline;
 
         if (live.Behavior is not null && baseline.Behavior is not null && target.Behavior is not null)

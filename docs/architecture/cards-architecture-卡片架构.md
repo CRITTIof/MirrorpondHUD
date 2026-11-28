@@ -168,7 +168,9 @@ public override FrameworkElement CreateContent(CardRenderContext context)
 这个扩展点只会被写错）；旧插件需要改用 `context.Host`。
 
 拿到 host 后可以直接 `RequestLayout()`（列表变长）、`RequestRender()`、`ReadState/WriteState`
-（状态目录与 `CardStateStore` 是同一套），以及 2.16.0 新增的 `SaveSettings()`（把当前整棵设置树写回磁盘）
+（状态目录与 `CardStateStore` 是同一套），以及 2.16.0 新增的 `SaveSettings()`（保存宿主正式持久树）。
+2.51.1 实时预览期间，运行树可以承载草稿，但旁路保存仅合并锚点、显示器身份与锁定；
+预览卡片内容 / 顺序、外观与数据源不能因此落盘，必须在设置窗正式保存并应用后才能推进持久树
 和 `Shell`（剪贴板 / 文件图标 / 拖出 / 打开 / 定位）。
 
 新增一张**带自己设置的卡片**（`Extras` + 自带设置区块，v2.6.0 起）：

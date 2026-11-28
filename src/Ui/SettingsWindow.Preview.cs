@@ -9,7 +9,7 @@ namespace MirrorpondHUD.Ui;
 ///
 /// 用户改外观 / 卡片内容 / 顺序时，本窗口不落盘，只把当前草稿延迟 180ms 交给
 /// <see cref="OverlayController.ApplyPreview"/> 应用到运行中的叠层；关闭时选择“放弃”
-/// 或点底栏「恢复」，再由窗口把上次保存并应用的 <c>_liveSettings</c> 重新推回去。
+/// 或点底栏「恢复」，再由窗口读取当前持久树并重新推回叠层。
 ///
 /// 为什么防抖而不是每次事件立即应用：颜色 / 数字控件会连续触发，重排卡片一次要做
 /// Normalize + SyncCards + 整叠重绘；180ms 让拖动滑块期间只跑最后一帧，体感仍接近实时。
@@ -60,21 +60,31 @@ public partial class SettingsWindow
     /// 放弃预览：停计时器，并立刻把上次保存并应用的设置重新应用到叠层。
     /// 不负责 Reload 界面副本（调用方按关闭 / 恢复的不同顺序接 Reload）。
     /// </summary>
-    internal void AbortLivePreview()
+    internal bool AbortLivePreview()
     {
         StopLivePreview();
-        if (_liveSettings is null) return;
-        ApplyPreviewToOverlay(_liveSettings, "放弃修改时恢复叠层");
+        if (ApplyPreviewToOverlay(CurrentPersistedSettings, "放弃修改时恢复叠层")) return true;
+        _dirty = true;
+        return false;
     }
 
     /// <summary>把一份设置作为预览推给宿主；失败只写日志 + 状态行，返回 false。</summary>
     internal bool ApplyPreviewToOverlay(Settings settings, string reason)
     {
-        if (_onPreview is null || settings is null) return false;
+        // 无预览宿主的截图 / 测试窗口没有需要回滚的叠层。
+        if (_onPreview is null) return true;
+        if (settings is null)
+        {
+            StatusText.Text = $"{reason}失败：没有可用的上次保存设置";
+            return false;
+        }
 
         try
         {
-            return _onPreview(settings);
+            if (_onPreview(settings)) return true;
+            Log.Warn($"{reason}失败：宿主未能应用设置");
+            StatusText.Text = $"{reason}失败：宿主未能应用设置（可重试恢复或继续编辑）";
+            return false;
         }
         catch (Exception ex)
         {

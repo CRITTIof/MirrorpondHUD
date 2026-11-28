@@ -857,10 +857,11 @@ public sealed class OverlayController : IDisposable
         if (_settingsWindow is null)
         {
             // 第 5 个参数把「当前实际实现」提供给设置窗：下拉框是用户的期望，运行时状态才是事实。
-            _settingsWindow = new SettingsWindow(_settings, ApplySettings, ApplyAnchor, ClearKeys,
+            _settingsWindow = new SettingsWindow(_settingsApplier.PersistedSettings, ApplySettings, ApplyAnchor, ClearKeys,
                                                  () => CurrentGlassState,
                                                  () => _settingsApplier.LastApplyWarning,
-                                                 ApplyPreview);
+                                                 ApplyPreview,
+                                                 () => _settingsApplier.PersistedSettings);
             // 2.52.0：设置窗可见期间给后台取样泵降载。挂在这里而不是 ShowSettings 末尾：
             // 窗口隐藏（关闭走的是隐藏而不是销毁）时也要能收到通知，否则泵会一直停在低频。
             _settingsWindow.IsVisibleChanged += (s, e) => SyncSettingsLoadShed();
@@ -878,7 +879,7 @@ public sealed class OverlayController : IDisposable
                 return;
             }
         }
-        else if (!_settingsWindow.Reload(_settings))
+        else if (!_settingsWindow.Reload(_settingsApplier.PersistedSettings))
         {
             ShowOwnedWarning(_settingsWindow,
                 "无法读取当前设置，设置窗口没有刷新（详情见日志）。\n" +

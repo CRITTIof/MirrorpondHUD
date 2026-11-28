@@ -130,6 +130,102 @@ public sealed class LivePreviewTests
             .Skip(previewBatch).Select(card => card.Id).ToArray());
     });
 
+    [Fact]
+    public void RuntimeSaveDuringPreviewPersistsOnlyFormalTreeAndRuntimeOverlay() => RunSta(() =>
+    {
+        string dir = Path.Combine(AppContext.BaseDirectory, "test-temp", Guid.NewGuid().ToString("N"));
+        try
+        {
+            ConfigStore.SetDirectoryOverride(dir);
+            Settings live = CreateLiveSettings();
+            var host = new PreviewHost(live);
+            SettingsApplier applier = CreateApplier(host);
+            Settings draft = Clone(live);
+            draft.Style.FontSize = 44;
+            draft.Cards.Reverse();
+            draft.Cards[0].Name = "不应落盘";
+            draft.Data.KeyHistoryCount = 42;
+            Assert.True(applier.ApplyPreview(draft));
+            Assert.Same(live, applier.PersistedSettings);
+
+            // F8 / 拖动 / 卡片 SaveSettings 共用此入口，只允许合并运行时锚点与锁定。
+            host.Settings.Overlay.X = 123;
+            host.Settings.Overlay.Y = 234;
+            host.Settings.Overlay.Monitor = 2;
+            host.Settings.Overlay.MonitorDevice = "测试显示器";
+            host.Settings.Overlay.Locked = !live.Overlay.Locked;
+            Assert.True(applier.SaveSettings());
+            Settings saved = Json.Deserialize<Settings>(File.ReadAllText(ConfigStore.Path));
+            Assert.Equal(16, saved.Style.FontSize);
+            Assert.Equal(new[] { "a", "b" }, saved.Cards.Select(card => card.Id));
+            Assert.Equal("B", saved.Cards[1].Name);
+            Assert.Equal(live.Data.KeyHistoryCount, saved.Data.KeyHistoryCount);
+            Assert.Equal(123, saved.Overlay.X);
+            Assert.Equal(234, saved.Overlay.Y);
+            Assert.Equal(2, saved.Overlay.Monitor);
+            Assert.Equal("测试显示器", saved.Overlay.MonitorDevice);
+            Assert.Equal(draft.Overlay.Locked, saved.Overlay.Locked);
+
+            // 只有正式保存把整棵草稿推进到持久树。
+            Assert.True(applier.Apply(draft));
+            Assert.Same(draft, applier.PersistedSettings);
+            saved = Json.Deserialize<Settings>(File.ReadAllText(ConfigStore.Path));
+            Assert.Equal(44, saved.Style.FontSize);
+            Assert.Equal(new[] { "b", "a" }, saved.Cards.Select(card => card.Id));
+
+            Settings secondDraft = Clone(draft);
+            secondDraft.Style.FontSize = 55;
+            Assert.True(applier.ApplyPreview(secondDraft));
+            Assert.Same(draft, applier.PersistedSettings);
+            Assert.True(applier.SaveSettings());
+            saved = Json.Deserialize<Settings>(File.ReadAllText(ConfigStore.Path));
+            Assert.Equal(44, saved.Style.FontSize);
+        }
+        finally
+        {
+            ConfigStore.ClearDirectoryOverride();
+            if (Directory.Exists(dir)) Directory.Delete(dir, true);
+        }
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void FailedRestoreAndAbortKeepDirtyStatusAndTimerStopped(bool throws) => RunSta(() =>
+    {
+        var window = CreateUninitializedWindow();
+        Settings persisted = CreateLiveSettings();
+        SetField(window, "_liveSettings", Clone(persisted));
+        SetField(window, "_persistedSettings", new Func<Settings>(() => persisted));
+        SetField(window, "StatusText", new System.Windows.Controls.TextBlock());
+        Settings received = null;
+        SetField(window, "_onPreview", new Func<Settings, bool>(settings =>
+        {
+            received = settings;
+            if (throws) throw new InvalidOperationException("测试恢复故障");
+            return false;
+        }));
+        var timer = new DispatcherTimer();
+        timer.Start();
+        SetField(window, "_livePreviewTimer", timer);
+        Invoke(window, "RestoreLiveState");
+        Assert.Same(persisted, received);
+        Assert.True((bool)GetField(window, "_dirty"));
+        Assert.False(timer.IsEnabled);
+        var status = (System.Windows.Controls.TextBlock)GetField(window, "StatusText");
+        Assert.Contains("失败", status.Text);
+
+        SetField(window, "_dirty", false);
+        Assert.False((bool)Invoke(window, "AbortLivePreview"));
+        Assert.Same(persisted, received);
+        Assert.True((bool)GetField(window, "_dirty"));
+        Assert.Contains("失败", status.Text);
+        Assert.False(timer.IsEnabled);
+    });
+
+    static object GetField(object target, string name) =>
+        target.GetType().GetField(name, BindingFlags.Instance | BindingFlags.NonPublic).GetValue(target);
+
     // ==================== 窗口接线 ====================
 
     [Fact]
@@ -137,7 +233,8 @@ public sealed class LivePreviewTests
     {
         Settings live = CreateLiveSettings();
         var window = CreateUninitializedWindow();
-        SetField(window, "_liveSettings", live);
+        SetField(window, "_liveSettings", Clone(live));
+        SetField(window, "_persistedSettings", new Func<Settings>(() => live));
         Settings applied = null;
         SetField(window, "_onPreview", new Func<Settings, bool>(settings =>
         {

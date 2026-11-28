@@ -35,12 +35,24 @@ internal interface ISettingsHost
 /// 开机自启与非常驻卡片的呼出 / 收起。
 ///
 /// 从 <see cref="OverlayController"/> 抽出来（2026-11 审阅第三批第 12 项）：
-/// 控制器只保留“公开 API + 协调”，设置树仍只有 <see cref="ISettingsHost.Settings"/> 这一份，
-/// 这里不另存配置引用，避免拆出双真相。
+/// 控制器只保留“公开 API + 协调”。运行树允许承载实时预览，持久树单独保留正式应用结果，
+/// 防止 F8、拖动和卡片保存绕过设置窗把草稿写盘。
 /// </summary>
 internal sealed class SettingsApplier
 {
     readonly ISettingsHost _host;
+    // 运行树可以是草稿；只有正式应用能替换持久树，任何旁路保存都不得把预览落盘。
+    Settings _persistedSettings;
+
+    public Settings PersistedSettings
+    {
+        get
+        {
+            // 即便拖动 / F8 尚未触发保存，恢复与重开设置窗也应看见最新运行时位置和锁定。
+            MergeRuntimeOverlay(_persistedSettings, _host.Settings);
+            return _persistedSettings;
+        }
+    }
     readonly RenderScheduler _render;
     readonly CardLayoutCoordinator _layout;
     readonly KeyHistory _keys;
@@ -69,6 +81,7 @@ internal sealed class SettingsApplier
                            CardLayoutCoordinator layout, KeyHistory keys)
     {
         _host = host ?? throw new ArgumentNullException(nameof(host));
+        _persistedSettings = host.Settings;
         _render = render ?? throw new ArgumentNullException(nameof(render));
         _layout = layout ?? throw new ArgumentNullException(nameof(layout));
         _keys = keys ?? throw new ArgumentNullException(nameof(keys));
@@ -124,7 +137,7 @@ internal sealed class SettingsApplier
     ///
     /// 为什么卡片内容 / 顺序也要一起同步：预览的验收目标不是“只换颜色”，用户在外观页调完颜色后
     /// 还可能在内容页改名 / 改模板 / 拖动顺序，切回卡片时必须看到同一份草稿。
-    /// 预览只改内存里的实时设置树；关闭时由设置窗重新应用 <c>_liveSettings</c> 回到上次保存的状态。
+    /// 预览只改内存里的实时设置树；恢复 / 放弃时由设置窗读取 <see cref="PersistedSettings"/> 重新应用。
     /// </summary>
     public bool ApplyPreview(Settings settings) => ApplyCore(settings, persist: false);
 
@@ -147,11 +160,7 @@ internal sealed class SettingsApplier
         // 位置与锁定是运行时状态：只由拖动、F8 和托盘菜单改变。
         // 设置窗口里的坐标是打开窗口那一刻的快照，这里必须以实时值为准。
         Settings current = _host.Settings;
-        settings.Overlay.X = current.Overlay.X;
-        settings.Overlay.Y = current.Overlay.Y;
-        settings.Overlay.Monitor = current.Overlay.Monitor;
-        settings.Overlay.MonitorDevice = current.Overlay.MonitorDevice;
-        settings.Overlay.Locked = current.Overlay.Locked;
+        MergeRuntimeOverlay(settings, current);
 
         // 正式应用会结束启动动画；预览只是“看看效果”，不能把用户还没看完的动画吃掉。
         if (persist) _host.FinishIntro();
@@ -200,6 +209,8 @@ internal sealed class SettingsApplier
             // 旧顺序是“先存盘、再让路由器存第二次并 Reload”，LastSaveError 会被后一次覆盖，
             // 保存状态可能说反（S-02），并且整棵卡片列表会被重建三次（S-04）。
             _host.RebuildHotkeys();
+            // 与正式应用的运行树一同推进；写盘失败仍保留这次正式应用，供重试保存。
+            _persistedSettings = settings;
 
             // 内存里的设置已经生效；落盘失败时必须如实告诉窗口，不能谎报成功（P0-2）。
             bool saved = SaveSettings();
@@ -493,7 +504,8 @@ internal sealed class SettingsApplier
     {
         try
         {
-            bool saved = ConfigStore.Save(_host.Settings);
+            MergeRuntimeOverlay(_persistedSettings, _host.Settings);
+            bool saved = ConfigStore.Save(_persistedSettings);
             if (!saved)
                 Log.Warn($"设置仅内存生效，写入磁盘失败: {(ConfigStore.LastSaveError ?? "原因未知")}");
             return saved;
@@ -506,20 +518,29 @@ internal sealed class SettingsApplier
         }
     }
 
+    static void MergeRuntimeOverlay(Settings target, Settings current)
+    {
+        target.Overlay.X = current.Overlay.X;
+        target.Overlay.Y = current.Overlay.Y;
+        target.Overlay.Monitor = current.Overlay.Monitor;
+        target.Overlay.MonitorDevice = current.Overlay.MonitorDevice;
+        target.Overlay.Locked = current.Overlay.Locked;
+    }
+
     public void ApplyAutoStart()
     {
         AutoStart.CleanLegacy();
 
-        bool enabled = _host.Settings.Behavior.AutoStart;
+        bool enabled = _persistedSettings.Behavior.AutoStart;
         if (AutoStart.IsEnabled() != enabled)
         {
-            if (!AutoStart.Set(enabled, _host.Settings.Behavior.StartMinimized))
+            if (!AutoStart.Set(enabled, _persistedSettings.Behavior.StartMinimized))
                 LastApplyWarning = $"开机自启{(enabled ? "开启" : "关闭")}失败：{AutoStart.LastError ?? "未知原因"}";
         }
         else if (enabled)
         {
             // 已开启时重写一次，保证 exe 路径 / --minimized 跟随当前设置。
-            if (!AutoStart.Set(true, _host.Settings.Behavior.StartMinimized))
+            if (!AutoStart.Set(true, _persistedSettings.Behavior.StartMinimized))
                 LastApplyWarning = $"开机自启更新失败：{AutoStart.LastError ?? "未知原因"}";
         }
 
@@ -529,7 +550,8 @@ internal sealed class SettingsApplier
 
     public void ToggleAutoStart()
     {
-        _host.Settings.Behavior.AutoStart = !_host.Settings.Behavior.AutoStart;
+        _persistedSettings.Behavior.AutoStart = !_persistedSettings.Behavior.AutoStart;
+        _host.Settings.Behavior.AutoStart = _persistedSettings.Behavior.AutoStart;
         ApplyAutoStart();
         SaveSettings();
         _host.RefreshTray();
