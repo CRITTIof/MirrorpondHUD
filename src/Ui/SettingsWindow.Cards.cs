@@ -45,6 +45,8 @@ public partial class SettingsWindow
     /// </summary>
     void RebuildCardList()
     {
+        RestoreResultControls();
+        QueueResultRefresh();
         long perfEditors = SettingsPerf.Begin(SettingsPerf.Stages.Editors);
         int previousCount = _editors.Count;
         var previousEditors = new HashSet<CardEditor>(_editors);
@@ -195,7 +197,7 @@ public partial class SettingsWindow
         }
 
         menu.PlacementTarget = AddCardButton;
-        menu.Placement = PlacementMode.Top;
+        menu.Placement = PlacementMode.Bottom;
         menu.IsOpen = true;
     }
 

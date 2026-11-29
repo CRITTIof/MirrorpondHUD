@@ -1087,6 +1087,20 @@ public static class Screenshots
                 }
             }
 
+            // 最小窗口下额外检查搜索、修改页与长提示换行，避免高窗口样张掩盖底栏拥挤。
+            window.Width = window.MinWidth;
+            window.Height = window.MinHeight;
+            foreach (string suffix in new[] { "compact", "search", "changes" })
+            {
+                if (suffix == "compact") window.NavList.SelectedIndex = 0;
+                else window.PrepareExperienceCapture(suffix == "changes");
+                root.UpdateLayout();
+                Dispatcher.CurrentDispatcher.Invoke(new Action(() => { }), DispatcherPriority.Background);
+                root.UpdateLayout();
+                var bitmap = new RenderTargetBitmap((int)Math.Ceiling(window.ActualWidth), (int)Math.Ceiling(window.ActualHeight), 96, 96, PixelFormats.Pbgra32);
+                bitmap.Render(root);
+                wrote |= SavePng(bitmap, Path.Combine(dir, $"{stem}-{suffix}.png"));
+            }
             window.CloseForReal();
             return wrote;
         }

@@ -73,6 +73,7 @@
 
 ## 计划与规格
 
+- [设置搜索与修改页计划（2026-11-29）](planning/plans/2026-11-29-settings-results-plan-设置搜索与修改页计划.md)
 - [体验与 Markdown 设计（2026-11-29）](planning/specs/2026-11-29-experience-markdown-design-体验与Markdown设计.md)
 - [体验与 Markdown 计划（2026-11-29）](planning/plans/2026-11-29-experience-markdown-plan-体验与Markdown计划.md)
 
@@ -98,6 +99,7 @@
 
 ### 评审报告（2026）
 
+- [设置搜索与修改页审阅（2026-11-29）](archive/reviews/2026/2026-11-29-settings-results-设置搜索与修改页审阅.md)
 - [主题、粒子与光标审阅（2026-11-29）](archive/reviews/2026/2026-11-29-theme-particle-caret-主题粒子与光标审阅.md)
 - [体验与 Markdown 审阅（2026-11-29）](archive/reviews/2026/2026-11-29-experience-markdown-体验与Markdown审阅.md)
 - [设置窗重构审阅（2026-11-21）](archive/reviews/2026/2026-11-21-settings-refactor-review-设置窗重构审阅.md)

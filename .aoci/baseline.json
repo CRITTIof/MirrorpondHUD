@@ -1,7 +1,7 @@
 {
   "version": 1,
   "created_at": "2026-11-21T01:20:50Z",
-  "updated_at": "2026-11-29T03:49:05Z",
+  "updated_at": "2026-11-29T04:43:11Z",
   "files": {
     ".editorconfig": {
       "role": "index",
@@ -77,9 +77,9 @@
     },
     "aoci.code.txt": {
       "role": "index",
-      "sha256": "6964b40e0992504d7d1902beda2e6d5ae768b4d4bc6f011764d317a41b71e109",
-      "size": 178610,
-      "normalized_sha256": "6964b40e0992504d7d1902beda2e6d5ae768b4d4bc6f011764d317a41b71e109"
+      "sha256": "3bebedd59344d67fffc4bd98bb3011a4154650b1a880d5103e2e3ed030e622aa",
+      "size": 181117,
+      "normalized_sha256": "3bebedd59344d67fffc4bd98bb3011a4154650b1a880d5103e2e3ed030e622aa"
     },
     "aoci.meta.txt": {
       "role": "index",
@@ -1143,15 +1143,15 @@
     },
     "docs/README.md": {
       "role": "index",
-      "sha256": "c22ed30850f27fe7f2f8e03623b84eb6dba98d7918b96d8d9967a02aa0579ca0",
-      "size": 9003,
-      "normalized_sha256": "c22ed30850f27fe7f2f8e03623b84eb6dba98d7918b96d8d9967a02aa0579ca0"
+      "sha256": "76e0cf3b92a87d46eeb1d8b755a12f47f0e7d44f435eccd3885d19952160a3e0",
+      "size": 9272,
+      "normalized_sha256": "76e0cf3b92a87d46eeb1d8b755a12f47f0e7d44f435eccd3885d19952160a3e0"
     },
     "docs/architecture/cards-architecture-卡片架构.md": {
       "role": "index",
-      "sha256": "e9c746cc4e7d52f93e250d57efb142a2840398e0ee7bf957c509511b0546cb89",
-      "size": 47939,
-      "normalized_sha256": "e9c746cc4e7d52f93e250d57efb142a2840398e0ee7bf957c509511b0546cb89"
+      "sha256": "5e0e1adf835bfb02030965a7c071b0f105c65252841736a6e917d65ce399a0e3",
+      "size": 48509,
+      "normalized_sha256": "5e0e1adf835bfb02030965a7c071b0f105c65252841736a6e917d65ce399a0e3"
     },
     "docs/architecture/file-transfer-station-文件中转站设计.md": {
       "role": "index",
@@ -1279,6 +1279,12 @@
       "size": 3527,
       "normalized_sha256": "315e2ce272a4a93c85b00557818c2811aaebf0b9f9167c65a065bff0a92e2563"
     },
+    "docs/archive/reviews/2026/2026-11-29-settings-results-设置搜索与修改页审阅.md": {
+      "role": "index",
+      "sha256": "cc4006c1d23b9df489057c8397ed2f6a79e1071c3d1784cb605f7c947e4a96a9",
+      "size": 2034,
+      "normalized_sha256": "cc4006c1d23b9df489057c8397ed2f6a79e1071c3d1784cb605f7c947e4a96a9"
+    },
     "docs/archive/reviews/2026/2026-11-29-theme-particle-caret-主题粒子与光标审阅.md": {
       "role": "index",
       "sha256": "9a7223ffdc27bd0a59be250c801c32daa2c8699f6c0ad9d8ae576c677f320e24",
@@ -1345,9 +1351,9 @@
     },
     "docs/changelog/version-history-版本记录.md": {
       "role": "index",
-      "sha256": "2ac4e34f68d0026464c37565afb23d0e975344ce279859d5677a289d327426a9",
-      "size": 138914,
-      "normalized_sha256": "71768b08bb3a3c647f7d4fef090b466a097c02831a6586bbde222a48aa8b504d"
+      "sha256": "8edca3fa5dab4b7fca7955319fddadc71e9f06c64ef586cb96043b8409467aa4",
+      "size": 140189,
+      "normalized_sha256": "31b42b18c4244a1e3ca3c6759d7076372cae38b079d0167bb65698b9416ee414"
     },
     "docs/design/settings-page-design-language-设置页通用设计语言.md": {
       "role": "index",
@@ -1423,9 +1429,9 @@
     },
     "docs/guides/ui-control-catalog-UiKit控件速查表.md": {
       "role": "index",
-      "sha256": "17ab0b6c99392d5233f98f1c89164978c2a1c74a19c820129d8ce087d03cabb4",
-      "size": 33143,
-      "normalized_sha256": "17ab0b6c99392d5233f98f1c89164978c2a1c74a19c820129d8ce087d03cabb4"
+      "sha256": "7ceea194ad5b1d9c3a0a5904efdcab8992f52dac454123286650f210e7eb9654",
+      "size": 33296,
+      "normalized_sha256": "7ceea194ad5b1d9c3a0a5904efdcab8992f52dac454123286650f210e7eb9654"
     },
     "docs/implementation/endfield-m1-m6-终末地落地M1-M6.md": {
       "role": "index",
@@ -1480,6 +1486,12 @@
       "sha256": "547604fc120614c5ab342aac127f0d4e9f5a35942063fe387ad244a405ac4d81",
       "size": 1751,
       "normalized_sha256": "547604fc120614c5ab342aac127f0d4e9f5a35942063fe387ad244a405ac4d81"
+    },
+    "docs/planning/plans/2026-11-29-settings-results-plan-设置搜索与修改页计划.md": {
+      "role": "index",
+      "sha256": "cc79a726abbbea0ba2a3cbf3e3056d804372d33aad3af97a13fdf4e7ecb420df",
+      "size": 2166,
+      "normalized_sha256": "cc79a726abbbea0ba2a3cbf3e3056d804372d33aad3af97a13fdf4e7ecb420df"
     },
     "docs/planning/specs/2026-11-11-particle-to-text-design-粒子聚字设计.md": {
       "role": "index",
@@ -3643,9 +3655,9 @@
     },
     "src/Ui/Screenshots.cs": {
       "role": "index",
-      "sha256": "e53239181ccce49bfeb9e9bc94b032615eaf12ab8e94fcce0b94c6d213e5aefd",
-      "size": 56764,
-      "normalized_sha256": "2b307d99c9219e353b1028f26b021c0e3e28f41d859b1ceff855705a5de3d355"
+      "sha256": "eb1aff4fb9ec8203b04e2451f851cdd9a479dff2527a141defd6c648bc50ef56",
+      "size": 57715,
+      "normalized_sha256": "0cc4a1077f587a5b2109f7fb8514790f844f73d42597c72e3b0653ca81c3ea7d"
     },
     "src/Ui/Settings/AppearanceColorRegistry.cs": {
       "role": "index",
@@ -3803,6 +3815,18 @@
       "size": 16473,
       "normalized_sha256": "5a6a795628ee5d0f0fc1dd0cec58b03132cd389561f72eb55ed70be602a0c352"
     },
+    "src/Ui/Settings/SettingsResultProjection.cs": {
+      "role": "index",
+      "sha256": "f925aff76f2dbf5a49e5d3c497d73d6bdd6d97398b087e96eb90aa789e50e03f",
+      "size": 4358,
+      "normalized_sha256": "1208733530f7fa050d6171b1daf8b2b2580965c0b49fd02f2707cb70e709e8a1"
+    },
+    "src/Ui/Settings/SettingsSearch.cs": {
+      "role": "index",
+      "sha256": "254312076538e44421de570669ed56095daf29ad95f59a1a3caadd199c3a25e8",
+      "size": 1152,
+      "normalized_sha256": "1a5368d25a226201ce467777a30eae6821c50a88b8c1a8a913a657e67ba6230c"
+    },
     "src/Ui/Settings/SettingsSectionCatalog.cs": {
       "role": "index",
       "sha256": "3faabfb2f95b15d4549d24329122253d94dc6dc34740399810e114b51d6cf880",
@@ -3883,9 +3907,9 @@
     },
     "src/Ui/SettingsWindow.Appearance.cs": {
       "role": "index",
-      "sha256": "8c5e240ef8f85184e41096599e6eaf6a8c524d086f46ee6244b12d596c13702b",
-      "size": 12981,
-      "normalized_sha256": "95261f4b70e021c901245510c7f0266feb44b71334281d9fba869564dad39e55"
+      "sha256": "7c630af1a76c010eef6859c01ebed3e318538a86d80741fe6e597f5150c812fe",
+      "size": 13046,
+      "normalized_sha256": "c601d3f075f102f4fbf031fbfc0bfd632b39c35206cffde833b8fb5a3ee1d1b0"
     },
     "src/Ui/SettingsWindow.Behavior.cs": {
       "role": "index",
@@ -3895,9 +3919,9 @@
     },
     "src/Ui/SettingsWindow.Cards.cs": {
       "role": "index",
-      "sha256": "9f303780335851ba635af87c722738d87ea86639bc3e27b58854eab3ef2fda60",
-      "size": 39125,
-      "normalized_sha256": "3712681645c442f57ad99a642c2fa3a90626a305ec1af945e63c2df97a7e3149"
+      "sha256": "f45d3e7add9b311f4f2aae54145315345055aa125417728ee4192feae2a99110",
+      "size": 39193,
+      "normalized_sha256": "4d5126a13f8f264d1def5d6afd715294059760a488356a8ceb76c2fa22094d65"
     },
     "src/Ui/SettingsWindow.Endfield.cs": {
       "role": "index",
@@ -3907,15 +3931,15 @@
     },
     "src/Ui/SettingsWindow.Experience.cs": {
       "role": "index",
-      "sha256": "d737b887d2d0f58087815b4416b41223345c30340190d0bf6c001ccd89dbfc7a",
-      "size": 21665,
-      "normalized_sha256": "23a75dbafe508344b33e3e328f9ffca89f41dce138a51ea8666586322a506fd7"
+      "sha256": "ddfaa2b8ffe356759dc763b33ee4fe6c72c60832d4fc56e3aa12f0e8792a97b3",
+      "size": 18708,
+      "normalized_sha256": "ede1cb53380f7623bc6d97eeed7852902923de920e9fd9ded7a5797666bb8da4"
     },
     "src/Ui/SettingsWindow.ExperienceProbe.cs": {
       "role": "index",
-      "sha256": "ce35ae90702f16b8b52bc47de1913e3c6e60d704444daa5c172d4830abdb1429",
-      "size": 7756,
-      "normalized_sha256": "4b923457915cde240b3b7afbb0335143257e07ebe31498294c09196739c8d42d"
+      "sha256": "a072ecb6eb8856b84f53070ca1dc328cd45312ff97f3647acd42d5a56aa4dc52",
+      "size": 11772,
+      "normalized_sha256": "f395e2865b990ed855c9a36dc0866a10c70f5c9baff0e4dfe262aee34905cf4b"
     },
     "src/Ui/SettingsWindow.Hotkeys.cs": {
       "role": "index",
@@ -3925,9 +3949,9 @@
     },
     "src/Ui/SettingsWindow.Load.cs": {
       "role": "index",
-      "sha256": "86bb6b5ddcc8a7d88a36034c193582148da0e36a1257cb7c9f6d977f0b84cc1c",
-      "size": 8217,
-      "normalized_sha256": "3e6faf0ce0da1ef37b2673b9538029c457517af28d71d0b0a8369871f80cbdc4"
+      "sha256": "fb88618fb3e33a4e09a3d5dc20e4d7bc581ee54459c2c904e2e39b9a915bd19b",
+      "size": 8282,
+      "normalized_sha256": "988691bf3a93c0cbbb4eb5de8ba47aea180f9d1e03ae55b8e74ecfd7cde62fc9"
     },
     "src/Ui/SettingsWindow.Preview.cs": {
       "role": "index",
@@ -3935,11 +3959,17 @@
       "size": 6053,
       "normalized_sha256": "91f70e04d854b379e1dc36ebeee74c919e1a0b7d1bd88b6360b1e13c79acd51a"
     },
+    "src/Ui/SettingsWindow.Results.cs": {
+      "role": "index",
+      "sha256": "9188954a9d6052230a64c3fdf0be6da1e920753f248f7c38aedb4fcfd96d258c",
+      "size": 13180,
+      "normalized_sha256": "b8b3d6a98f6d80438bcdcee3e56c71c67a6f041390c42c6b4bd741be10e024af"
+    },
     "src/Ui/SettingsWindow.Save.cs": {
       "role": "index",
-      "sha256": "51623ce1726843288042313fa1ba7f3b9bf8855f0bf6cdf561f35e111f11ede0",
-      "size": 16788,
-      "normalized_sha256": "c46c06982fa8395fa33d524d1a3b38659311a433285a9db59758e4c97e0f6bab"
+      "sha256": "186f06d54bc36db0be94a2430d2788530bee844ba25347f4cc0b590462616a20",
+      "size": 16853,
+      "normalized_sha256": "f9a313fbc2a355485783dfadb69dfa3625740d36f753016605aebd11f8198171"
     },
     "src/Ui/SettingsWindow.Sections.cs": {
       "role": "index",
@@ -3961,15 +3991,15 @@
     },
     "src/Ui/SettingsWindow.xaml": {
       "role": "index",
-      "sha256": "87f71d51e12f7fd112b496e4aa0937bba29386f685feb0979c3f2871f8b3d007",
-      "size": 53638,
-      "normalized_sha256": "821d7a5624dd1a1fcccae73e82b1a24f49de4f5ce26071c1174898ed77fc0186"
+      "sha256": "52272df7fdd9e59be85b33c1983f0c4259328658b78e4c3b266f7a61a0a8d1f6",
+      "size": 55599,
+      "normalized_sha256": "839457ee080fce1bbb143b3c471734d68374e728964e353b7526b1f7b8488413"
     },
     "src/Ui/SettingsWindow.xaml.cs": {
       "role": "index",
-      "sha256": "4c20b8fc63405d3864228eaca162b79ed92733aee8166fcaf5a25cf4040586a4",
-      "size": 43529,
-      "normalized_sha256": "789fdc7d14053a4db3792d1982a4fca7046704fbfdadc07b9a291e83efd26fb5"
+      "sha256": "2dcfede1c3b564cc43637fb585d805e92137b8d6607f415200261cac09f34f26",
+      "size": 43755,
+      "normalized_sha256": "5ed0f37f5218a07a5cd82fab44115f65f2f12bb5ed350f1508b0da53d8ea5349"
     },
     "src/Ui/ShellIcons.cs": {
       "role": "index",
@@ -4547,6 +4577,12 @@
       "size": 1235,
       "normalized_sha256": "355a83f87ff8139feb4b27441e602ed10e889e796b133e65076de57dcd4a1606"
     },
+    "tests/MirrorpondHUD.Tests/SettingsResultsTests.cs": {
+      "role": "observe",
+      "sha256": "558f3b42dccbe14964ca888cc303848c5917c9baf1039fb4da79c2eef34d5dfd",
+      "size": 4180,
+      "normalized_sha256": "558f3b42dccbe14964ca888cc303848c5917c9baf1039fb4da79c2eef34d5dfd"
+    },
     "tests/MirrorpondHUD.Tests/SettingsSectionsTests.cs": {
       "role": "observe",
       "sha256": "050d21a439ec01b759f7e1cdb7234c2f09aad7711cd0eb9f169d78a875a65107",
@@ -4595,7 +4631,7 @@
     },
     "tests/MirrorpondHUD.Tests/bin/Release/MirrorpondHUD.Contracts.pdb": {
       "role": "observe",
-      "sha256": "a11635b0076bf1cc07059c21a5e239cae1d1e23eba76e72f470951deef52b2f6",
+      "sha256": "b8b9c4f29a57dd746c8d0fb920b5d9018b90b1d00d66c4294ff0f002b69ecccf",
       "size": 34940
     },
     "tests/MirrorpondHUD.Tests/bin/Release/MirrorpondHUD.Tests.deps.json": {
@@ -4606,8 +4642,8 @@
     },
     "tests/MirrorpondHUD.Tests/bin/Release/MirrorpondHUD.Tests.pdb": {
       "role": "observe",
-      "sha256": "120100f5f047d8b961c899daec96c5c34643ff6da55e4cde0236a3db939716c8",
-      "size": 76536
+      "sha256": "52317f6fc0b5591b557fafc51ce7ed1d51f5387435f703845d7043a68a10883e",
+      "size": 77520
     },
     "tests/MirrorpondHUD.Tests/bin/Release/MirrorpondHUD.Tests.runtimeconfig.json": {
       "role": "observe",
@@ -4617,8 +4653,8 @@
     },
     "tests/MirrorpondHUD.Tests/bin/Release/MirrorpondHUD.UiKit.pdb": {
       "role": "observe",
-      "sha256": "8e5aef4e2df02e52840617063fd583c3ce673f67db8c600c3ba2010f09f58153",
-      "size": 157616
+      "sha256": "22f47eb34493ea7948c9a6078c2357d7997900c72927344ec8b3712dedf746c6",
+      "size": 157612
     },
     "tests/MirrorpondHUD.Tests/bin/Release/MirrorpondHUD.deps.json": {
       "role": "observe",
@@ -4628,8 +4664,8 @@
     },
     "tests/MirrorpondHUD.Tests/bin/Release/MirrorpondHUD.pdb": {
       "role": "observe",
-      "sha256": "d72e9efa67765712bf5eed3ca557d7d286033f840a53753ba7704aa2c6eeb22d",
-      "size": 292232
+      "sha256": "ad2704aa00eba579cf79b7f9fe8799cfec1ae5c2ea97e9659a93ad799e2d7d63",
+      "size": 297128
     },
     "tests/MirrorpondHUD.Tests/bin/Release/MirrorpondHUD.runtimeconfig.json": {
       "role": "observe",
@@ -4707,15 +4743,15 @@
     },
     "tests/MirrorpondHUD.Tests/obj/Release/MirrorpondHUD.Tests.AssemblyInfo.cs": {
       "role": "observe",
-      "sha256": "eaf308b90b71bdc2c13f8f3a6d6749c52d8b2696226b973921ff16c0b9b66308",
+      "sha256": "523e0a3cc32c1b08cbbb59b03e67b190c017d8bdf9fc1b86a570f3a1a33b957a",
       "size": 1206,
-      "normalized_sha256": "8c362d7df7d3560a32ee89f401f929fdfbf46c7a45794c730a759e39a8835118"
+      "normalized_sha256": "186b3d14a1f555a4649d93c4dff4f4eac41fc1ae851485997212a84ebda3ca8c"
     },
     "tests/MirrorpondHUD.Tests/obj/Release/MirrorpondHUD.Tests.AssemblyInfoInputs.cache": {
       "role": "observe",
-      "sha256": "684ffe3b7809fbe7d129bf0430b80b3588296a398a4be353f9510d4e99295187",
+      "sha256": "2b544e1e91ad089783033ab0e4d60a8eec5b0f5ef53450a143882c9e9d3989e9",
       "size": 66,
-      "normalized_sha256": "9b3b550e4fec7189263808b392b73f61a4641a0517a150dadbd800fd1cfad4aa"
+      "normalized_sha256": "e3c4d091c58188fa6cd3b59f03b1361b9d2cf28c73a64ac4b14a5c8d6825b259"
     },
     "tests/MirrorpondHUD.Tests/obj/Release/MirrorpondHUD.Tests.GeneratedMSBuildEditorConfig.editorconfig": {
       "role": "observe",
@@ -4730,14 +4766,14 @@
     },
     "tests/MirrorpondHUD.Tests/obj/Release/MirrorpondHUD.Tests.csproj.AssemblyReference.cache": {
       "role": "observe",
-      "sha256": "9ec877782cbb7e056ce067001d3e14bfb316fc1d4b11631a2658e125699f494d",
+      "sha256": "37beab09de80231c2e095e7a5bb60f6e166420fc9ccf0e5a0f893716b963ccfb",
       "size": 14269
     },
     "tests/MirrorpondHUD.Tests/obj/Release/MirrorpondHUD.Tests.csproj.CoreCompileInputs.cache": {
       "role": "observe",
-      "sha256": "427fc0fbfe02221c161123870568cfba127c1a19cfcbfed1e02ebc13588aceaf",
+      "sha256": "24f773d455db744dd56c5c27927cc933114a70f5f159a3b3148249de1bafec38",
       "size": 66,
-      "normalized_sha256": "5b429f4588556bd032667bf17c525183d26c7694f10a51e14021c5d23232263d"
+      "normalized_sha256": "f777055c89071b416dd04815b9c6f2a0b262eb5bb3d52ac5446b3155aab81428"
     },
     "tests/MirrorpondHUD.Tests/obj/Release/MirrorpondHUD.Tests.csproj.FileListAbsolute.txt": {
       "role": "observe",
@@ -4753,14 +4789,14 @@
     },
     "tests/MirrorpondHUD.Tests/obj/Release/MirrorpondHUD.Tests.pdb": {
       "role": "observe",
-      "sha256": "120100f5f047d8b961c899daec96c5c34643ff6da55e4cde0236a3db939716c8",
-      "size": 76536
+      "sha256": "52317f6fc0b5591b557fafc51ce7ed1d51f5387435f703845d7043a68a10883e",
+      "size": 77520
     },
     "tests/MirrorpondHUD.Tests/obj/Release/MirrorpondHUD.Tests.sourcelink.json": {
       "role": "observe",
-      "sha256": "e6f10af3b10af8186d7f81b1f7935abf1cc7a9e5783a25f6086292486867d2bd",
+      "sha256": "1c87355ebd36712462735b24b7a1467011bc9e075e46025acbbc996d1b2f869a",
       "size": 148,
-      "normalized_sha256": "e6f10af3b10af8186d7f81b1f7935abf1cc7a9e5783a25f6086292486867d2bd"
+      "normalized_sha256": "1c87355ebd36712462735b24b7a1467011bc9e075e46025acbbc996d1b2f869a"
     },
     "tests/MirrorpondHUD.Tests/obj/project.assets.json": {
       "role": "observe",
@@ -4828,7 +4864,7 @@
     },
     "tests/TestRunner/bin/Release/MirrorpondHUD.Contracts.pdb": {
       "role": "observe",
-      "sha256": "a11635b0076bf1cc07059c21a5e239cae1d1e23eba76e72f470951deef52b2f6",
+      "sha256": "b8b9c4f29a57dd746c8d0fb920b5d9018b90b1d00d66c4294ff0f002b69ecccf",
       "size": 34940
     },
     "tests/TestRunner/bin/Release/MirrorpondHUD.Tests.deps.json": {
@@ -4839,8 +4875,8 @@
     },
     "tests/TestRunner/bin/Release/MirrorpondHUD.Tests.pdb": {
       "role": "observe",
-      "sha256": "120100f5f047d8b961c899daec96c5c34643ff6da55e4cde0236a3db939716c8",
-      "size": 76536
+      "sha256": "52317f6fc0b5591b557fafc51ce7ed1d51f5387435f703845d7043a68a10883e",
+      "size": 77520
     },
     "tests/TestRunner/bin/Release/MirrorpondHUD.Tests.runtimeconfig.json": {
       "role": "observe",
@@ -4850,8 +4886,8 @@
     },
     "tests/TestRunner/bin/Release/MirrorpondHUD.UiKit.pdb": {
       "role": "observe",
-      "sha256": "8e5aef4e2df02e52840617063fd583c3ce673f67db8c600c3ba2010f09f58153",
-      "size": 157616
+      "sha256": "22f47eb34493ea7948c9a6078c2357d7997900c72927344ec8b3712dedf746c6",
+      "size": 157612
     },
     "tests/TestRunner/bin/Release/MirrorpondHUD.deps.json": {
       "role": "observe",
@@ -4861,8 +4897,8 @@
     },
     "tests/TestRunner/bin/Release/MirrorpondHUD.pdb": {
       "role": "observe",
-      "sha256": "d72e9efa67765712bf5eed3ca557d7d286033f840a53753ba7704aa2c6eeb22d",
-      "size": 292232
+      "sha256": "ad2704aa00eba579cf79b7f9fe8799cfec1ae5c2ea97e9659a93ad799e2d7d63",
+      "size": 297128
     },
     "tests/TestRunner/bin/Release/MirrorpondHUD.runtimeconfig.json": {
       "role": "observe",
@@ -4878,8 +4914,8 @@
     },
     "tests/TestRunner/bin/Release/TestRunner.pdb": {
       "role": "observe",
-      "sha256": "0794606e0003e573efe896f58c59ca61fc37e9eb22cd5020faa070cb3a7f6337",
-      "size": 15236
+      "sha256": "581a25dba0242b67184634647a7f2fe522703e31577158d53f4c13445cba17c3",
+      "size": 15232
     },
     "tests/TestRunner/bin/Release/TestRunner.runtimeconfig.json": {
       "role": "observe",
@@ -4947,15 +4983,15 @@
     },
     "tests/TestRunner/obj/Release/TestRunner.AssemblyInfo.cs": {
       "role": "observe",
-      "sha256": "30b6ca59710760fc39bccdad212b4abf3fd02302da6aa8a493404cf992e3ac9c",
+      "sha256": "62683774b10430579674794ffa5c09302fe4ac78a538f587cf77a7969e310cd4",
       "size": 1179,
-      "normalized_sha256": "c32be23dd1c9c004e33547e1b568a9c4db2d6c144e5b4abc6a33594bbacc81a5"
+      "normalized_sha256": "475d217beb69c2f09d2989c216906e7d3d65ffb90f79c74056af149495a554ac"
     },
     "tests/TestRunner/obj/Release/TestRunner.AssemblyInfoInputs.cache": {
       "role": "observe",
-      "sha256": "b96a54c71e2c4281591019f96e29d2316745e67d82e5216e457c2125dbe42fca",
+      "sha256": "84c4058a33787ec883b557c4f00660836ffd22482bc019ad4a4842e0175a771c",
       "size": 66,
-      "normalized_sha256": "a4d6bf450363ee94ef21a5d7d7d90c6a113dd70853aaa9ea76382e03a8448a9c"
+      "normalized_sha256": "ebf724cf883fa819b65173d412602d959bed9b70e56b3c2e41649f8d6e5574cd"
     },
     "tests/TestRunner/obj/Release/TestRunner.GeneratedMSBuildEditorConfig.editorconfig": {
       "role": "observe",
@@ -4970,7 +5006,7 @@
     },
     "tests/TestRunner/obj/Release/TestRunner.csproj.AssemblyReference.cache": {
       "role": "observe",
-      "sha256": "97d2c8ea718efdde65fd3034b2efc3bfaff8f50d5a2a4409bbff5e3f58fb261e",
+      "sha256": "fd16014461b88f6a99b284245e02a787aa25ebd42c002b121e15ac6d1753a7e8",
       "size": 16326
     },
     "tests/TestRunner/obj/Release/TestRunner.csproj.CoreCompileInputs.cache": {
@@ -4998,14 +5034,14 @@
     },
     "tests/TestRunner/obj/Release/TestRunner.pdb": {
       "role": "observe",
-      "sha256": "0794606e0003e573efe896f58c59ca61fc37e9eb22cd5020faa070cb3a7f6337",
-      "size": 15236
+      "sha256": "581a25dba0242b67184634647a7f2fe522703e31577158d53f4c13445cba17c3",
+      "size": 15232
     },
     "tests/TestRunner/obj/Release/TestRunner.sourcelink.json": {
       "role": "observe",
-      "sha256": "e6f10af3b10af8186d7f81b1f7935abf1cc7a9e5783a25f6086292486867d2bd",
+      "sha256": "1c87355ebd36712462735b24b7a1467011bc9e075e46025acbbc996d1b2f869a",
       "size": 148,
-      "normalized_sha256": "e6f10af3b10af8186d7f81b1f7935abf1cc7a9e5783a25f6086292486867d2bd"
+      "normalized_sha256": "1c87355ebd36712462735b24b7a1467011bc9e075e46025acbbc996d1b2f869a"
     },
     "tests/TestRunner/obj/TestRunner.csproj.nuget.dgspec.json": {
       "role": "observe",

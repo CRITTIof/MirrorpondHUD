@@ -289,4 +289,4 @@
 
 ### 设置宿主共享下拉与滚动样式
 
-`Theme.xaml` 的 `DropdownSurface` / `DropdownRow` 统一普通下拉和设置搜索的外壳、间距与悬停反馈；`SettingsPageScroll` 统一普通设置页及卡片列表的视口渐变。渐变几何归滚动模板，滚动条单独一列并位于其上层；尾部可滚动留白归 `SettingsPageHost` 和卡片列表。均为宿主样式，不新增 UiKit 公开类型或插件 ABI。
+`Theme.xaml` 的 `DropdownSurface` / `DropdownRow` 统一普通下拉及结果页恢复按钮的间距与悬停反馈；全局搜索改在右侧页区承载，直接复用原 `CardFormRow` 和热键输入框，不复制一套表单。`SettingsPageScroll` 统一普通设置页、搜索/修改结果页及卡片列表的视口渐变。渐变几何归滚动模板，滚动条单独一列并位于其上层；尾部可滚动留白归 `SettingsPageHost`、结果容器和卡片列表。均为宿主样式，不新增 UiKit 公开类型或插件 ABI。

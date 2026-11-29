@@ -17,6 +17,7 @@ public partial class SettingsWindow
 {
     bool LoadUi(Settings s)
     {
+        RestoreResultControls();
         // 弹窗打开时现取设置页令牌，避免取色行或插件闭包持有上一套卡片配色。
         Resources["HudDialogStyleProvider"] = new Func<StyleSettings>(SettingsEditorTheme.Create);
         long perfLoadUi = SettingsPerf.Begin(SettingsPerf.Stages.LoadUi);
@@ -101,6 +102,7 @@ public partial class SettingsWindow
         RenderThemePreview();
         ClearDirty();
         CaptureCleanSnapshot();
+        QueueResultRefresh();
         SettingsPerf.End(SettingsPerf.Stages.LoadUi, perfLoadUi);
         return true;
     }

@@ -55,7 +55,7 @@ public partial class SettingsWindow
             _settingsFocus = new SettingsFocusAdorner(element, TryFindResource("Accent") as Brush);
             layer.Add(_settingsFocus);
         };
-        LostKeyboardFocus += (s, e) => ClearSettingsFocus();
+        LostKeyboardFocus += (s, e) => { ClearSettingsFocus(); if (_showingChanges || ExperiencePane.Visibility == Visibility.Visible) QueueResultRefresh(); };
         AddHandler(TextBoxBase.TextChangedEvent, new TextChangedEventHandler((s, e) =>
         {
             if (e.OriginalSource != GlobalSearch && !_suppress && !_readingUi) QueueDraftCapture();
@@ -120,16 +120,16 @@ public partial class SettingsWindow
         if (row is null) { CaptureDraft(); _interactionTarget = null; return; }
         if (_interactionTarget?.Row == row) return;
         CaptureDraft();
-        FrameworkElement section = FindSection(row);
+        FrameworkElement section = _resultTargets.TryGetValue(row, out var projected) ? projected.Section : FindSection(row);
         if (!_rowLabels.ContainsKey(row)) _rowLabels[row] = row.Label;
         string label = DraftRowLabel(row);
-        _interactionTarget = new DraftTarget
+        _interactionTarget = projected ?? new DraftTarget
         {
             Row = row,
             Title = label,
             Section = section,
             SectionTitle = SectionTitle(section),
-            Page = Tabs.SelectedIndex,
+            Page = Tabs.Items.IndexOf(FindAncestor<TabItem>(row)) is int page && page >= 0 ? page : Tabs.SelectedIndex,
             CardId = FindCardId(row),
         };
         if (row.ContextMenu is null)
@@ -151,7 +151,7 @@ public partial class SettingsWindow
     {
         ReadUi();
         CaptureDraft();
-        string cardId = FindCardId(row);
+        string cardId = _resultTargets.TryGetValue(row, out var target) ? target.CardId : FindCardId(row);
         RestoreDraftPaths(_draftTargets.Where(p => wholeSection
             ? ReferenceEquals(p.Value.Section, section) && p.Value.CardId == cardId
             : p.Value.Row == row).Select(p => p.Key).ToArray());
@@ -165,7 +165,7 @@ public partial class SettingsWindow
     {
         if (!_experienceReady) return;
         List<string> changes = CurrentDraftChanges();
-        DraftChangesButton.Content = changes.Count == 0 ? "无修改" : $"已修改 {changes.Count} 项";
+        ModificationCount.Text = changes.Count == 0 ? "" : changes.Count.ToString(System.Globalization.CultureInfo.CurrentCulture);
         DraftUndoButton.IsEnabled = _draftHistory.CanUndo;
         DraftRedoButton.IsEnabled = _draftHistory.CanRedo;
         foreach (var pair in _rowLabels)
@@ -175,6 +175,7 @@ public partial class SettingsWindow
         }
         if (changes.Count > 0) { _dirty = true; if (!Title.EndsWith(" *", StringComparison.Ordinal)) Title += " *"; }
         else if (_appearancePage?.HasPendingEdits != true && !_editors.Any(e => e.HasPendingEdits)) ClearDirty();
+        if (_showingChanges) QueueResultRefresh();
     }
 
     void RestoreDraftPaths(IEnumerable<string> paths)
@@ -232,6 +233,7 @@ public partial class SettingsWindow
             _rowLabels[row] = row.Label;
         }
         _interactionTarget = null;
+        QueueResultRefresh();
     }
 
     void DraftUndoClick(object sender, RoutedEventArgs e)
@@ -247,75 +249,26 @@ public partial class SettingsWindow
 
     void ShowDraftChanges(object sender, RoutedEventArgs e)
     {
-        ReadUi(); CaptureDraft();
-        ExperienceResults.Children.Clear();
-        foreach (string path in CurrentDraftChanges())
-        {
-            _draftTargets.TryGetValue(path, out DraftTarget target);
-            string title = target?.Title ?? (path == "Cards" ? "卡片列表与内容" : "其它设置");
-            var restore = ResultButton($"恢复 · {title}", () => RestoreDraftPaths(new[] { path }));
-            restore.ToolTip = "恢复此项到上次保存；其它修改保留";
-            ExperienceResults.Children.Add(restore);
-        }
-        if (ExperienceResults.Children.Count == 0) ExperienceResults.Children.Add(new TextBlock { Text = "所有设置均已保存" });
-        ExperiencePopup.IsOpen = true;
+        NavList.SelectedIndex = Tabs.Items.Count;
+        SelectExperiencePage(Tabs.Items.Count);
     }
 
     void GlobalSearchChanged(object sender, TextChangedEventArgs e)
     {
-        if (!_experienceReady) return;
-        ExperienceResults.Children.Clear();
-        string query = GlobalSearch.Text.Trim();
-        if (query.Length == 0) { ExperiencePopup.IsOpen = false; return; }
-        int count = 0;
-        foreach (CardEditor editor in _editors)
+        if (!_experienceReady || _changingResults) return;
+        CaptureDraft();
+        _changingResults = true;
+        try
         {
-            string title = "内容 › " + editor.Config.Name;
-            if (!SearchMatches(title, query)) continue;
-            ExperienceResults.Children.Add(ResultButton(title, () =>
+            if (GlobalSearch.Text.Trim().Length > 0)
             {
-                Tabs.SelectedIndex = 0;
-                SearchBox.Clear();
-                editor.IsExpanded = true;
-                Dispatcher.BeginInvoke(new Action(() =>
-                {
-                    if (CardList.ItemContainerGenerator.ContainerFromItem(editor) is FrameworkElement container)
-                        container.BringIntoView();
-                }), DispatcherPriority.Loaded);
-            }));
-            count++;
-        }
-        for (int page = 0; page < Tabs.Items.Count; page++)
-        {
-            if (Tabs.Items[page] is not TabItem tab) continue;
-            foreach (CardFormRow row in Descendants(tab).OfType<CardFormRow>())
-            {
-                string label = DraftRowLabel(row);
-                FrameworkElement section = FindSection(row);
-                string sectionTitle = SectionTitle(section);
-                string title = $"{tab.Header} › {sectionTitle} › {label}";
-                if (!SearchMatches($"{title} {row.Hint}", query)) continue;
-                int index = page;
-                ExperienceResults.Children.Add(ResultButton(title, () => RevealSetting(index, row)));
-                if (++count >= 60) break;
+                if (NavList.SelectedIndex >= 0) _searchOriginIndex = NavList.SelectedIndex;
+                NavList.SelectedIndex = -1;
             }
-            // 热键页保留原来的表格几何，标签不是 CardFormRow，仍参与全局搜索。
-            foreach (TextBlock caption in Descendants(tab).OfType<TextBlock>())
-            {
-                if (FindAncestor<CardFormRow>(caption) is not null || string.IsNullOrWhiteSpace(caption.Text)) continue;
-                if (LogicalTreeHelper.GetParent(caption) is not Grid grid || Grid.GetColumn(caption) != 0) continue;
-                int rowNumber = Grid.GetRow(caption);
-                TextBox input = grid.Children.OfType<TextBox>().FirstOrDefault(b => Grid.GetRow(b) == rowNumber && b.IsReadOnly);
-                if (input is null) continue;
-                string title = $"{tab.Header} › {SectionTitle(FindSection(caption))} › {caption.Text}";
-                if (!SearchMatches(title, query)) continue;
-                int index = page;
-                ExperienceResults.Children.Add(ResultButton(title, () => RevealElement(index, input)));
-                count++;
-            }
+            else NavList.SelectedIndex = _searchOriginIndex;
         }
-        if (count == 0) ExperienceResults.Children.Add(new TextBlock { Text = "没有匹配的设置，试试字号、热键或动效" });
-        ExperiencePopup.IsOpen = true;
+        finally { _changingResults = false; }
+        RefreshExperienceResults();
     }
 
     Button ResultButton(string title, Action action)
@@ -358,7 +311,7 @@ public partial class SettingsWindow
         if (FindAncestor<TextBox>(e.OriginalSource as DependencyObject) is TextBox { IsReadOnly: true }) return;
         if (e.Key == Key.Escape)
         {
-            if (ExperiencePopup.IsOpen) { ExperiencePopup.IsOpen = false; e.Handled = true; }
+            if (GlobalSearch.Text.Length > 0) { GlobalSearch.Focus(); GlobalSearch.Clear(); e.Handled = true; }
             else if (GlobalSearch.IsKeyboardFocusWithin && GlobalSearch.Text.Length > 0) { GlobalSearch.Clear(); e.Handled = true; }
             return;
         }
@@ -405,17 +358,7 @@ public partial class SettingsWindow
             if (p is FrameworkElement { DataContext: CardEditor editor }) return editor.Config.Id;
         return null;
     }
-    internal static bool SearchMatches(string title, string query) => query.Split(' ', StringSplitOptions.RemoveEmptyEntries).All(word =>
-    {
-        int start = 0;
-        foreach (char character in word)
-        {
-            int position = title.IndexOf(character.ToString(), start, StringComparison.OrdinalIgnoreCase);
-            if (position < 0) return false;
-            start = position + 1;
-        }
-        return true;
-    });
+    internal static bool SearchMatches(string title, string query) => SettingsSearch.Matches(title, query);
     static string DraftRowLabel(CardFormRow row)
     {
         string label = row.Label;

@@ -267,7 +267,8 @@ public partial class SettingsWindow : Window
     {
         if (Tabs is null || NavList is null) return;
         int index = NavList.SelectedIndex;
-        if (index >= 0 && Tabs.SelectedIndex != index) Tabs.SelectedIndex = index;
+        if (_experienceReady) SelectExperiencePage(index);
+        else if (index >= 0 && index < Tabs.Items.Count && Tabs.SelectedIndex != index) Tabs.SelectedIndex = index;
 
         // 2.45.3：选中底块 0 → 0.78、3px 指示条从左侧滑入，各 140ms；旧项同时淡出。
         // 窗口还没显示时不播（开场那一次由 NavList.Loaded 直接落终态）。
@@ -644,6 +645,8 @@ public partial class SettingsWindow : Window
         // 三者相同意味着资源字典内容不会变，重写一次只是白让 96 处 DynamicResource 失效。
         string key = (pack is null ? "" : pack.Id) + "|" + (_settingsDark ? "1" : "0") + "|" + (_previewBg ?? "");
         if (string.Equals(key, _appliedAppearanceKey, StringComparison.Ordinal)) return;
+        RestoreResultControls();
+        QueueResultRefresh();
 
         long perfAppearance = SettingsPerf.Begin(SettingsPerf.Stages.Appearance);
         SettingsAppearanceRuntime.Apply(pack, _settingsDark, _previewBg);
@@ -770,6 +773,7 @@ public partial class SettingsWindow : Window
     /// </summary>
     void ReleaseTransientState()
     {
+        RestoreResultControls();
         ReleaseCardEditors();
 
         // 2× 缩放的 Pbgra32 预览位图：隐藏期间没人看，留着就是几百 KB 常驻。
@@ -789,6 +793,7 @@ public partial class SettingsWindow : Window
     /// </summary>
     public void ReleaseCardEditors()
     {
+        RestoreResultControls();
         // 释放路径统一走 SafeRelease.Run（X-9），不再写空 catch。
         foreach (CardEditor editor in _editors)
             SafeRelease.Run(editor.ReleaseModule, "卡片编辑区块");

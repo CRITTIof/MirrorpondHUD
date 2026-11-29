@@ -225,6 +225,8 @@ public partial class SettingsWindow
     void ApplyAppearanceDelta()
     {
         if (_working?.Style is null) return;
+        RestoreResultControls();
+        QueueResultRefresh();
 
         long started = Stopwatch.GetTimestamp();
         // 设置页资源（明暗 / 外观包 / 预览底色）：内部按三元组去重，没有变化就什么都不写。

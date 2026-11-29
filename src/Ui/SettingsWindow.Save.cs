@@ -104,6 +104,8 @@ public partial class SettingsWindow
     /// <summary>读取 / 校验 / 应用 / 刷新副本。返回 true 表示已成功写盘，可用于关闭前提示。</summary>
     bool TrySaveSettings()
     {
+        RestoreResultControls();
+        QueueResultRefresh();
         if (_loadFailed || _working is null)
         {
             StatusText.Text = "设置副本不可用，已禁止保存（请重开设置窗口；详情见日志）";
