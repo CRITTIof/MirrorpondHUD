@@ -1503,4 +1503,6 @@ P-6（2.44.2 审阅）确认：`CardSettings.Extras` 在运行期会缓存插件
 
 ### 共用窗口弹窗的主题边界
 
-`HudDialog` 和 `HudColorPicker` 在可见 owner 内使用传入的 `StyleSettings` 颜色与字体，表面始终不透明；设置编辑器应传宿主提供的设置页样式。无 owner 或 owner 不可见时使用独立中性白底黑字、黑色主按钮。两者外框及卡片内浮层统一 8 DIP 圆角，不再由卡片圆角决定；本次只改内部实现，公开方法签名、apiVersion 和 contractsVersion 不变。
+`HudDialog` 和 `HudColorPicker` 在可见 owner 内优先调用其资源中的 `HudDialogStyleProvider`（`Func<StyleSettings>`），打开时读取最新设置页主题；未提供时使用传入样式。自绘设置弹窗也应现取该资源，不能缓存创建编辑器时的卡片配色。表面始终不透明。无 owner 或 owner 不可见时使用独立中性白底黑字、黑色主按钮。两者外框及卡片内浮层统一 8 DIP 圆角，不再由卡片圆角决定；公开成员形状、apiVersion 和 contractsVersion 不变。
+
+CLI 基类的输入行自动使用平滑视觉光标，打字和退格约 90ms 缓出；输入法组合期间保留原生光标，减少动效、Off 和截图模式关闭移动过渡。文本编辑、选区和输入法仍由原 TextBox 处理。`CardParticleText` 的移动与淡出阶段均按当前字形裁切，粒子不能画进字腔或笔画外；细笔画上的粒子可被部分裁切，点数不足时不重复补点。

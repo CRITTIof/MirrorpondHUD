@@ -115,6 +115,7 @@ public sealed class CardParticleText : FrameworkElement
             return ParticlePlayResult.Unavailable;
         }
         if (targets.Count < 8) return ParticlePlayResult.Unavailable;
+        Clip = _sampler.InkGeometry;
 
         // 上一轮可能正在淡出：新一句立即接管，清掉透明度动画，避免带着半透明播放。
         CancelFade();
@@ -154,6 +155,7 @@ public sealed class CardParticleText : FrameworkElement
         _field.Reset();
         // P0-1：采样位图跨句复用，换歌时也要清，否则新歌第一句会带上旧歌的墨迹。
         _sampler.Reset();
+        Clip = null;
     }
 
     /// <summary>取消本轮（不发 <see cref="Settled"/>；调用方自己决定文字状态）。</summary>

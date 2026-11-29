@@ -30,7 +30,7 @@ internal sealed class ParticleTextLayer : FrameworkElement
     const double FrameMs = 33.0;
     const int MinParticles = 200;
     const int MaxParticles = 3000;
-    const byte AlphaThreshold = 24;
+    const byte AlphaThreshold = 128;
     const double SnapDistance = 0.6;
     const double BaseSettleMs = 220.0;
     const double Responsiveness = 24.0;
@@ -178,7 +178,7 @@ internal sealed class ParticleTextLayer : FrameworkElement
     public ParticleTextLayer()
     {
         IsHitTestVisible = false;
-        // 窗口本身会裁，粒子层不再多裁一层：末排粒子可以稍微压到卡片边缘外。
+        // 窗口负责卡片外框，粒子字形由与采样同源的 OpacityMask 裁切。
         ClipToBounds = false;
         Visibility = Visibility.Collapsed;
         SnapsToDevicePixels = false;
@@ -253,6 +253,7 @@ internal sealed class ParticleTextLayer : FrameworkElement
         _playing = false;
         CancelFade();
         _count = 0;
+        OpacityMask = null;
 
         Visibility = Visibility.Collapsed;
         _canvas?.ClearHiddenChars();
@@ -747,6 +748,19 @@ internal sealed class ParticleTextLayer : FrameworkElement
             if (offset) dc.Pop();
         }
 
+        // 同一份字形同时用于采样和上屏遮罩，移动中的粒子也不能穿过空白或字腔。
+        // 使用绝对 DIP 映射，变化字符采样区收窄时不能把遮罩拉伸到整张卡。
+        var mask = new DrawingBrush(_sampleVisual.Drawing)
+        {
+            ViewboxUnits = BrushMappingMode.Absolute,
+            Viewbox = new Rect(0, 0, region.Width, region.Height),
+            ViewportUnits = BrushMappingMode.Absolute,
+            Viewport = region,
+            Stretch = Stretch.Fill
+        };
+        mask.Freeze();
+        OpacityMask = mask;
+
         // 区域像素尺寸同样多采 1 像素：区域边界向上取整后，最右 / 最下的字形不落在位图外。
         int usedWidth = Math.Max(1, (int)Math.Ceiling(region.Width * scale) + 1);
         int usedHeight = Math.Max(1, (int)Math.Ceiling(region.Height * scale) + 1);
@@ -831,7 +845,8 @@ internal sealed class ParticleTextLayer : FrameworkElement
                 for (int x = 0; x < usedWidth; x += step)
                 {
                     if (pixels[row + x * BytesPerPixel + 3] < AlphaThreshold) continue;
-                    _candidates.Add(ToDip(x, y, step * 0.5));
+                    // step 只决定扫描密度，点仍位于被检测的像素中心。
+                    _candidates.Add(ToDip(x, y, 0.5));
                     if (_candidates.Count >= cap) break;
                 }
                 if (_candidates.Count >= cap) break;

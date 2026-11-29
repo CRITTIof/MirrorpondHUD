@@ -85,7 +85,7 @@ public static class HudDialog
 
         try
         {
-            window = new HudDialogWindow(title, message, buttons, icon, HudDialogTheme.ForOwner(owned, style, dark), okText, cancelText, danger,
+            window = new HudDialogWindow(title, message, buttons, icon, HudDialogTheme.ForOwner(owned, style, dark, owner), okText, cancelText, danger,
                                          dark, showIcon);
             if (owned)
             {
@@ -838,8 +838,14 @@ internal sealed class HudDialogTheme
     internal Color DangerColor;
     internal FontFamily Font;
 
-    internal static StyleSettings ForOwner(bool owned, StyleSettings style, bool dark) =>
-        owned ? style ?? DefaultStyle(dark) : null;
+    internal static StyleSettings ForOwner(bool owned, StyleSettings style, bool dark, Window owner = null)
+    {
+        if (!owned) return null;
+        // 设置页主动提供主题；普通卡片窗口仍按调用方的卡片令牌解析。
+        if (owner?.TryFindResource("HudDialogStyleProvider") is Func<StyleSettings> provider)
+            return provider() ?? style ?? DefaultStyle(dark);
+        return style ?? DefaultStyle(dark);
+    }
 
     static StyleSettings DefaultStyle(bool dark) => new()
     {

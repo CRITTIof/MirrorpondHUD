@@ -148,6 +148,7 @@ internal static class CardMotion
     /// <summary>按当前设置决定动效档位与是否循环；减少动效仍然一票否决。</summary>
     public static void ApplySettings(Settings settings)
     {
+        MirrorpondHUD.Ui.Controls.CliCaretLayer.MotionAllowed = () => Enabled;
         _userEnabled = settings is null || !settings.Behavior.ReduceMotion;
         _profile = settings is null ? "Current" : Settings.NormalizeMotionProfile(settings.Style.MotionProfile);
         _loopMotion = settings is not null && settings.Style.LoopEffect != "None";

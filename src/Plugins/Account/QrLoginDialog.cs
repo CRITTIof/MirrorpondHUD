@@ -25,7 +25,10 @@ internal sealed class QrLoginDialog : Window
 
     public QrLoginDialog(Window owner, StyleSettings style)
     {
-        StyleSettings s = style ?? new StyleSettings();
+        // 插件编辑器可能早于明暗切换创建，打开扫码窗时重新读取宿主当前主题。
+        StyleSettings s = owner?.TryFindResource("HudDialogStyleProvider") is Func<StyleSettings> provider
+            ? provider() ?? style ?? new StyleSettings()
+            : style ?? new StyleSettings();
         ThemeTokens tokens = ThemeResolver.Resolve(s);
         Color foreground = CardPalette.TryColor(s.Foreground, Colors.White);
 
@@ -77,7 +80,8 @@ internal sealed class QrLoginDialog : Window
         };
         panel.Children.Add(_status);
 
-        var cancel = new Button { Content = "取消", Padding = new Thickness(14, 3, 14, 3), HorizontalAlignment = HorizontalAlignment.Right };
+        var cancel = new CardButton("取消") { Padding = new Thickness(14, 3, 14, 3), HorizontalAlignment = HorizontalAlignment.Right };
+        cancel.ApplyStyle(s, 8);
         cancel.Click += (s, e) => Close();
         panel.Children.Add(cancel);
 

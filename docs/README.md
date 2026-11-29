@@ -95,6 +95,7 @@
 
 ### 评审报告（2026）
 
+- [主题、粒子与光标审阅（2026-11-29）](archive/reviews/2026/2026-11-29-theme-particle-caret-主题粒子与光标审阅.md)
 - [设置窗重构审阅（2026-11-21）](archive/reviews/2026/2026-11-21-settings-refactor-review-设置窗重构审阅.md)
 - [设置窗卡顿根因与重构方案（2026-11-21）](archive/reviews/2026/2026-11-21-settings-stutter-diagnosis-设置窗卡顿根因与重构方案.md)
 - [设置窗性能与渲染审计（2026-11-20）](archive/reviews/2026/2026-11-20-settings-render-performance-设置窗性能与渲染审计.md)

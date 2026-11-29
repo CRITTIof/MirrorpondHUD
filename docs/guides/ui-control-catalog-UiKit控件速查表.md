@@ -196,7 +196,7 @@
 | `HudDialogIcon` | `HudDialog.cs:23` | 对话框图标枚举 | — | 🟡 | **预留：当前不生效**（`HudDialog` 传参恒为 `None`，`showIcon` 只透传不读取；删除属插件 ABI 变更，需先 `[Obsolete]`） |
 | `HudColorPicker` | `HudColorPicker.cs:20` | 系统级取色对话框 | `Pick(owner, current, dark, style)` | 🟢 | 优先复用 |
 
-> 弹窗外框统一 8 DIP 圆角，不随卡片半径放大。`HudColorPicker` 与 `HudDialog` 共用表面和主题解析；设置窗需传当前设置页令牌，而非卡片主题。
+> 弹窗外框统一 8 DIP 圆角，不随卡片半径放大。`HudColorPicker` 与 `HudDialog` 共用表面和主题解析；设置窗登记 `HudDialogStyleProvider`，打开时现取设置页令牌，优先于缓存的卡片主题。
 
 > 选 `CardDialog` 还是 `HudDialog`：**叠层卡片内部**用 `CardDialog`（不抢窗口、跟随叠层鼠标穿透策略）；**设置窗 / 启动 / 全局确认**用 `HudDialog`（`AGENTS §10` 要求不得 `MessageBox.Show`）。
 
@@ -238,7 +238,7 @@
 | 类型 | 文件:行 | 用途 | 关键成员 | 状态 | 结论 |
 | --- | --- | --- | --- | --- | --- |
 | `CliEntryPanel` | `CliUi.cs:198` | CLI 面板里的一条记录（命令行 / 一轮问答） | `Alpha`、内容与状态方法 | 🟢 | 优先复用（命令行/对话卡） |
-| `CliPanelView` | `CliUi.cs:372` | CLI 面板基类（输入区 + 记录列表 + 滚动） | 子类化使用；`ICliFocusTarget` | 🟢 | 优先复用 |
+| `CliPanelView` | `CliUi.cs:502` | CLI 面板基类（输入区、记录列表、滚动与平滑光标） | 子类化使用；`ICliFocusTarget` | 🟢 | 优先复用 |
 | `ICliFocusTarget` | `CliUi.cs:80` | 面板获取/交还键盘焦点的契约 | `FocusInput` 等 | 🟢 | 契约，勿改形状 |
 | `CliScrollBars` | `CliUi.cs:97` | CLI 滚动条样式工厂（含 `Mode` 全局态） | `For(thumb, hot)`、`Apply(host, thumb, hot)`、`Mode` | 🟢 | 优先复用 |
 

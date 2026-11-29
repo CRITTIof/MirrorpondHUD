@@ -686,7 +686,13 @@ public abstract class CliPanelView : Grid, ICliFocusTarget
         Grid.SetColumn(_prompt, 0);
         Grid.SetColumn(Input, 1);
         inputGrid.Children.Add(_prompt);
-        inputGrid.Children.Add(Input);
+        var inputCell = new Grid();
+        inputCell.Children.Add(Input);
+        // 输入和视觉光标共用坐标；不要移动 TextBox 本身，否则选区和输入法候选框会抖动。
+        Grid.SetColumn(Input, 0);
+        inputCell.Children.Add(new CliCaretLayer(Input));
+        Grid.SetColumn(inputCell, 1);
+        inputGrid.Children.Add(inputCell);
 
         _inputHost = new Border
         {

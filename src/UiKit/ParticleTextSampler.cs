@@ -17,7 +17,7 @@ namespace MirrorpondHUD.Ui.Controls;
 /// </summary>
 public sealed class ParticleTextSampler
 {
-    const byte AlphaThreshold = 24;
+    const byte AlphaThreshold = 128;
     const int MaxCandidatePoints = 40000;
     const long MaxSamplePixels = 2_000_000;
     const int BitmapQuantum = 64;
@@ -29,6 +29,9 @@ public sealed class ParticleTextSampler
     byte[] _pixels = Array.Empty<byte>();
     /// <summary>候选点复用缓冲（P2-3）：每句 70KB 的 List 分配没必要。</summary>
     readonly List<Point> _candidates = new();
+
+    // 目标中心落在墨迹里仍不足以容纳整个粒子；绘制时必须再按真实字形裁切。
+    internal Geometry InkGeometry { get; private set; }
 
     /// <summary>
     /// P1-1：必须跟随卡片实际的 TextFormattingMode（Display），否则 FormattedText 用 Ideal 度量，
@@ -44,6 +47,7 @@ public sealed class ParticleTextSampler
         _pixelHeight = 0;
         _rtbScale = 0;
         _candidates.Clear();
+        InkGeometry = null;
     }
 
     /// <summary>字体 / 字号 / 宽度变化时采样结果不可复用，调用方重建实例即可。</summary>
@@ -52,6 +56,7 @@ public sealed class ParticleTextSampler
                           out List<Point> targets)
     {
         targets = null;
+        InkGeometry = null;
         if (string.IsNullOrWhiteSpace(text) || width < 8) return false;
 
         try
@@ -74,6 +79,8 @@ public sealed class ParticleTextSampler
 
             double height = formatted.Height;
             if (height < 1 || formatted.Width < 1) return false;
+            Geometry inkGeometry = formatted.BuildGeometry(new Point());
+            inkGeometry.Freeze();
 
             int pixelWidth = Math.Max(1, (int)Math.Ceiling(width * scale));
             int pixelHeight = Math.Max(1, (int)Math.Ceiling(height * scale));
@@ -143,6 +150,7 @@ public sealed class ParticleTextSampler
             }
 
             targets = _candidates;
+            InkGeometry = inkGeometry;
             return true;
         }
         catch (Exception ex)

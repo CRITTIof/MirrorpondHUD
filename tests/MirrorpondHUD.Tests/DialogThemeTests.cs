@@ -1,4 +1,6 @@
 using System.Windows.Media;
+using System;
+using System.Windows;
 using MirrorpondHUD.Core;
 using MirrorpondHUD.Ui.Controls;
 using Xunit;
@@ -7,6 +9,19 @@ namespace MirrorpondHUD.Tests;
 
 public sealed class DialogThemeTests
 {
+    [Fact]
+    public void OwnerThemeIsReadAgainAfterSwitchingModes() => ParticleContainmentTests.RunSta(() =>
+    {
+        var owner = new Window();
+        var oldCard = new StyleSettings { Background = "#001122" };
+        var current = new StyleSettings { Background = "#FAFAFA", Foreground = "#101010" };
+        owner.Resources["HudDialogStyleProvider"] = new Func<StyleSettings>(() => current);
+        Assert.Same(current, HudDialogTheme.ForOwner(true, oldCard, true, owner));
+        current = new StyleSettings { Background = "#141414", Foreground = "#EFEFEF" };
+        Assert.Same(current, HudDialogTheme.ForOwner(true, oldCard, false, owner));
+        Assert.Null(HudDialogTheme.ForOwner(false, oldCard, true, owner));
+    });
+
     [Fact]
     public void ExternalDialogAlwaysUsesNeutralPalette()
     {

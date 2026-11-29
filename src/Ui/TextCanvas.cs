@@ -1182,7 +1182,7 @@ public sealed class TextCanvas : FrameworkElement
     /// 不依赖可视树缓存，避免 RenderTargetBitmap 采到上一次的完整文字。
     /// </summary>
     internal void DrawForParticles(DrawingContext dc, ISet<int> hidden) =>
-        DrawContent(dc, hidden, false);
+        DrawContent(dc, hidden, false, true);
 
     /// <summary>
     /// 2.45.2：粒子采样区域的外扩量（DIP）。
@@ -1313,7 +1313,7 @@ public sealed class TextCanvas : FrameworkElement
         return any;
     }
 
-    void DrawContent(DrawingContext dc, ISet<int> hidden, bool drawCursor)
+    void DrawContent(DrawingContext dc, ISet<int> hidden, bool drawCursor, bool inkOnly = false)
     {
         if (ActualWidth <= 0 || ActualHeight <= 0) return;
         PerformanceProbe.TextRender();
@@ -1407,11 +1407,11 @@ public sealed class TextCanvas : FrameworkElement
                 double baseY = y + (_refBaseline - run.Text.Baseline) + run.OffsetY;
                 if (hidden is null || hidden.Count == 0)
                 {
-                    DrawLine(dc, run.Text, x, baseY);
+                    DrawLine(dc, run.Text, x, baseY, inkOnly);
                 }
                 else
                 {
-                    DrawRunWithHidden(dc, run, runStart, x, y, hidden);
+                    DrawRunWithHidden(dc, run, runStart, x, y, hidden, inkOnly);
                 }
                 x += run.Width;
                 runStart += run.Source.Length;
@@ -1424,7 +1424,7 @@ public sealed class TextCanvas : FrameworkElement
             double x = Math.Max(0, textLimit);
             double y = originY + Math.Max(0, built.Count - 1) * lineHeight;
             double baseY = y + (_refBaseline - ellipsis.Text.Baseline);
-            DrawLine(dc, ellipsis.Text, x, baseY);
+            DrawLine(dc, ellipsis.Text, x, baseY, inkOnly);
         }
 
         if (drawCursor && _cursorVisible)
@@ -1435,7 +1435,7 @@ public sealed class TextCanvas : FrameworkElement
     /// 把 run 按隐藏字符切成可见段；隐藏段只占宽度不绘制。
     /// T-8：切分点只允许落在文本元素起点，避免把代理对 / 组合字符切成两半。
     /// </summary>
-    void DrawRunWithHidden(DrawingContext dc, TextRun run, int runStart, double x, double lineY, ISet<int> hidden)
+    void DrawRunWithHidden(DrawingContext dc, TextRun run, int runStart, double x, double lineY, ISet<int> hidden, bool inkOnly = false)
     {
         string source = run.Source ?? "";
         if (source.Length == 0) return;
@@ -1448,17 +1448,17 @@ public sealed class TextCanvas : FrameworkElement
             int i = starts[k];
             bool next = !hidden.Contains(runStart + i);
             if (next == visible) continue;
-            x = DrawHiddenSegment(dc, run, source, segmentStart, i - segmentStart, x, lineY, visible);
+            x = DrawHiddenSegment(dc, run, source, segmentStart, i - segmentStart, x, lineY, visible, inkOnly);
             segmentStart = i;
             visible = next;
         }
 
-        x = DrawHiddenSegment(dc, run, source, segmentStart, source.Length - segmentStart, x, lineY, visible);
+        x = DrawHiddenSegment(dc, run, source, segmentStart, source.Length - segmentStart, x, lineY, visible, inkOnly);
     }
 
     /// <summary>画（或只占位）一段文本，返回这一段之后的 x 偏移。</summary>
     double DrawHiddenSegment(DrawingContext dc, TextRun run, string source, int start, int length,
-                             double x, double lineY, bool visible)
+                             double x, double lineY, bool visible, bool inkOnly = false)
     {
         if (length <= 0) return x;
 
@@ -1467,13 +1467,19 @@ public sealed class TextCanvas : FrameworkElement
         {
             // 键帽 / 图标拆分后要按自己的墨迹中心重新对齐，沿用原 run 的 OffsetY 会上下偏。
             double pieceY = lineY + (_refBaseline - piece.Text.Baseline) + piece.OffsetY;
-            DrawLine(dc, piece.Text, x, pieceY);
+            DrawLine(dc, piece.Text, x, pieceY, inkOnly);
         }
         return x + piece.Width;
     }
 
-    void DrawLine(DrawingContext dc, FormattedText ft, double x, double y)
+    void DrawLine(DrawingContext dc, FormattedText ft, double x, double y, bool inkOnly = false)
     {
+        if (inkOnly)
+        {
+            // 采样与遮罩只含字形填充，不能把描边或文字透明度误当成笔画。
+            dc.DrawGeometry(Brushes.White, null, ft.BuildGeometry(new Point(x, y)));
+            return;
+        }
         // 先画描边再画填充：轮廓会往外扩，先描边能让填充盖住内侧一半线宽，
         // 文字本体保持清晰，边缘得到一圈实色描边。
         if (_outline && _outlineThickness > 0.05)

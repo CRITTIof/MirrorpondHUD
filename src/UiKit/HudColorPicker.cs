@@ -40,7 +40,7 @@ public static class HudColorPicker
 
         try
         {
-            window = new ColorPickerWindow(current, dark, HudDialogTheme.ForOwner(owned, style, dark));
+            window = new ColorPickerWindow(current, dark, HudDialogTheme.ForOwner(owned, style, dark, owner));
             if (owned)
             {
                 window.Owner = owner;
