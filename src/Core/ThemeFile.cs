@@ -44,6 +44,7 @@ public sealed class ThemeColors
 
 public sealed class ThemeTypography
 {
+    public Dictionary<string, ThemeMarkdownText> Markdown;
     public string FontFamily;
     public string MonoFont;
     public double? FontSize;
@@ -51,6 +52,15 @@ public sealed class ThemeTypography
     public double? IconScale;
     public double? LineHeight;
     public string TextAlign;
+}
+
+/// <summary>Markdown 增量排版：未提供的文字类别和字段保留当前值。</summary>
+public sealed class ThemeMarkdownText
+{
+    public string FontFamily;
+    public double? FontSize;
+    public bool? Bold;
+    public double? LineHeight;
 }
 
 public sealed class ThemeShape
@@ -174,6 +184,20 @@ public sealed class ThemeDocument
         if (Typography.IconScale.HasValue) style.IconScale = Typography.IconScale.Value;
         if (Typography.LineHeight.HasValue) style.LineHeight = Typography.LineHeight.Value;
         if (Typography.TextAlign is not null) style.TextAlignment = Typography.TextAlign;
+        if (Typography.Markdown is not null)
+        {
+            style.Markdown ??= new MarkdownStyleSettings();
+            style.Markdown.Normalize();
+            for (int i = 0; i < ThemeFile.MarkdownKeys.Length; i++)
+            {
+                if (!Typography.Markdown.TryGetValue(ThemeFile.MarkdownKeys[i], out ThemeMarkdownText source)) continue;
+                MarkdownTextStyle target = style.Markdown.GetTextStyle(i);
+                if (source.FontFamily is not null) target.FontFamily = source.FontFamily;
+                if (source.FontSize.HasValue) target.FontSize = source.FontSize.Value;
+                if (source.Bold.HasValue) target.Bold = source.Bold.Value;
+                if (source.LineHeight.HasValue) target.LineHeight = source.LineHeight.Value;
+            }
+        }
 
         if (Industrial.MonoReadouts.HasValue) style.MonoReadouts = Industrial.MonoReadouts.Value;
         if (Industrial.Decoration is not null) style.Decoration = Settings.NormalizeDecoration(Industrial.Decoration);
@@ -242,6 +266,7 @@ public sealed class ThemeDocument
 /// </summary>
 public static class ThemeFile
 {
+    internal static readonly string[] MarkdownKeys = { "body", "heading1", "heading2", "heading3", "heading4", "heading5", "heading6", "code" };
     public const int SupportedSchema = 1;
 
     /// <summary>
@@ -481,6 +506,20 @@ public static class ThemeFile
         typography["iconScale"] = style.IconScale;
         typography["lineHeight"] = style.LineHeight;
         typography["textAlign"] = style.TextAlignment;
+        var markdown = new Dictionary<string, object>();
+        MarkdownStyleSettings markdownStyle = style.Markdown ?? new MarkdownStyleSettings();
+        for (int i = 0; i < MarkdownKeys.Length; i++)
+        {
+            MarkdownTextStyle textStyle = markdownStyle.GetTextStyle(i) ?? new MarkdownTextStyle();
+            markdown[MarkdownKeys[i]] = new Dictionary<string, object>
+            {
+                ["fontFamily"] = textStyle.FontFamily,
+                ["fontSize"] = textStyle.FontSize,
+                ["bold"] = textStyle.Bold,
+                ["lineHeight"] = textStyle.LineHeight,
+            };
+        }
+        typography["markdown"] = markdown;
 
         var shape = new Dictionary<string, object>();
         shape["cornerRadius"] = overlay.CornerRadius;
@@ -668,6 +707,29 @@ public static class ThemeFile
             typography.Range(doc.Typography.IconScale, "iconScale", 0.5, 3);
             doc.Typography.LineHeight = typography.Number("lineHeight");
             typography.Range(doc.Typography.LineHeight, "lineHeight", 0, 120);
+
+            ThemeObject markdown = typography.Child("markdown");
+            if (markdown is not null)
+            {
+                doc.Typography.Markdown = new Dictionary<string, ThemeMarkdownText>();
+                foreach (string key in MarkdownKeys)
+                {
+                    ThemeObject text = markdown.Child(key);
+                    if (text is null) continue;
+                    var value = new ThemeMarkdownText
+                    {
+                        FontFamily = text.String("fontFamily"),
+                        FontSize = text.Number("fontSize"),
+                        Bold = text.Bool("bold"),
+                        LineHeight = text.Number("lineHeight"),
+                    };
+                    text.Range(value.FontSize, "fontSize", 6, 96);
+                    text.Range(value.LineHeight, "lineHeight", 0, 160);
+                    doc.Typography.Markdown[key] = value;
+                    if (text.Error is not null) typography.Fail("markdown", text.Error);
+                }
+                if (markdown.Error is not null) typography.Fail("markdown", markdown.Error);
+            }
 
             string align = typography.String("textAlign");
             if (align is not null)

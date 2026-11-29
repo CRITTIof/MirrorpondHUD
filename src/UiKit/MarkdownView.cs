@@ -56,15 +56,16 @@ public sealed class MarkdownView : RichTextBox
     {
         _style = style ?? new StyleSettings();
         ThemeTokens tokens = ThemeResolver.Resolve(_style);
-        double size = Math.Max(10, _style.FontSize - 1);
+        MarkdownTextStyle body = TextStyle(0);
+        double size = Settings.Clamp(body.FontSize, 6, 96);
         Foreground = CardPalette.Brush(CardPalette.TryColor(_style.Foreground, CardPalette.FallbackForeground));
-        FontFamily = CardPalette.ResolveFont(_style.FontFamily);
+        FontFamily = CardPalette.ResolveFont(string.IsNullOrWhiteSpace(body.FontFamily) ? _style.FontFamily : body.FontFamily);
         FontSize = size;
         Document.Foreground = Foreground;
         Document.FontFamily = FontFamily;
         Document.FontSize = size;
-        Document.FontWeight = _style.Bold ? FontWeights.SemiBold : FontWeights.Normal;
-        Document.LineHeight = _style.LineHeight > 0 ? _style.LineHeight : size * 1.5;
+        Document.FontWeight = body.Bold ? FontWeights.Bold : FontWeights.Normal;
+        Document.LineHeight = body.LineHeight > 0 ? Settings.Clamp(body.LineHeight, 1, 160) : size * 1.5;
         Document.TextAlignment = _style.TextAlignment switch
         {
             "Center" => TextAlignment.Center,
@@ -74,6 +75,18 @@ public sealed class MarkdownView : RichTextBox
         };
         SelectionBrush = CardPalette.Brush(tokens.Accent);
         foreach (var update in _themeUpdates) update(tokens, size);
+    }
+
+    MarkdownTextStyle TextStyle(int index) => (_style.Markdown ?? new MarkdownStyleSettings()).GetTextStyle(index) ?? new MarkdownStyleSettings().GetTextStyle(index);
+
+    void ApplyTypography(TextElement element, int index, string fallbackFont)
+    {
+        MarkdownTextStyle text = TextStyle(index);
+        element.FontSize = Settings.Clamp(text.FontSize, 6, 96);
+        element.FontFamily = CardPalette.ResolveFont(string.IsNullOrWhiteSpace(text.FontFamily) ? fallbackFont : text.FontFamily);
+        element.FontWeight = text.Bold ? FontWeights.Bold : FontWeights.Normal;
+        if (element is Block block)
+            block.LineHeight = text.LineHeight > 0 ? Settings.Clamp(text.LineHeight, 1, 160) : element.FontSize * 1.5;
     }
 
     void ParseBlocks(string[] lines, BlockCollection output)
@@ -100,8 +113,7 @@ public sealed class MarkdownView : RichTextBox
             if (heading > 0)
             {
                 var paragraph = Paragraph(trimmed.Substring(heading + 1).TrimEnd(' ', '#'));
-                paragraph.FontWeight = FontWeights.Bold;
-                _themeUpdates.Add((tokens, size) => paragraph.FontSize = size * (1.7 - heading * 0.1));
+                _themeUpdates.Add((tokens, size) => ApplyTypography(paragraph, heading, Document.FontFamily.Source));
                 output.Add(paragraph);
                 i++;
                 continue;
@@ -191,7 +203,7 @@ public sealed class MarkdownView : RichTextBox
                 {
                     Flush();
                     var run = new Run(text.Substring(i + count, end - i - count));
-                    _themeUpdates.Add((tokens, size) => { run.FontFamily = CardPalette.ResolveFont(tokens.MonoFont); run.Background = CardPalette.Brush(tokens.Panel); });
+                    _themeUpdates.Add((tokens, size) => { ApplyTypography(run, 7, tokens.MonoFont); run.Background = CardPalette.Brush(tokens.Panel); });
                     output.Add(run);
                     i = end + count;
                     continue;
@@ -313,7 +325,7 @@ public sealed class MarkdownView : RichTextBox
         _themeUpdates.Add((tokens, size) =>
         {
             section.Background = CardPalette.Brush(tokens.Panel);
-            section.FontFamily = CardPalette.ResolveFont(tokens.MonoFont);
+            ApplyTypography(section, 7, tokens.MonoFont);
             copy.Foreground = Document.Foreground;
             copy.Background = CardPalette.Brush(tokens.Panel);
             copy.BorderBrush = CardPalette.Brush(tokens.Border);

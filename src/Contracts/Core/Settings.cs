@@ -50,6 +50,8 @@ public sealed class Settings
         Style.BackgroundOpacity = ClampLogged("Style.BackgroundOpacity", Style.BackgroundOpacity, 0, 1);
         Style.Padding = ClampLogged("Style.Padding", Style.Padding, 0, 80);
         Style.LineHeight = ClampLogged("Style.LineHeight", Style.LineHeight, 0, 120);
+        Style.Markdown ??= new MarkdownStyleSettings();
+        Style.Markdown.Normalize();
         // 2.45.6：默认改为思源黑体（Noto Sans SC，OFL）。旧默认值“微软雅黑”必须迁移，
         // 否则老配置会继续用有版权风险的字体；用户显式选择的其它字体保留。
         string font = Style.FontFamily?.Trim();
@@ -646,6 +648,8 @@ public sealed class OverlaySettings
 
 public sealed class StyleSettings
 {
+    /// <summary>Markdown 独立排版，不改变命令行原始输出与其它卡片的文字。</summary>
+    public MarkdownStyleSettings Markdown = new();
     public string FontFamily = "Noto Sans SC";
     public double FontSize = 15;
     public bool Bold = false;

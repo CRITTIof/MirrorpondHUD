@@ -7,7 +7,7 @@ namespace MirrorpondHUD.Ui;
 /// 设置页分区注册表（设计 §5.3 / §6.3）。显式列出每个页的分区工厂，不从反射扫描：
 /// 反射会让「新增模块忘了注册」变成静默不可见，而显式列表在编译期就能发现类型被删 / 改名。
 ///
-/// 导航按内容、外观、动效、数据源、行为、热键排列。动效独立成页；外观页保留十个分区。
+/// 导航按内容、外观、动效、数据源、行为、热键排列。动效独立成页；外观页含 Markdown 十一个分区。
 /// 内容页是零分区固定页壳，卡片列表与编辑器仍由 XAML 承载。
 /// </summary>
 internal static class SettingsSectionCatalog
@@ -24,7 +24,7 @@ internal static class SettingsSectionCatalog
     /// <summary>热键页标识；窗口据此取页定义。</summary>
     public const string HotkeysPageId = "hotkeys";
 
-    /// <summary>外观页标识；窗口据此取页定义（动效拆出后保留十个分区）。</summary>
+    /// <summary>外观页标识；窗口据此取页定义。</summary>
     public const string AppearancePageId = "appearance";
     public const string MotionPageId = "motion";
 
@@ -64,7 +64,7 @@ internal static class SettingsSectionCatalog
         "\uE0FF");
 
     /// <summary>
-    /// 外观页（动效拆出后保留十个分区）：顺序即迁移前页面顺序，Order 之间留出插槽。
+    /// 外观页：Markdown 在文字之后独立成区，Order 之间留出插槽。
     /// 「主题」10 /「配色方案」11 是最后迁的两个，迁完后页 XAML 不再有 legacy 子树，
     /// 页宿主构造时只按本列表创建分区。
     /// </summary>
@@ -76,6 +76,7 @@ internal static class SettingsSectionCatalog
         _ => new AppearancePaletteSection(),
         _ => new AppearanceCardsSection(),
         _ => new AppearanceTextSection(),
+        _ => new AppearanceMarkdownSection(),
         _ => new AppearanceCliSection(),
         _ => new AppearanceBackgroundSection(),
         _ => new AppearanceDecorationSection(),

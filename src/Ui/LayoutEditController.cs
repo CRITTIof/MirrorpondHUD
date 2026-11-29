@@ -13,30 +13,32 @@ internal sealed class LayoutEditController : IDisposable
     readonly Window _tools;
     readonly Window _guides;
     readonly Action<bool> _finish;
+    readonly Action _returnToSettings;
     bool _finished;
     string _guideDevice;
 
-    internal LayoutEditController(StyleSettings style, ScreenInfo screen, Action<bool> finish)
+    internal LayoutEditController(StyleSettings style, ScreenInfo screen, Action<bool> finish, Action returnToSettings = null)
     {
         _finish = finish;
+        _returnToSettings = returnToSettings;
         _guideDevice = screen.DeviceName;
         ThemeTokens tokens = ThemeResolver.Resolve(style);
         var foreground = new SolidColorBrush(tokens.Accent);
         var background = new SolidColorBrush(ThemeResolver.WithAlpha(tokens.Panel, 1));
         var panel = new StackPanel { Margin = new Thickness(16) };
         panel.Children.Add(new TextBlock { Text = "布局编辑 · 拖动卡片边框或角手柄移动整叠", Foreground = foreground, FontSize = style.FontSize, Margin = new Thickness(0, 0, 0, 10) });
-        panel.Children.Add(new TextBlock { Text = "参考线吸附 · 工作区安全边距 16 · Esc 取消", Foreground = new SolidColorBrush(tokens.Muted), FontSize = style.FontSize, Margin = new Thickness(0, 0, 0, 12) });
+        panel.Children.Add(new TextBlock { Text = "横纵各 5 条对齐线 · 边缘与中心吸附 · Esc 取消", Foreground = new SolidColorBrush(tokens.Muted), FontSize = style.FontSize, Margin = new Thickness(0, 0, 0, 12) });
         var buttons = new StackPanel { Orientation = Orientation.Horizontal };
         var confirm = new Button { Content = "确认保存", Padding = new Thickness(16, 6, 16, 6), IsDefault = true };
         var cancel = new Button { Content = "取消", Padding = new Thickness(16, 6, 16, 6), Margin = new Thickness(10, 0, 0, 0), IsCancel = true };
-        confirm.Click += (s, e) => Complete(true);
-        cancel.Click += (s, e) => Complete(false);
+        confirm.Click += (s, e) => FinishFromUser(true);
+        cancel.Click += (s, e) => FinishFromUser(false);
         buttons.Children.Add(confirm);
         buttons.Children.Add(cancel);
         panel.Children.Add(buttons);
         _tools = new Window { Title = "布局编辑", Content = panel, Background = background, Foreground = foreground, FontSize = style.FontSize, FontFamily = new FontFamily(style.FontFamily), SizeToContent = SizeToContent.WidthAndHeight, ResizeMode = ResizeMode.NoResize, WindowStyle = WindowStyle.ToolWindow, Topmost = true, ShowInTaskbar = false, WindowStartupLocation = WindowStartupLocation.CenterScreen };
-        _tools.PreviewKeyDown += (s, e) => { if (e.Key == Key.Escape) { e.Handled = true; Complete(false); } };
-        _tools.Closed += (s, e) => Complete(false);
+        _tools.PreviewKeyDown += (s, e) => { if (e.Key == Key.Escape) { e.Handled = true; FinishFromUser(false); } };
+        _tools.Closed += (s, e) => FinishFromUser(false);
         _guides = new Window { WindowStyle = WindowStyle.None, AllowsTransparency = true, Background = Brushes.Transparent, ShowActivated = false, ShowInTaskbar = false, Topmost = true, ResizeMode = ResizeMode.NoResize, IsHitTestVisible = false, Width = screen.WorkWidth / screen.ScaleX, Height = screen.WorkHeight / screen.ScaleY, Content = new LayoutGuides(tokens.Accent) };
         _guides.SourceInitialized += (s, e) =>
         {
@@ -49,6 +51,13 @@ internal sealed class LayoutEditController : IDisposable
     }
 
     internal void Show() { _guides.Show(); _tools.Show(); }
+    internal bool IsVisible => !_finished && _tools.IsVisible && _guides.IsVisible;
+    internal void FinishFromButton(bool save)
+    {
+        var panel = (StackPanel)_tools.Content;
+        var buttons = (StackPanel)panel.Children[panel.Children.Count - 1];
+        ((Button)buttons.Children[save ? 0 : 1]).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+    }
     internal void MoveGuides(ScreenInfo screen)
     {
         if (_finished || screen is null || string.Equals(_guideDevice, screen.DeviceName, StringComparison.Ordinal)) return;
@@ -59,6 +68,13 @@ internal sealed class LayoutEditController : IDisposable
         if (handle != IntPtr.Zero && !Native.SetWindowPos(handle, IntPtr.Zero, screen.WorkLeft, screen.WorkTop,
             screen.WorkWidth, screen.WorkHeight, Native.SwpNoZorder | Native.SwpNoActivate))
             Log.Warn("切换布局参考线显示器失败");
+    }
+
+    void FinishFromUser(bool save)
+    {
+        if (_finished) return;
+        Complete(save);
+        _returnToSettings?.Invoke();
     }
 
     void Complete(bool save)
@@ -80,10 +96,10 @@ internal sealed class LayoutEditController : IDisposable
         internal LayoutGuides(Color color) => _pen = new Pen(new SolidColorBrush(color), 1) { DashStyle = DashStyles.Dash };
         protected override void OnRender(DrawingContext dc)
         {
-            double inset = LayoutEditGeometry.Margin;
-            dc.DrawRectangle(null, _pen, new Rect(inset, inset, Math.Max(0, ActualWidth - inset * 2), Math.Max(0, ActualHeight - inset * 2)));
-            dc.DrawLine(_pen, new Point(ActualWidth / 2, 0), new Point(ActualWidth / 2, ActualHeight));
-            dc.DrawLine(_pen, new Point(0, ActualHeight / 2), new Point(ActualWidth, ActualHeight / 2));
+            foreach (double x in LayoutEditGeometry.Guides(ActualWidth))
+                dc.DrawLine(_pen, new Point(x, 0), new Point(x, ActualHeight));
+            foreach (double y in LayoutEditGeometry.Guides(ActualHeight))
+                dc.DrawLine(_pen, new Point(0, y), new Point(ActualWidth, y));
         }
     }
 }

@@ -272,3 +272,11 @@
 ### Markdown 与动效预览（2026-11-29）
 
 AI 文档从卡片 `StyleSettings` 和 `ThemeResolver` 派生正文、标题、代码、表格、引用及链接外观。`MarkdownView.ApplyStyle` 就地更新文档属性和令牌绑定，不重建文本，保留选区；不加载 HTML 或远程图片。动效页演示直接读取工作副本，重播遵循减少动效及 Off，隐藏和卸载停止。没有新增主题文件字段或 Schema。
+
+### Markdown 独立排版（2026-11-29）
+
+外观页的「Markdown」分区使用现有设置分区、`CardSettingsForm`、`CardSelect` 和 `AppearanceNumberRow`。选择正文、一级至六级标题或代码后，分别编辑字体、字号、加粗和行高。切换类别前提交上一类的数字输入；换主题只更新文档属性，保留文字选区。该设置不改变命令行的原始文本输出。
+
+设置保存为 `Style.Markdown`：`Body`、`Heading1`–`Heading6`、`Code`，每项含公开字段 `FontFamily`、`FontSize`、`Bold`、`LineHeight`。默认字号依次为 14、24、22、20、18、16、15、14；标题默认加粗。字号范围 6–96，行高范围 0–160，行高 0 表示字号的 1.5 倍。空字体表示正文跟随全局字体、标题跟随正文、代码跟随主题等宽字体。列表、引用和表格文本继承正文；代码设置同时用于行内代码的字体、字号和字重，行内代码的行高仍属于所在段落。
+
+主题文件 `appearance.typography.markdown` 支持 `body`、`heading1`–`heading6`、`code` 子对象，各含可选 `fontFamily`、`fontSize`、`bold`、`lineHeight`。导出完整写入这些字段，导入仅覆盖出现过的类别与字段；非法类型或范围返回带路径的错误。保持主题 Schema 1，缺失整个 Markdown 对象时沿用当前排版。

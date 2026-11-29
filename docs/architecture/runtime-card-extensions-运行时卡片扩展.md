@@ -556,3 +556,5 @@ P5 未做。显式引用 UiKit 的临时插件加载验证通过（未固化为�
 ### 体验与 Markdown 的契约评估（2026-11-29）
 
 UiKit 增加 `MarkdownView`、`CardSourceState` 及 `CliEntryPanel.AddMarkdown`，均为增量公开成员；Contracts 接口、DTO 公开字段与既有 UiKit 方法形状不变，apiVersion 保持 2。AI、账号、歌词及数据插件使用新成员，部署须同步配套 UiKit DLL 并重启，不能只替换新插件到旧 UiKit。草稿历史、布局编辑及动效演示属于宿主/UiKit 内部实现，不新增持久化格式或插件接口。
+
+Markdown 排版仍由共享 UiKit 渲染，插件通过现有 `CliEntryPanel.AddMarkdown` 与 `ApplyStyle` 获取设置；`StyleSettings.Markdown` 的正文、六级标题、代码排版 DTO 放在 Contracts，外观编辑分区归宿主。没有新增插件生命周期或热键接口。位置编辑只操作宿主窗口与位置事务，不把临时锚点写入插件配置。

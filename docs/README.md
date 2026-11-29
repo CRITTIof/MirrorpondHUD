@@ -120,6 +120,8 @@
 
 - [输入、粒子目标与设置前台快捷键审阅（2026-11-29）](archive/reviews/2026/2026-11-29-input-particle-hotkeys-输入粒子与热键审阅.md)
 
+- [位置编辑与 Markdown 排版审阅（2026-11-29）](archive/reviews/2026/2026-11-29-layout-markdown-布局与排版体验.md)
+
 ## 图片
 
 `assets/` 下是 README 与文档引用的截图。

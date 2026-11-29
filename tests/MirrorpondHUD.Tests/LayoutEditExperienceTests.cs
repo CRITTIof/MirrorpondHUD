@@ -42,6 +42,18 @@ public sealed class LayoutEditExperienceTests
         LayoutEditGeometry.Snap(new Point(100, 100), new Size(1200, 900), new Size(1000, 800)));
 
     [Fact]
+    public void FiveGuidesShareDrawingAndEdgeOrCenterSnapping()
+    {
+        Assert.Equal(new[] { 16d, 258, 500, 742, 984 }, LayoutEditGeometry.Guides(1000));
+        // 左边、中心、右边均能对齐同一条四分之一线。
+        foreach (double left in new[] { 258d, 158, 58 })
+            Assert.Equal(left, LayoutEditGeometry.Snap(new Point(left + 3, 16), new Size(200, 100), new Size(1000, 800)).X);
+        Assert.Equal(258, LayoutEditGeometry.Snap(new Point(268, 16), new Size(200, 100), new Size(1000, 800)).X);
+        Assert.Equal(280, LayoutEditGeometry.Snap(new Point(280, 16), new Size(200, 100), new Size(1000, 800)).X);
+        Assert.All(LayoutEditGeometry.Guides(20), line => Assert.Equal(10d, line));
+    }
+
+    [Fact]
     public void EndingEditRecomputesRightEdgeFromRestoredAnchor() => ParticleContainmentTests.RunSta(() =>
     {
         var settings = new Settings();

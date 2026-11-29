@@ -68,16 +68,17 @@ internal sealed class SettingsPageHost : UserControl
 
         if (scrollable)
         {
-            // 几何与迁移前页签里的 ScrollViewer + StackPanel 完全一致（18/16/18/24），
-            // 换页壳不能让整个设置页位移。
-            _panel = new StackPanel { Margin = new Thickness(18, 16, 18, 24) };
-            Content = new ScrollViewer
+            // 尾部留白可滚动到渐变上方，最后一个设置不再停在半透明遮罩里。
+            _panel = new StackPanel { Margin = new Thickness(18, 16, 18, 124) };
+            var scroll = new ScrollViewer
             {
                 VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
                 HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
                 IsDeferredScrollingEnabled = false,
                 Content = _panel,
             };
+            scroll.SetResourceReference(StyleProperty, "SettingsPageScroll");
+            Content = scroll;
         }
         else
         {

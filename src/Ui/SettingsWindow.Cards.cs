@@ -195,7 +195,7 @@ public partial class SettingsWindow
         }
 
         menu.PlacementTarget = AddCardButton;
-        menu.Placement = PlacementMode.Bottom;
+        menu.Placement = PlacementMode.Top;
         menu.IsOpen = true;
     }
 
@@ -213,6 +213,7 @@ public partial class SettingsWindow
         if (card is null) return;
 
         _working.Cards.Add(card);
+        Tabs.SelectedIndex = 0;
         _expanded[card.Id] = true;
         MarkDirty();
 

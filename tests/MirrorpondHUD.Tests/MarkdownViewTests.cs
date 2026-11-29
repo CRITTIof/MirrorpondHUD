@@ -101,6 +101,60 @@ public sealed class MarkdownViewTests
         Assert.Same(document, view.Document);
         Assert.Equal(selection, view.Selection.Text);
         Assert.Equal("**原始命令输出**", plain.Text);
-        Assert.Equal(style.FontSize - 1, view.Document.FontSize);
+        Assert.Equal(style.Markdown.Body.FontSize, view.Document.FontSize);
     });
+
+    [Fact]
+    public void IndependentTypographyUpdatesAllHeadingLevelsAndCodeWithoutRebuilding() => ParticleContainmentTests.RunSta(() =>
+    {
+        var style = new StyleSettings();
+        var view = new MarkdownView(style) { Text = "正文\n\n# 一\n## 二\n### 三\n#### 四\n##### 五\n###### 六\n\n```cs\n代码\n```\n\n行内 `代码`" };
+        view.SelectAll();
+        string selected = view.Selection.Text;
+        var document = view.Document;
+        style.Markdown.Body.FontSize = 17;
+        style.Markdown.Body.FontFamily = "Arial";
+        for (int i = 1; i <= 6; i++)
+        {
+            style.Markdown.GetTextStyle(i).FontSize = 30 + i;
+            style.Markdown.GetTextStyle(i).LineHeight = 50 + i;
+            style.Markdown.GetTextStyle(i).Bold = false;
+        }
+        style.Markdown.Code.FontSize = 19;
+        style.Markdown.Code.FontFamily = "Consolas";
+        view.ApplyStyle(style);
+        Assert.Same(document, view.Document);
+        Assert.Equal(selected, view.Selection.Text);
+        Assert.Equal(17, document.FontSize);
+        var paragraphs = document.Blocks.OfType<Paragraph>().ToArray();
+        for (int i = 1; i <= 6; i++)
+        {
+            Assert.Equal(30 + i, paragraphs[i].FontSize);
+            Assert.Equal(50 + i, paragraphs[i].LineHeight);
+            Assert.Equal(FontWeights.Normal, paragraphs[i].FontWeight);
+            Assert.Equal("Arial", paragraphs[i].FontFamily.Source);
+        }
+        Assert.Equal(19, document.Blocks.OfType<Section>().Single().FontSize);
+        Assert.Equal(19, paragraphs.Last().Inlines.OfType<Run>().Last().FontSize);
+    });
+
+    [Fact]
+    public void MarkdownSettingsNormalizeNullObjectsAndRoundTripFields()
+    {
+        var settings = new Settings();
+        settings.Style.Markdown.Heading2 = null;
+        settings.Style.Markdown.Body.FontSize = double.NaN;
+        settings.Style.Markdown.Code.LineHeight = double.PositiveInfinity;
+        settings.Style.Markdown.Heading1.FontFamily = "  Arial  ";
+        settings.Normalize();
+        Assert.Equal(22, settings.Style.Markdown.Heading2.FontSize);
+        Assert.Equal(6, settings.Style.Markdown.Body.FontSize);
+        Assert.Equal(160, settings.Style.Markdown.Code.LineHeight);
+        var copy = Json.Deserialize<Settings>(Json.Serialize(settings));
+        Assert.Equal("Arial", copy.Style.Markdown.Heading1.FontFamily);
+        Assert.True(copy.Style.Markdown.Heading1.Bold);
+        settings.Style.Markdown = null;
+        settings.Normalize();
+        Assert.Equal(14, settings.Style.Markdown.Body.FontSize);
+    }
 }

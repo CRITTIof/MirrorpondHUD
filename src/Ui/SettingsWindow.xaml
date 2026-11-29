@@ -328,22 +328,10 @@
             </Grid.RowDefinitions>
 
             <DockPanel Grid.Row="0" Margin="18,22,116,8" LastChildFill="False" shell:WindowChrome.IsHitTestVisibleInChrome="True">
-                <TextBlock Text="搜索设置" Margin="0,0,8,0" VerticalAlignment="Center" />
-                <TextBox x:Name="GlobalSearch" Width="150" Margin="0,0,8,0"
-                         ToolTip="搜索全部设置 · Ctrl+F" AutomationProperties.Name="搜索全部设置"
-                         TextChanged="GlobalSearchChanged" />
                 <Button x:Name="DraftChangesButton" Content="无修改" Click="ShowDraftChanges" Margin="0,0,8,0" />
                 <Button x:Name="DraftUndoButton" Content="撤销" Click="DraftUndoClick" Margin="0,0,6,0" ToolTip="撤销设置修改 · Ctrl+Z" />
                 <Button x:Name="DraftRedoButton" Content="重做" Click="DraftRedoClick" ToolTip="重做设置修改 · Ctrl+Y" />
-                <Popup x:Name="ExperiencePopup" PlacementTarget="{Binding ElementName=GlobalSearch}"
-                       Placement="Bottom" StaysOpen="False" AllowsTransparency="True">
-                    <Border Background="{DynamicResource WindowBg}" BorderBrush="{DynamicResource BorderSoft}"
-                            BorderThickness="1" CornerRadius="8" Padding="8" Width="460" MaxHeight="360">
-                        <ScrollViewer VerticalScrollBarVisibility="Auto">
-                            <StackPanel x:Name="ExperienceResults" />
-                        </ScrollViewer>
-                    </Border>
-                </Popup>
+
             </DockPanel>
             <StackPanel Grid.Row="0" Orientation="Horizontal" HorizontalAlignment="Right"
                         Margin="0,22,24,0">
@@ -359,7 +347,7 @@
                 </Button>
             </StackPanel>
 
-            <TabControl x:Name="Tabs" Grid.Row="1" Margin="0,0,12,72"
+            <TabControl x:Name="Tabs" Grid.Row="1" Margin="0,0,12,122"
                         Background="Transparent" BorderThickness="0" Padding="0"
                         SelectionChanged="TabSelectionChanged">
                 <TabControl.Template>
@@ -406,16 +394,7 @@
                                     </Grid.ColumnDefinitions>
 
                                     <StackPanel Grid.Column="0" VerticalAlignment="Top">
-                                        <StackPanel Orientation="Horizontal">
-                                            <Button x:Name="AddCardButton" Click="AddCardClick" Padding="12,6"
-                                                    ToolTip="选择一种卡片添加到列表末尾">
-                                                <StackPanel Orientation="Horizontal">
-                                                    <TextBlock Text="&#xE13D;" FontFamily="{StaticResource LucideFont}" FontSize="15"
-                                                               Foreground="{DynamicResource Accent}" VerticalAlignment="Center" />
-                                                    <TextBlock Text="添加卡片" Margin="7,0,0,0" VerticalAlignment="Center" />
-                                                </StackPanel>
-                                            </Button>
-                                        </StackPanel>
+                                        <TextBlock Text="内容" Style="{StaticResource SectionTitle}" />
 
                                         <!-- P10：布局快照。只存顺序 / 常驻 / 热键 / 间距；不复制内容与凭据。 -->
                                         <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
@@ -437,19 +416,22 @@
                                                    Text="布局只保存顺序 / 常驻 / 热键 / 间距，不复制卡片内容与账号凭据。" />
                                     </StackPanel>
 
-                                    <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top">
+                                    <StackPanel Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Top">
+                                        <Button Content="编辑位置" Click="BeginLayoutClick" HorizontalAlignment="Right" Margin="0,0,0,10" ToolTip="保存当前修改后拖动卡片，确认保存或取消位置编辑" />
+                                        <StackPanel Orientation="Horizontal">
                                         <TextBlock Text="&#xE151;" FontFamily="{StaticResource LucideFont}" FontSize="14"
                                                    Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center" Margin="0,0,7,0" />
                                         <TextBox x:Name="SearchBox" Width="200" TextChanged="SearchBoxTextChanged"
                                                  ToolTip="按卡片名称 / 类型筛选" />
+                                        </StackPanel>
                                     </StackPanel>
                                 </Grid>
 
                                 <Grid Grid.Row="2">
-                                    <ScrollViewer x:Name="CardScroll" VerticalScrollBarVisibility="Auto"
+                                    <ScrollViewer x:Name="CardScroll" Style="{StaticResource SettingsPageScroll}" VerticalScrollBarVisibility="Auto"
                                                   HorizontalScrollBarVisibility="Disabled" Padding="0,0,6,0"
                                                   ScrollViewer.IsDeferredScrollingEnabled="False">
-                                        <ItemsControl x:Name="CardList"
+                                        <ItemsControl x:Name="CardList" Margin="0,0,0,100"
                                                       AllowDrop="True"
                                                       DragOver="CardListDragOver"
                                                       DragLeave="CardListDragLeave"
@@ -618,7 +600,7 @@
 
             <!-- ==================== 外观 ==================== -->
             <TabItem Header="外观" Tag="&#xE1DD;">
-                <!-- 外观页保留十个分区；动效由独立侧栏页承载。 -->
+                <!-- 外观页由独立分区承载；动效使用独立侧栏页。 -->
                 <ContentControl x:Name="AppearancePageContent"
                                 HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" />
             </TabItem>
@@ -659,29 +641,43 @@
 
         </TabControl>
 
-            <!-- 2.45.5：底栏不再硬切内容；用一层由下至上的 WindowBg 渐变把滚动内容压暗，
-                 按钮仍在其上方，视觉上像浮在内容上而不是一刀切断。 -->
-            <Rectangle Grid.Row="1" Height="100" VerticalAlignment="Bottom" Margin="0,0,0,52"
-                       IsHitTestVisible="False" Panel.ZIndex="5" Fill="{DynamicResource WindowBg}">
-                <Rectangle.OpacityMask>
-                    <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-                        <GradientStop Color="#00000000" Offset="0" />
-                        <GradientStop Color="#FF000000" Offset="0.62" />
-                        <GradientStop Color="#FF000000" Offset="1" />
-                    </LinearGradientBrush>
-                </Rectangle.OpacityMask>
-            </Rectangle>
+            <!-- 渐变归页级滚动模板；滚动条处于其上层，底栏不覆盖滚动轨道。 -->
             <Grid Grid.Row="1" VerticalAlignment="Bottom" Margin="24,0,24,22" IsHitTestVisible="True"
                   Panel.ZIndex="6">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
-                <TextBlock x:Name="StatusText" VerticalAlignment="Center"
+                <DockPanel Grid.ColumnSpan="2" Margin="0,0,0,10" LastChildFill="False">
+                <TextBlock Text="搜索设置" Margin="0,0,8,0" VerticalAlignment="Center" />
+                <TextBox x:Name="GlobalSearch" Width="150" Margin="0,0,8,0"
+                         ToolTip="搜索全部设置 · Ctrl+F" AutomationProperties.Name="搜索全部设置"
+                         TextChanged="GlobalSearchChanged" />
+                                            <Button x:Name="AddCardButton" Click="AddCardClick" Padding="12,6"
+                                                    ToolTip="选择一种卡片添加到列表末尾">
+                                                <StackPanel Orientation="Horizontal">
+                                                    <TextBlock Text="&#xE13D;" FontFamily="{StaticResource LucideFont}" FontSize="15"
+                                                               Foreground="{DynamicResource Accent}" VerticalAlignment="Center" />
+                                                    <TextBlock Text="添加卡片" Margin="7,0,0,0" VerticalAlignment="Center" />
+                                                </StackPanel>
+                                            </Button>
+                <Popup x:Name="ExperiencePopup" PlacementTarget="{Binding ElementName=GlobalSearch}"
+                       Placement="Top" StaysOpen="False" AllowsTransparency="True">
+                    <Border Style="{StaticResource DropdownSurface}" Margin="0,0,0,4" Width="460" MaxHeight="360">
+                        <ScrollViewer VerticalScrollBarVisibility="Auto">
+                            <StackPanel x:Name="ExperienceResults" />
+                        </ScrollViewer>
+                    </Border>
+                </Popup>
+                </DockPanel>
+                <TextBlock Grid.Row="1" x:Name="StatusText" VerticalAlignment="Center"
                            Margin="0,0,12,0" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"
                            Foreground="{DynamicResource TextSecondary}" TextTrimming="CharacterEllipsis" />
-                <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right">
-                    <Button Content="保存并编辑布局" Margin="0,0,8,0" Click="BeginLayoutClick" ToolTip="先保存当前草稿，再编辑桌面布局；布局可确认或取消" />
+                <StackPanel Grid.Row="1" Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right">
                     <Button Content="恢复" Margin="0,0,8,0" Click="RestoreClick" />
                     <Button Content="关闭" Margin="0,0,8,0" Click="CloseClick" />
                     <Button x:Name="SaveButton" Content="保存并应用" Style="{DynamicResource PrimaryButton}" Click="SaveClick" />

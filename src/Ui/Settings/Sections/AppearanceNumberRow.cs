@@ -150,7 +150,7 @@ internal sealed class AppearanceNumberRow
     void Commit(bool notify)
     {
         if (!double.TryParse((_box.Text ?? "").Trim(), NumberStyles.Float,
-                CultureInfo.CurrentCulture, out double value))
+                CultureInfo.CurrentCulture, out double value) || !double.IsFinite(value))
         {
             // 非法输入不写树：与旧 BindNumberBox 一致，回落到滑块当前值。
             ResetBox();

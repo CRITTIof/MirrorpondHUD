@@ -412,7 +412,7 @@ control.ApplyStyle(context.Settings.Style, context.Settings.Overlay.CornerRadius
 | `CardList` | `Items`、`ItemsSource`、`ItemTemplate`、`SelectedItem`、`SelectedItems`、`SelectionMode`、`ItemActivated`、`SetEmptyText`、`ApplyStyle(style, cli)` | 虚拟化列表 |
 | `CardStatus` | `SetText(text, CardStatusKind)`、`SetBusy`、`SetProgress`、`ApplyStyle` | 状态 / 进度 / 错误行 |
 | `CardSourceState` | `Begin`、`Succeed`、`Fail`、`CancelLoading`、`Describe`、`RegisterRetry` / `RequestRetry` | 新鲜度状态与按稳定卡片 ID 路由的重试；旧结果由调用方保留 |
-| `MarkdownView` | `Text`、`ApplyStyle(style)`；`CliEntryPanel.AddMarkdown(text)` | 原生文档支持标题、段落、粗斜体、列表、引用、分隔线、表格、代码与安全链接；文字可选择，代码可复制，换肤保留选区 |
+| `MarkdownView` | `Text`、`ApplyStyle(style)`；`CliEntryPanel.AddMarkdown(text)` | 原生文档支持标题、段落、粗斜体、列表、引用、分隔线、表格、代码与安全链接；文字可选择，代码可复制，换肤保留选区；`style.Markdown` 为正文、H1–H6、代码提供独立排版 |
 | `CardHeader` | `Title`、`Badge`、`Actions.Add(text, click, tone, tooltip)`、`ApplyStyle` | 标题 + 动作按钮 |
 | `CardDropOverlay` | `Show(count|text, accepted)`、`Hide`、`ApplyStyle` | 拖入高亮层 |
 | `CardSlider` | `Value`、`Minimum`、`Maximum`、`Step`、`ValueChanged` | 数值滑块 |
@@ -1512,3 +1512,5 @@ CLI 基类的输入行自动使用平滑视觉光标，打字和退格约 90ms �
 `CardParticleText` 与宿主文字层只要求粒子的**目标中心**落在真实字形填充内：先按像素覆盖率采样，再用字形几何核验，排除描边和字腔。运动途中允许经过文字外的空白，保留从上一句粒子位置飞向下一句的轨迹，不再给整段动画套字形裁剪或透明度遮罩。点数不足时不重复补点。
 
 设置窗口及其拥有的弹窗位于前台时，宿主暂停全部全局、卡片呼出及卡片动作快捷键，同时释放系统组合键以支持编辑和录制。切换到其它程序或关闭设置后恢复当前绑定；暂停期间改键仍验证冲突并在失败时保留旧绑定，恢复被其它程序抢占时记录日志并提示用户重新保存热键。此行为由宿主统一管理，不增加插件 ABI 成员。
+
+Markdown 排版通过新增的 `StyleSettings.Markdown` 与 Contracts DTO `MarkdownStyleSettings` / `MarkdownTextStyle` 提供。正文、六级标题和代码分别设置字体、字号、加粗、行高；`GetTextStyle(0..7)` 依次取得正文、H1–H6、代码，`Normalize()` 修复空对象并约束数值。全部可序列化数据保持公开实例字段和无参构造。UiKit 的 `MarkdownView` 继续使用原构造函数、`Text` 与 `ApplyStyle`；生产依赖与插件 `apiVersion=2` 不变。本次 Contracts 为增量成员，无既有签名变化；使用新字段编译的插件应重新构建，manifest 的 `contractsVersion` 由构建写入当前宿主版本。

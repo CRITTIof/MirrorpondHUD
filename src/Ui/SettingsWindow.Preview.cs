@@ -34,7 +34,8 @@ public partial class SettingsWindow
     /// <summary>草稿变化后重新计时；控件回填 / 加载失败 / 无工作副本 / 宿主不支持时不启动。</summary>
     void RequestLivePreview()
     {
-        if (_onPreview is null || _suppress || _readingUi || _loadFailed || _working is null) return;
+        if (_onPreview is null || _suppress || _readingUi || _loadFailed || _working is null
+            || (_experienceReady && !IsVisible)) return;
 
         if (_livePreviewTimer is null)
         {

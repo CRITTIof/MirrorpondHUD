@@ -241,7 +241,7 @@
 | 类型 | 文件:行 | 用途 | 关键成员 | 状态 | 结论 |
 | --- | --- | --- | --- | --- | --- |
 | `CliEntryPanel` | `CliUi.cs:198` | CLI 面板里的一条记录（命令行 / 一轮问答） | `Alpha`、`AddText`、`AddMarkdown`、状态方法 | 🟢 | 优先复用（命令行/对话卡） |
-| `MarkdownView` | `MarkdownView.cs:17` | 原生只读 Markdown 文档，支持选择、代码复制和主题更新 | `Text`、`ApplyStyle`、继承的 `Document` / `Selection` | 🟢 | AI 回复用 `CliEntryPanel.AddMarkdown`；命令输出用 `AddText`；不加载 HTML 与远程图片 |
+| `MarkdownView` | `MarkdownView.cs:17` | 原生只读 Markdown 文档，支持选择、代码复制和主题更新 | `Text`、`ApplyStyle`、继承的 `Document` / `Selection`、`StyleSettings.Markdown` | 🟢 | AI 回复用 `CliEntryPanel.AddMarkdown`；正文、H1–H6 与代码独立排版，更新保留文档与选区；命令输出用 `AddText`；不加载 HTML 与远程图片 |
 | `CliPanelView` | `CliUi.cs:502` | CLI 面板基类（输入区、记录列表、滚动与平滑光标） | 子类化使用；`ICliFocusTarget` | 🟢 | 优先复用 |
 | `ICliFocusTarget` | `CliUi.cs:80` | 面板获取/交还键盘焦点的契约 | `FocusInput` 等 | 🟢 | 契约，勿改形状 |
 | `CliScrollBars` | `CliUi.cs:97` | CLI 滚动条样式工厂（含 `Mode` 全局态） | `For(thumb, hot)`、`Apply(host, thumb, hot)`、`Mode` | 🟢 | 优先复用 |
@@ -286,3 +286,7 @@
 3. 状态列由"引用事实"决定，不靠感觉：统计口径为 `src/Plugins/**` + 宿主（`src/Ui`、`App`、`SelfTest.cs`）的词边界引用；UiKit 内部互引记为 🔵。
 4. 一个控件被第二张卡复用时，把它从 🟡 改成 🟢 并去掉这里的"仅自检"名字。
 5. 本表是 `tools\find-control.ps1` 的数据源：首列必须是反引号包裹的类型名，六列主表按「类型｜文件:行｜用途｜关键成员｜状态｜结论」排。改列序、去掉反引号或把类型名换成中文，检索会静默失效——改表结构后跑一次 `find-control.ps1 进度` 自检。
+
+### 设置宿主共享下拉与滚动样式
+
+`Theme.xaml` 的 `DropdownSurface` / `DropdownRow` 统一普通下拉和设置搜索的外壳、间距与悬停反馈；`SettingsPageScroll` 统一普通设置页及卡片列表的视口渐变。渐变几何归滚动模板，滚动条单独一列并位于其上层；尾部可滚动留白归 `SettingsPageHost` 和卡片列表。均为宿主样式，不新增 UiKit 公开类型或插件 ABI。

@@ -1449,7 +1449,7 @@ public sealed class SettingsSectionsTests
     // ==================== 外观页（M4a 高级 / M4b 动效 + 终末地视觉） ====================
 
     [Fact]
-    public void CatalogRegistersAppearancePageWithTenSectionsInVisualOrder()
+    public void CatalogRegistersAppearancePageWithMarkdownInVisualOrder()
     {
         SettingsPageDefinition page = SettingsSectionCatalog.Find(SettingsSectionCatalog.AppearancePageId);
         Assert.NotNull(page);
@@ -1458,7 +1458,7 @@ public sealed class SettingsSectionsTests
         Assert.Equal("\uE1DD", page.IconGlyph);
 
         List<ISettingsSection> sections = page.Sections.Select(factory => factory(CreateContext())).ToList();
-        Assert.Equal(10, sections.Count);
+        Assert.Equal(11, sections.Count);
         Assert.Collection(sections,
             section =>
             {
@@ -1486,6 +1486,13 @@ public sealed class SettingsSectionsTests
                 Assert.Equal("appearance.text", section.Id);
                 Assert.Equal("文字", section.Title);
                 Assert.Equal(15, section.Order);
+                Assert.False(section.IsFlat);
+            },
+            section =>
+            {
+                Assert.Equal("appearance.markdown", section.Id);
+                Assert.Equal("Markdown", section.Title);
+                Assert.Equal(18, section.Order);
                 Assert.False(section.IsFlat);
             },
             section =>
@@ -1537,19 +1544,17 @@ public sealed class SettingsSectionsTests
     }
 
     [Fact]
-    public void AppearancePageHostCreatesTenSectionsWithoutLegacy() => RunSta(() =>
+    public void AppearancePageHostCreatesElevenSectionsWithoutLegacy() => RunSta(() =>
     {
         var page = new SettingsPageHost(
             SettingsSectionCatalog.Find(SettingsSectionCatalog.AppearancePageId), CreateContext());
 
-        // M4e：外观页不再有 legacy 子树，11 个分区就是整页内容，按 Order 升序：
-        // 主题 → 配色方案 → 卡片 → 文字 → CLI → 背景 → 装饰 → 等高线 → 动效 →
-        // 终末地视觉 → 高级，与迁移前页面顺序一致。
-        Assert.Equal(10, page.Panel.Children.Count);
+        // 外观页没有 legacy 子树，Markdown 排在文字之后；动效使用独立页面。
+        Assert.Equal(11, page.Panel.Children.Count);
         Assert.Equal(new[]
                      {
                          "appearance.theme", "appearance.palette", "appearance.cards",
-                         "appearance.text", "appearance.cli", "appearance.background",
+                         "appearance.text", "appearance.markdown", "appearance.cli", "appearance.background",
                          "appearance.decoration", "appearance.contour",
                          "appearance.endfield", "appearance.advanced",
                      },

@@ -1061,50 +1061,54 @@ public sealed class OverlayController : IDisposable
     }
 
     /// <summary>临时布局编辑不修改锁定配置；只有工具窗确认后才写入位置。</summary>
-    internal void BeginLayoutEdit()
+    internal bool BeginLayoutEdit()
     {
-        if (_disposed) return;
+        if (_disposed) return false;
         _layoutEditor?.Dispose();
         double x = _settings.Overlay.X;
         double y = _settings.Overlay.Y;
         int monitor = _settings.Overlay.Monitor;
         string device = _settings.Overlay.MonitorDevice;
         ScreenInfo screen = ScreenGeometry.Get(monitor, device);
-        if (screen is null) return;
-        _layoutEditor = new LayoutEditController(_settings.Style, screen, save =>
-        {
-            _layoutEditor = null;
-            foreach (CardSlot slot in _cards)
-            {
-                slot.Window.SetLayoutEditing(false);
-                slot.Window.LayoutSnap = null;
-            }
-            if (!save)
-            {
-                _settings.Overlay.X = x;
-                _settings.Overlay.Y = y;
-                _settings.Overlay.Monitor = monitor;
-                _settings.Overlay.MonitorDevice = device;
-            }
-            _layout.EndDrag(null, null);
-            _settingsWindow?.SyncAnchor(_settings.Overlay.X, _settings.Overlay.Y, _settings.Overlay.Monitor);
-            if (save && !SaveSettings())
-                HudDialog.ShowWarning(_settingsWindow, "布局保存失败", ConfigStore.LastSaveError ?? "请稍后重试。", SettingsEditorTheme.Create());
-        });
+        if (screen is null) { Log.Warn("无法编辑位置：没有可用显示器"); return false; }
         try
         {
+            _layoutEditor = new LayoutEditController(_settings.Style, screen, save =>
+            {
+                Log.Info($"位置编辑结束：保存={save}");
+                _layoutEditor = null;
+                foreach (CardSlot slot in _cards)
+                {
+                    slot.Window.SetLayoutEditing(false);
+                    slot.Window.LayoutSnap = null;
+                }
+                if (!save)
+                {
+                    _settings.Overlay.X = x;
+                    _settings.Overlay.Y = y;
+                    _settings.Overlay.Monitor = monitor;
+                    _settings.Overlay.MonitorDevice = device;
+                }
+                _layout.EndDrag(null, null);
+                _settingsWindow?.SyncAnchor(_settings.Overlay.X, _settings.Overlay.Y, _settings.Overlay.Monitor);
+                if (save && !SaveSettings())
+                    HudDialog.ShowWarning(_settingsWindow, "布局保存失败", ConfigStore.LastSaveError ?? "请稍后重试。", SettingsEditorTheme.Create());
+            }, ShowSettings);
             foreach (CardSlot slot in _cards)
             {
                 slot.Window.LayoutSnap = (physicalX, physicalY) => SnapEditingStack(slot, physicalX, physicalY);
                 slot.Window.SetLayoutEditing(true);
             }
             _layoutEditor.Show();
+            Log.Info("位置编辑窗口已打开");
+            return true;
         }
         catch (Exception ex)
         {
-            _layoutEditor.Dispose();
+            _layoutEditor?.Dispose();
             Log.Error("打开布局编辑失败", ex);
             HudDialog.ShowWarning(_settingsWindow, "布局编辑", ex.Message, SettingsEditorTheme.Create());
+            return false;
         }
     }
 

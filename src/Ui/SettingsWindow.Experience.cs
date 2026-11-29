@@ -26,7 +26,7 @@ public partial class SettingsWindow
     DraftTarget _interactionTarget;
     Adorner _settingsFocus;
     bool _keyboardNavigation;
-    internal Action BeginLayoutEdit { get; set; }
+    internal Func<bool> BeginLayoutEdit { get; set; }
 
     sealed class DraftTarget
     {
@@ -62,7 +62,7 @@ public partial class SettingsWindow
         }), true);
         IsVisibleChanged += (s, e) =>
         {
-            if (!IsVisible) { _draftTimer.Stop(); ExperiencePopup.IsOpen = false; }
+            if (!IsVisible) { StopLivePreview(); _draftTimer.Stop(); ExperiencePopup.IsOpen = false; }
         };
         ResetDraftExperience();
     }
@@ -141,6 +141,8 @@ public partial class SettingsWindow
             var sectionItem = new MenuItem { Header = "恢复本分区到上次保存" };
             sectionItem.Click += (s, e) => RestoreDraftGroup(row, section, wholeSection: true);
             menu.Items.Add(sectionItem);
+            HudMenuStyle.Apply(menu, _settingsDark);
+            menu.Opened += (s, e) => HudMenuStyle.Apply(menu, _settingsDark);
             row.ContextMenu = menu;
         }
     }
@@ -318,7 +320,8 @@ public partial class SettingsWindow
 
     Button ResultButton(string title, Action action)
     {
-        var button = new Button { Content = title, HorizontalContentAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 2, 0, 2) };
+        var button = new Button { Content = title, HorizontalContentAlignment = HorizontalAlignment.Left };
+        button.SetResourceReference(StyleProperty, "DropdownRow");
         button.Click += (s, e) => { ExperiencePopup.IsOpen = false; action(); };
         return button;
     }
@@ -374,9 +377,11 @@ public partial class SettingsWindow
     {
         if (BeginLayoutEdit is null) { StatusText.Text = "当前预览环境无法编辑桌面布局"; return; }
         if (IsDirty() && !TrySaveSettings()) return;
+        StopLivePreview();
+        // 工具窗成功显示后才能隐藏设置；失败时保留可见的重试入口。
+        if (!BeginLayoutEdit()) { StatusText.Text = "无法打开位置编辑，详情见日志"; return; }
         Hide();
         ReleaseTransientState();
-        BeginLayoutEdit();
     }
 
     static T FindAncestor<T>(DependencyObject source) where T : DependencyObject
@@ -417,13 +422,17 @@ public partial class SettingsWindow
         if (string.IsNullOrWhiteSpace(label))
             label = row.ContentElement is CardToggle toggle ? toggle.Text
                 : Descendants(row).OfType<CardToggle>().Select(t => t.Text).FirstOrDefault() ?? "设置项";
-        return label.Replace(" · 已修改", "");
+        return label.StartsWith("● ", StringComparison.Ordinal) ? label.Substring(2) : label;
     }
     static void SetRowMarker(CardFormRow row, string original, bool dirty)
     {
-        if (!string.IsNullOrWhiteSpace(original)) { row.Label = dirty ? original + " · 已修改" : original; return; }
+        if (!string.IsNullOrWhiteSpace(original)) { row.Label = dirty ? "● " + original : original; return; }
         CardToggle toggle = row.ContentElement as CardToggle ?? Descendants(row).OfType<CardToggle>().FirstOrDefault();
-        if (toggle is not null) toggle.Text = toggle.Text.Replace(" · 已修改", "") + (dirty ? " · 已修改" : "");
+        if (toggle is not null)
+        {
+            string text = toggle.Text.StartsWith("● ", StringComparison.Ordinal) ? toggle.Text.Substring(2) : toggle.Text;
+            toggle.Text = dirty ? "● " + text : text;
+        }
     }
     void ClearSettingsFocus()
     {
