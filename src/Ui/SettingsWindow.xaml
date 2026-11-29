@@ -327,6 +327,24 @@
                 <RowDefinition Height="*" />
             </Grid.RowDefinitions>
 
+            <DockPanel Grid.Row="0" Margin="18,22,116,8" LastChildFill="False" shell:WindowChrome.IsHitTestVisibleInChrome="True">
+                <TextBlock Text="搜索设置" Margin="0,0,8,0" VerticalAlignment="Center" />
+                <TextBox x:Name="GlobalSearch" Width="150" Margin="0,0,8,0"
+                         ToolTip="搜索全部设置 · Ctrl+F" AutomationProperties.Name="搜索全部设置"
+                         TextChanged="GlobalSearchChanged" />
+                <Button x:Name="DraftChangesButton" Content="无修改" Click="ShowDraftChanges" Margin="0,0,8,0" />
+                <Button x:Name="DraftUndoButton" Content="撤销" Click="DraftUndoClick" Margin="0,0,6,0" ToolTip="撤销设置修改 · Ctrl+Z" />
+                <Button x:Name="DraftRedoButton" Content="重做" Click="DraftRedoClick" ToolTip="重做设置修改 · Ctrl+Y" />
+                <Popup x:Name="ExperiencePopup" PlacementTarget="{Binding ElementName=GlobalSearch}"
+                       Placement="Bottom" StaysOpen="False" AllowsTransparency="True">
+                    <Border Background="{DynamicResource WindowBg}" BorderBrush="{DynamicResource BorderSoft}"
+                            BorderThickness="1" CornerRadius="8" Padding="8" Width="460" MaxHeight="360">
+                        <ScrollViewer VerticalScrollBarVisibility="Auto">
+                            <StackPanel x:Name="ExperienceResults" />
+                        </ScrollViewer>
+                    </Border>
+                </Popup>
+            </DockPanel>
             <StackPanel Grid.Row="0" Orientation="Horizontal" HorizontalAlignment="Right"
                         Margin="0,22,24,0">
                 <Button Style="{StaticResource WindowCircleButton}" Click="TitleBarMinimizeClick" ToolTip="最小化"
@@ -655,9 +673,15 @@
             </Rectangle>
             <Grid Grid.Row="1" VerticalAlignment="Bottom" Margin="24,0,24,22" IsHitTestVisible="True"
                   Panel.ZIndex="6">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
                 <TextBlock x:Name="StatusText" VerticalAlignment="Center"
+                           Margin="0,0,12,0" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"
                            Foreground="{DynamicResource TextSecondary}" TextTrimming="CharacterEllipsis" />
-                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right">
+                    <Button Content="保存并编辑布局" Margin="0,0,8,0" Click="BeginLayoutClick" ToolTip="先保存当前草稿，再编辑桌面布局；布局可确认或取消" />
                     <Button Content="恢复" Margin="0,0,8,0" Click="RestoreClick" />
                     <Button Content="关闭" Margin="0,0,8,0" Click="CloseClick" />
                     <Button x:Name="SaveButton" Content="保存并应用" Style="{DynamicResource PrimaryButton}" Click="SaveClick" />

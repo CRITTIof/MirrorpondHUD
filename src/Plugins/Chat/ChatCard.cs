@@ -224,7 +224,7 @@ internal sealed class ChatView : CliPanelView, IDisposable
     {
         public CliEntryPanel Panel;
         public TextBlock Question;
-        public TextBlock Answer;
+        public MarkdownView Answer;
     }
 
     public ChatView(Settings settings, ChatSettings config, ICardHost host = null)
@@ -520,7 +520,7 @@ internal sealed class ChatView : CliPanelView, IDisposable
         // 这一轮问答自己一块内部小面板：问题暗一点，回答亮一点，各自超出高度上限走自己的滑块。
         var round = new Round { Panel = AddEntry() };
         round.Question = round.Panel.AddText($"> {text}", 0.72, false, 0, 3);
-        round.Answer = round.Panel.AddText("…", 0.95, false, 0, 0);
+        round.Answer = round.Panel.AddMarkdown("…");
         _rounds.Add(round);
         TrimEntries(Cli.MaxEntries);
         round.Panel.ScrollToEnd();

@@ -244,6 +244,7 @@ internal static class SelfTest
         results.SecretOk = RunSecretStoreChecks();
         results.RenderOk = RunRenderContextChecks();
         results.SettingsProbeOk = RunSettingsProbeChecks();
+        results.SettingsExperienceOk = SettingsWindow.ProbeExperience();
 
         // C-15：过去 24+ 个领域结果被压成 0/1，任何一个失败都只让退出码 +1；
         // 现在按领域累加，退出码等于失败领域数，并逐条输出 FAIL 行。
@@ -2510,6 +2511,7 @@ internal static class SelfTest
         Fix(sb, "主题文件校验", results.ThemeRejectOk ? "OK（高版本 / 坏颜色 / 越界 / 缺 appearance 均拒绝，坏文件不动当前设置）" : "FAIL");
         Fix(sb, "内置主题", results.ThemeCatalogOk ? "OK（已编进程序集并全部解析）" : "FAIL");
         Fix(sb, "设置副本", results.CloneGuardOk ? "OK（克隆失败返回 null + 原因，不退回默认值）" : "FAIL");
+        Fix(sb, "设置搜索与草稿撤销", results.SettingsExperienceOk ? "OK（整行与热键搜索、定位、撤销分支、单项及未失焦恢复）" : "FAIL");
         Fix(sb, "卡片布局夹取", results.CardLayoutOk
             ? "OK（落点=松手位置；拖到底/顶/左右与整叠超高都在拖动中受限；DPI 往返无双重缩放）" : "FAIL");
         Fix(sb, "交互卡唯一", results.SingleInteractiveOk ? "OK（默认一张；第二张会被设置页 / 校验拦住）" : "FAIL");
@@ -2564,6 +2566,7 @@ internal static class SelfTest
         public bool ShellOk;
         public bool PluginSelfTestOk;
         public bool SettingsProbeOk;
+        public bool SettingsExperienceOk;
 
         /// <summary>报告文案用：领域名与结果一一对应，新增领域时只改这里一处。</summary>
         IEnumerable<KeyValuePair<string, bool>> Domains()
@@ -2601,6 +2604,7 @@ internal static class SelfTest
             yield return new KeyValuePair<string, bool>("Shell / 拖出", ShellOk);
             yield return new KeyValuePair<string, bool>("插件自检", PluginSelfTestOk);
             yield return new KeyValuePair<string, bool>("设置窗探针", SettingsProbeOk);
+            yield return new KeyValuePair<string, bool>("设置搜索与草稿撤销", SettingsExperienceOk);
         }
 
         /// <summary>失败领域数；退出码直接用它。</summary>

@@ -552,3 +552,7 @@ P5 未做。显式引用 UiKit 的临时插件加载验证通过（未固化为�
 ### 数据动效设置的契约评估（2026-11-28）
 
 `BehaviorSettings` 新增 public 字段 `DataMeterMotion` / `DataMeterDurationMs`，保留无参构造及既有字段形状；是配置能力增量，不删除或更改插件接口，apiVersion 仍为 2。构建生成的 contractsVersion 继续使用宿主版本。数据插件的过渡状态属于插件内部实现，不进入 Contracts 或 UiKit 公共 ABI；行为设置通过已有 `UpdateContent` 接收新树。发布时更新数据插件与宿主并重启，影子加载无热更新。
+
+### 体验与 Markdown 的契约评估（2026-11-29）
+
+UiKit 增加 `MarkdownView`、`CardSourceState` 及 `CliEntryPanel.AddMarkdown`，均为增量公开成员；Contracts 接口、DTO 公开字段与既有 UiKit 方法形状不变，apiVersion 保持 2。AI、账号、歌词及数据插件使用新成员，部署须同步配套 UiKit DLL 并重启，不能只替换新插件到旧 UiKit。草稿历史、布局编辑及动效演示属于宿主/UiKit 内部实现，不新增持久化格式或插件接口。

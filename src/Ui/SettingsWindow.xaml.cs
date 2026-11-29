@@ -141,6 +141,7 @@ public partial class SettingsWindow : Window
         // 装载顺序仍是「先 LoadUi 克隆工作副本，再创建页宿主与分区」。
         LoadUi(live);
         CreateSettingsPageHosts();
+        InitializeExperience();
         // P10：布局文件与设置文件同目录；读取失败只进状态行，不阻止设置窗打开。
         LoadCardLayouts();
         NavList.SelectedIndex = Math.Max(0, Tabs.SelectedIndex);
@@ -452,6 +453,7 @@ public partial class SettingsWindow : Window
         RequestThemePreview();
         // 2.51.1：外观 / 卡片内容 / 顺序的草稿也要实时落到叠层（与缩略图防抖各自独立）。
         RequestLivePreview();
+        QueueDraftCapture();
     }
 
     /// <summary>用户改了任一设置：标题加 *，关闭时提示保存 / 放弃。</summary>
@@ -462,6 +464,7 @@ public partial class SettingsWindow : Window
         if (!Title.EndsWith(" *", StringComparison.Ordinal)) Title = $"{Title} *";
         // 2.51.1：草稿变化后延迟一拍预览；ReadUi / 无工作副本 / 加载失败时由 RequestLivePreview 自行跳过。
         RequestLivePreview();
+        QueueDraftCapture();
     }
 
     void ClearDirty()
@@ -480,6 +483,7 @@ public partial class SettingsWindow : Window
             _cleanSnapshot = null;
             Log.Warn($"设置脏状态快照失败: {ex.Message}");
         }
+        ResetDraftExperience();
     }
 
     /// <summary>
@@ -575,7 +579,8 @@ public partial class SettingsWindow : Window
         var fresh = new Settings();
         fresh.Normalize();
         CardModel.Normalize(fresh);
-        LoadUi(fresh);
+        if (_experienceReady) ApplyDraftSnapshot(Json.Serialize(fresh));
+        else LoadUi(fresh);
         // 「恢复默认值」是用户的显式意图（含热键与 Chat 模式），保存时不要再被 live 的运行时字段盖回去。
         _skipRuntimeMerge = true;
         MarkDirty();
@@ -797,6 +802,9 @@ public partial class SettingsWindow : Window
         // 真正关闭（含退出软件）：进程/窗口都要没了，不再回滚叠层；只停止预览计时器，
         // 避免窗口销毁前最后一拍还去改运行期设置。
         StopLivePreview();
+        _draftTimer?.Stop();
+        ClearSettingsFocus();
+        if (ExperiencePopup is not null) ExperiencePopup.IsOpen = false;
         _reallyClose = true;
         ReleaseCardEditors();
         Close();

@@ -411,6 +411,8 @@ control.ApplyStyle(context.Settings.Style, context.Settings.Overlay.CornerRadius
 | `CardInput` | `Text`、`Placeholder`、`Submitted`、`TextChanged`、`Submit`、`Clear`、`FocusInput`、`SetError`、`ApplyStyle` | 带提交 / 错误态的输入行 |
 | `CardList` | `Items`、`ItemsSource`、`ItemTemplate`、`SelectedItem`、`SelectedItems`、`SelectionMode`、`ItemActivated`、`SetEmptyText`、`ApplyStyle(style, cli)` | 虚拟化列表 |
 | `CardStatus` | `SetText(text, CardStatusKind)`、`SetBusy`、`SetProgress`、`ApplyStyle` | 状态 / 进度 / 错误行 |
+| `CardSourceState` | `Begin`、`Succeed`、`Fail`、`CancelLoading`、`Describe`、`RegisterRetry` / `RequestRetry` | 新鲜度状态与按稳定卡片 ID 路由的重试；旧结果由调用方保留 |
+| `MarkdownView` | `Text`、`ApplyStyle(style)`；`CliEntryPanel.AddMarkdown(text)` | 原生文档支持标题、段落、粗斜体、列表、引用、分隔线、表格、代码与安全链接；文字可选择，代码可复制，换肤保留选区 |
 | `CardHeader` | `Title`、`Badge`、`Actions.Add(text, click, tone, tooltip)`、`ApplyStyle` | 标题 + 动作按钮 |
 | `CardDropOverlay` | `Show(count|text, accepted)`、`Hide`、`ApplyStyle` | 拖入高亮层 |
 | `CardSlider` | `Value`、`Minimum`、`Maximum`、`Step`、`ValueChanged` | 数值滑块 |

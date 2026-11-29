@@ -411,7 +411,7 @@ internal sealed class SettingsApplier
     }
 
     /// <summary>拖拽整叠卡片后的新锚点：动画重排、落盘，并同步设置窗里的位置显示。</summary>
-    public void OnCardMoved(CardSlot slot, int physicalX, int physicalY, int monitor)
+    public void OnCardMoved(CardSlot slot, int physicalX, int physicalY, int monitor, bool persist = true)
     {
         if (slot is null) return;
 
@@ -492,7 +492,7 @@ internal sealed class SettingsApplier
                   + $"整叠={plan.StackHeight:0.#} 工作区={workWidth:0}x{workHeight:0} 对齐={align}");
 
         _layout.EndDrag(slot, align);
-        SaveSettings();
+        if (persist) SaveSettings();
 
         _host.SyncSettingsWindowAnchor(settings.Overlay.X, settings.Overlay.Y, settings.Overlay.Monitor);
 

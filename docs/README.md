@@ -73,6 +73,9 @@
 
 ## 计划与规格
 
+- [体验与 Markdown 设计（2026-11-29）](planning/specs/2026-11-29-experience-markdown-design-体验与Markdown设计.md)
+- [体验与 Markdown 计划（2026-11-29）](planning/plans/2026-11-29-experience-markdown-plan-体验与Markdown计划.md)
+
 - [粒子聚字计划（2026-11-11）](planning/plans/2026-11-11-particle-to-text-plan-粒子聚字计划.md)
 - [并行审阅方法计划（2026-11-14）](planning/plans/2026-11-14-parallel-review-method-plan-并行审阅方法计划.md)
 - [2.49.3 批次计划（2026-11-14）](planning/plans/2026-11-14-post-2.49-batch-plan-2.49.3批次计划.md)
@@ -96,6 +99,7 @@
 ### 评审报告（2026）
 
 - [主题、粒子与光标审阅（2026-11-29）](archive/reviews/2026/2026-11-29-theme-particle-caret-主题粒子与光标审阅.md)
+- [体验与 Markdown 审阅（2026-11-29）](archive/reviews/2026/2026-11-29-experience-markdown-体验与Markdown审阅.md)
 - [设置窗重构审阅（2026-11-21）](archive/reviews/2026/2026-11-21-settings-refactor-review-设置窗重构审阅.md)
 - [设置窗卡顿根因与重构方案（2026-11-21）](archive/reviews/2026/2026-11-21-settings-stutter-diagnosis-设置窗卡顿根因与重构方案.md)
 - [设置窗性能与渲染审计（2026-11-20）](archive/reviews/2026/2026-11-20-settings-render-performance-设置窗性能与渲染审计.md)

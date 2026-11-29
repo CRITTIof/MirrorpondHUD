@@ -31,9 +31,18 @@ internal abstract class HotkeysSectionBase : SettingsSectionBase
 
     /// <summary>输入框 → 写回动作。写回时才读 <see cref="SettingsSectionContext.Settings"/>。</summary>
     readonly Dictionary<TextBox, Action<string>> _writers = new();
+    readonly Dictionary<TextBox, TextBlock> _feedback = new();
 
     /// <summary>子类在 <see cref="CreateView"/> 开头绑定上下文。</summary>
-    protected void BindContext(SettingsSectionContext context) => Context = context;
+    protected void BindContext(SettingsSectionContext context)
+    {
+        Context = context;
+        if (context is not null)
+            context.VisibilityHub.Changed += (s, e) =>
+            {
+                foreach (TextBox recorder in _writers.Keys) ValidateBox(recorder);
+            };
+    }
 
     /// <summary>
     /// 录制框：只读、单行；没有显式 Style —— 迁移前 XAML 也没挂样式，靠设置窗的窗口级隐式 TextBox
@@ -47,6 +56,7 @@ internal abstract class HotkeysSectionBase : SettingsSectionBase
             Margin = margin,
         };
         box.PreviewKeyDown += HotkeyBoxPreviewKeyDown;
+        box.TextChanged += (s, e) => ValidateBox(box);
         return box;
     }
 
@@ -59,7 +69,7 @@ internal abstract class HotkeysSectionBase : SettingsSectionBase
     /// <summary>重建卡片面板前摘掉旧框的写回动作，避免字典一直持有已脱离界面的控件。</summary>
     protected void RemoveWriter(TextBox box)
     {
-        if (box is not null) _writers.Remove(box);
+        if (box is not null) { _writers.Remove(box); _feedback.Remove(box); }
     }
 
     /// <summary>「清空」按钮：Tag 指向要清空的录制框（与迁移前 XAML 的 ElementName 绑定等价）。</summary>
@@ -125,7 +135,8 @@ internal abstract class HotkeysSectionBase : SettingsSectionBase
 
         if (_writers.TryGetValue(box, out Action<string> write)) write(text);
         Context?.Changed?.Invoke();
-        ValidateBox(box);
+        Context?.VisibilityHub.Notify();
+        foreach (TextBox recorder in _writers.Keys) ValidateBox(recorder);
     }
 
     /// <summary>
@@ -136,11 +147,15 @@ internal abstract class HotkeysSectionBase : SettingsSectionBase
     protected void ValidateBox(TextBox box)
     {
         string text = (box.Text ?? "").Trim();
+        if (_feedback.TryGetValue(box, out TextBlock status))
+            status.Text = HotkeyFeedback.Describe(Context?.Settings, text);
         bool ok = text.Length == 0 || HotkeyManager.TryParse(text, out _, out _);
 
         if (ok)
         {
             box.ClearValue(Control.BorderBrushProperty);
+            if (!string.IsNullOrWhiteSpace(text) && !HotkeyManager.CheckAvailable(text))
+                box.SetResourceReference(Control.BorderBrushProperty, "Danger");
             // 与迁移前一致：合法值不挂 ToolTip（清空按钮的说明 ToolTip 在按钮上，不在输入框）。
             box.ToolTip = null;
             return;
@@ -156,6 +171,22 @@ internal abstract class HotkeysSectionBase : SettingsSectionBase
     /// 具名样式统一走 UiKit 的 <see cref="CardFormRow.TryInstallStyleKey"/>：资源缺失时它保持隐式样式，
     /// 不会像固定 Style 那样把外观包替换后的 key 焊死。缺失原因进日志，避免热键页悄悄退化成默认字体/颜色。
     /// </summary>
+    protected void AddFeedback(Grid grid, TextBox box, int row)
+    {
+        if (grid.ColumnDefinitions.Count == 3)
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var status = new TextBlock { Margin = new Thickness(12, 0, 0, 10), VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap, MaxWidth = 230 };
+        ApplyStyleKey(status, "Hint");
+        Grid.SetRow(status, row);
+        Grid.SetColumn(status, 3);
+        void Refresh() => status.Text = HotkeyFeedback.Describe(Context?.Settings, box.Text);
+        box.TextChanged += (s, e) => Refresh();
+        box.Loaded += (s, e) => Refresh();
+        grid.Children.Add(status);
+        _feedback[box] = status;
+        Refresh();
+    }
+
     protected static void ApplyStyleKey(FrameworkElement element, string key)
     {
         if (element is null || string.IsNullOrEmpty(key)) return;
@@ -214,8 +245,8 @@ internal sealed class HotkeysGlobalSection : HotkeysSectionBase
         body.Children.Add(grid);
         var hint = new TextBlock
         {
-            Text = "留空 = 不启用该热键。热键被其它程序占用时不会生效并记入日志；"
-                 + "只填单个按键（不带修饰键）时，程序会再尝试一次 Ctrl+Alt+原键。",
+            Text = "留空 = 不启用该热键。设置窗口在前台时，全局快捷键暂停；切到其它窗口后自动恢复。"
+                 + "留空表示停用。每行右侧显示格式、共享及系统占用状态。",
             Margin = new Thickness(0, 16, 0, 0),
             TextWrapping = TextWrapping.Wrap,
         };
@@ -264,6 +295,7 @@ internal sealed class HotkeysGlobalSection : HotkeysSectionBase
         grid.Children.Add(caption);
         grid.Children.Add(box);
         grid.Children.Add(clear);
+        AddFeedback(grid, box, row);
         SetWriter(box, write);
         return box;
     }
@@ -435,6 +467,7 @@ internal sealed class HotkeysCardsSection : HotkeysSectionBase
             grid.Children.Add(label);
             grid.Children.Add(box);
             grid.Children.Add(clear);
+            AddFeedback(grid, box, row);
 
             // 写回动作捕获动作名，但每次调用都读当前上下文：保存后上下文指向新克隆也能写对。
             string actionName = action.Action;

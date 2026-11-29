@@ -30,6 +30,11 @@ internal sealed class DataGaugeView : Grid
     const double RefreshMs = 250;
 
     readonly StyleSettings _style;
+    readonly CardSourceState _sourceState = new();
+    readonly CardStatus _sourceStatus;
+    MetricsSnapshot _lastGoodSnapshot;
+    double? _lastGpu;
+    readonly bool _gpuSelected;
     readonly double _corner;
     readonly ICardMetricsHost _metricsHost;
     readonly MetricsSnapshot _initial;
@@ -82,7 +87,7 @@ internal sealed class DataGaugeView : Grid
     }
 
     public DataGaugeView(Settings settings, ICardHost host, MetricsSnapshot initial,
-                         string kind, string shape, string items)
+                         string kind, string shape, string items, string cardId = null)
     {
         _style = settings?.Style ?? new StyleSettings();
         _behavior = settings?.Behavior ?? new BehaviorSettings();
@@ -103,10 +108,24 @@ internal sealed class DataGaugeView : Grid
         Width = Math.Max(280, Math.Min(460, _style.FixedWidth > 0 ? _style.FixedWidth : 340));
         Margin = new Thickness(Math.Max(12, _style.Padding), 8, Math.Max(12, _style.Padding), 8);
 
+        RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         List<string> selected = DataCard.SplitItems(items);
+        _gpuSelected = selected.Contains(DataCard.Gpu);
         if (DataCard.IsBarKind(_kind)) BuildBars(selected);
         else if (DataCard.IsRingKind(_kind)) BuildRings(selected);
         else BuildCompact(selected);
+        _sourceStatus = new CardStatus { Margin = new Thickness(0, 8, 0, 0), ShowIcon = false };
+        _sourceStatus.ApplyStyle(_style, _corner);
+        SetRow(_sourceStatus, 1);
+        Children.Add(_sourceStatus);
+        _sourceState.RegisterRetry(cardId, () =>
+        {
+            if (_disposed || !IsVisible) return false;
+            _lastStamp = DateTime.MinValue;
+            Refresh();
+            return true;
+        });
 
         _timer = new DispatcherTimer(DispatcherPriority.Background)
         {
@@ -174,14 +193,31 @@ internal sealed class DataGaugeView : Grid
     {
         if (_disposed) return;
 
-        MetricsSnapshot snapshot = _metricsHost?.Snapshot ?? _initial;
+        MetricsSnapshot snapshot = _metricsHost is null ? _initial : _metricsHost.Snapshot;
+        bool warmup = snapshot is null || snapshot.Warmup;
+        if (!warmup)
+        {
+            _lastGoodSnapshot = snapshot;
+            if (snapshot.GpuAvailable && double.IsFinite(snapshot.GpuPercent)) _lastGpu = snapshot.GpuPercent;
+            _sourceState.Succeed(snapshot.Timestamp.ToUniversalTime());
+        }
+        else if (_lastGoodSnapshot is not null)
+            _sourceState.Fail("采样暂不可用，保留上次结果");
+
+        string status = _sourceState.Describe(DateTime.UtcNow, TimeSpan.FromSeconds(3));
+        if (_gpuSelected && !warmup && !snapshot.GpuAvailable)
+            status += _lastGpu.HasValue ? " · GPU 旧数据" : " · GPU 不可用";
+        _sourceStatus.SetText(status, warmup && _lastGoodSnapshot is null ? CardStatusKind.Info
+            : status.Contains("旧数据") || status.Contains("不可用") ? CardStatusKind.Warning : CardStatusKind.Normal);
+
+        // 暂时缺帧不能让仍有价值的读数归零，时间戳不变时仍更新上方新鲜度提示。
+        snapshot = warmup && _lastGoodSnapshot is not null ? _lastGoodSnapshot : snapshot;
+        warmup = snapshot is null || snapshot.Warmup;
         if (snapshot is not null)
         {
             if (snapshot.Timestamp == _lastStamp) return;
             _lastStamp = snapshot.Timestamp;
         }
-
-        bool warmup = snapshot is null || snapshot.Warmup;
         if (_rings.Count > 0) UpdateRings(snapshot, warmup);
         if (_bars.Count > 0) UpdateBars(snapshot, warmup);
         if (_inlines.Count > 0) UpdateCompact(snapshot, warmup);
@@ -471,7 +507,7 @@ internal sealed class DataGaugeView : Grid
     // ==================== 取值 ====================
 
     /// <summary>按数据项取百分比；GPU 不可用 / 预热 / 无快照都返回 false。</summary>
-    static bool TryPercent(MetricsSnapshot snapshot, string key, bool warmup, out double percent)
+    bool TryPercent(MetricsSnapshot snapshot, string key, bool warmup, out double percent)
     {
         percent = 0;
         bool available = !warmup && snapshot is not null;
@@ -486,8 +522,8 @@ internal sealed class DataGaugeView : Grid
         }
         else if (string.Equals(key, DataCard.Gpu, StringComparison.Ordinal))
         {
-            available = available && snapshot.GpuAvailable;
-            percent = available ? snapshot.GpuPercent : 0;
+            available = available && (snapshot.GpuAvailable || _lastGpu.HasValue);
+            percent = snapshot is not null && snapshot.GpuAvailable ? snapshot.GpuPercent : _lastGpu ?? 0;
         }
         else if (string.Equals(key, DataCard.Disk, StringComparison.Ordinal))
         {

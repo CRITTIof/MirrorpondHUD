@@ -24,6 +24,7 @@ public sealed class OverlayController : IDisposable
     MetricEngine _engine;
     KeyboardHook _hook;
     SettingsWindow _settingsWindow;
+    LayoutEditController _layoutEditor;
     TrayController _tray;
     HotkeyManager _hotkeys;
     HotkeyRouter _hotkeyRouter;
@@ -337,7 +338,7 @@ public sealed class OverlayController : IDisposable
         window.ExitRequested += Exit;
         window.DragStarted += () => _settingsApplier.BeginCardDrag(slot);
         window.Dragging += (dx, dy) => _settingsApplier.OnCardDragging(slot, dx, dy);
-        window.Moved += (dx, dy, monitor) => _settingsApplier.OnCardMoved(slot, dx, dy, monitor);
+        window.Moved += (dx, dy, monitor) => _settingsApplier.OnCardMoved(slot, dx, dy, monitor, _layoutEditor is null);
         window.SizeChanged += (s, e) => _layout.Schedule();
         window.RaisedTopmost += () =>
         {
@@ -804,6 +805,7 @@ public sealed class OverlayController : IDisposable
 
     public void ToggleVisibility()
     {
+        _layoutEditor?.Dispose();
         if (_cards.Count == 0) return;
 
         bool animate = CardMotion.OverallMotion;
@@ -827,6 +829,7 @@ public sealed class OverlayController : IDisposable
 
     public void ToggleLock()
     {
+        _layoutEditor?.Dispose();
         if (_command.IsActive) _command.Exit();
         SetLocked(!_settings.Overlay.Locked);
     }
@@ -853,6 +856,7 @@ public sealed class OverlayController : IDisposable
 
     public void ShowSettings()
     {
+        _layoutEditor?.Dispose();
         if (_command.IsActive) _command.Exit();
 
         if (_settingsWindow is null)
@@ -863,6 +867,7 @@ public sealed class OverlayController : IDisposable
                                                  () => _settingsApplier.LastApplyWarning,
                                                  ApplyPreview,
                                                  () => _settingsApplier.PersistedSettings);
+            _settingsWindow.BeginLayoutEdit = BeginLayoutEdit;
             // 2.52.0：设置窗可见期间给后台取样泵降载。挂在这里而不是 ShowSettings 末尾：
             // 窗口隐藏（关闭走的是隐藏而不是销毁）时也要能收到通知，否则泵会一直停在低频。
             _settingsWindow.IsVisibleChanged += (s, e) => SyncSettingsLoadShed();
@@ -1035,6 +1040,7 @@ public sealed class OverlayController : IDisposable
 
     public bool ApplySettings(Settings settings)
     {
+        _layoutEditor?.Dispose();
         bool applied = _settingsApplier.Apply(settings);
         // 置顶 / 显示模式可能刚被改过（设置窗自己就有"置顶"开关），卡片与设置窗的上下关系
         // 变了，遮挡结论必须立刻重算，否则会按旧 Z 序冻结 / 不冻结。
@@ -1048,17 +1054,99 @@ public sealed class OverlayController : IDisposable
     /// </summary>
     internal bool ApplyPreview(Settings settings)
     {
+        _layoutEditor?.Dispose();
         bool applied = _settingsApplier.ApplyPreview(settings);
         UpdateSettingsOccluder();
         return applied;
     }
 
-    void ApplyAnchor(double x, double y, int monitor) => _settingsApplier.ApplyAnchor(x, y, monitor);
+    /// <summary>临时布局编辑不修改锁定配置；只有工具窗确认后才写入位置。</summary>
+    internal void BeginLayoutEdit()
+    {
+        if (_disposed) return;
+        _layoutEditor?.Dispose();
+        double x = _settings.Overlay.X;
+        double y = _settings.Overlay.Y;
+        int monitor = _settings.Overlay.Monitor;
+        string device = _settings.Overlay.MonitorDevice;
+        ScreenInfo screen = ScreenGeometry.Get(monitor, device);
+        if (screen is null) return;
+        _layoutEditor = new LayoutEditController(_settings.Style, screen, save =>
+        {
+            _layoutEditor = null;
+            foreach (CardSlot slot in _cards)
+            {
+                slot.Window.SetLayoutEditing(false);
+                slot.Window.LayoutSnap = null;
+            }
+            if (!save)
+            {
+                _settings.Overlay.X = x;
+                _settings.Overlay.Y = y;
+                _settings.Overlay.Monitor = monitor;
+                _settings.Overlay.MonitorDevice = device;
+            }
+            _layout.EndDrag(null, null);
+            _settingsWindow?.SyncAnchor(_settings.Overlay.X, _settings.Overlay.Y, _settings.Overlay.Monitor);
+            if (save && !SaveSettings())
+                HudDialog.ShowWarning(_settingsWindow, "布局保存失败", ConfigStore.LastSaveError ?? "请稍后重试。", SettingsEditorTheme.Create());
+        });
+        try
+        {
+            foreach (CardSlot slot in _cards)
+            {
+                slot.Window.LayoutSnap = (physicalX, physicalY) => SnapEditingStack(slot, physicalX, physicalY);
+                slot.Window.SetLayoutEditing(true);
+            }
+            _layoutEditor.Show();
+        }
+        catch (Exception ex)
+        {
+            _layoutEditor.Dispose();
+            Log.Error("打开布局编辑失败", ex);
+            HudDialog.ShowWarning(_settingsWindow, "布局编辑", ex.Message, SettingsEditorTheme.Create());
+        }
+    }
+
+    Point SnapEditingStack(CardSlot slot, int physicalX, int physicalY)
+    {
+        ScreenInfo screen = ScreenGeometry.Get(slot.Window.DetectMonitorAt(physicalX, physicalY));
+        if (screen is null) return new Point(physicalX, physicalY);
+        _layoutEditor?.MoveGuides(screen);
+        double width = screen.WorkWidth / screen.ScaleX;
+        double height = screen.WorkHeight / screen.ScaleY;
+        double left = (physicalX - screen.WorkLeft) / screen.ScaleX;
+        double top = (physicalY - screen.WorkTop) / screen.ScaleY;
+        CardLayoutCoordinator.StackPlan plan = _layout.PlanVisible(height, _settings.Overlay.Y);
+        int index = _layout.ShownIndexOf(slot);
+        double offsetY = index >= 0 && index < plan.Tops.Length ? plan.Tops[index] : 0;
+        string align = Settings.NormalizeCardAlign(_settings.Style.CardAlign);
+        bool right = align == "Right" || (align == "Auto" && left + slot.Window.CardWidth / 2 >= width / 2);
+        double stackWidth = Math.Max(_layout.StackWidth, slot.Window.CardWidth);
+        double offsetX = right ? stackWidth - slot.Window.CardWidth : 0;
+        double shadow = _settings.Overlay.Shadow ? 20 : 0;
+        Point anchor = LayoutEditGeometry.Snap(new Point(left - offsetX, top - offsetY),
+            new Size(stackWidth + shadow, plan.StackHeight + shadow), new Size(width, height));
+        return new Point(screen.WorkLeft + (anchor.X + offsetX) * screen.ScaleX,
+            screen.WorkTop + (anchor.Y + offsetY) * screen.ScaleY);
+    }
+
+    void ApplyAnchor(double x, double y, int monitor)
+    {
+        _layoutEditor?.Dispose();
+        _settingsApplier.ApplyAnchor(x, y, monitor);
+    }
 
     /// <summary>写设置文件并如实记录失败；调用方（设置窗 / 卡片宿主）按返回值提示（P0-2）。</summary>
-    bool SaveSettings() => _settingsApplier.SaveSettings();
+    bool SaveSettings() => LayoutEditPersistence.Run(_layoutEditor, _settingsApplier.SaveSettings);
 
-    void ToggleAutoStart() => _settingsApplier.ToggleAutoStart();
+    internal bool SaveCardSettings() => LayoutEditPersistence.Run(_layoutEditor, () => ConfigStore.Save(_settings));
+
+    void ToggleAutoStart() => LayoutEditPersistence.Run(_layoutEditor, () =>
+    {
+        _settingsApplier.ToggleAutoStart();
+        return true;
+    });
 
     // ==================== 热键 ====================
 
@@ -1067,6 +1155,7 @@ public sealed class OverlayController : IDisposable
 
     public void Exit()
     {
+        _layoutEditor?.Dispose();
         // 退出软件不是「退出设置」：先无提示关闭设置窗，避免未保存弹窗挡住 Shutdown。
         try
         {
@@ -1083,6 +1172,7 @@ public sealed class OverlayController : IDisposable
     public void Dispose()
     {
         if (_disposed) return;
+        _layoutEditor?.Dispose();
         _disposed = true;
 
         // G-13：共享置顶调度随控制器一起停，不能留一个每 2.5 秒遍历已关闭窗口的定时器。

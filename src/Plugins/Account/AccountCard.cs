@@ -249,6 +249,13 @@ public sealed class AccountCard : RichCardModuleBase, ICardSettingsModule, ICard
     {
         AccountExtras extras = config.ExtrasAs<AccountExtras>(SettingsKey);
         var panel = new StackPanel { Margin = new Thickness(0, 6, 0, 0) };
+        var retry = new CardButton("立即重试账号数据");
+        retry.ApplyStyle(settings?.Style, settings?.Overlay?.CornerRadius ?? 10);
+        var retryState = Hint("重试使用展示卡已保存的凭据；修改凭据后请先保存。");
+        retry.Click += (sender, e) => retryState.Text = CardSourceState.RequestRetry(config?.Id)
+            ? "已请求刷新账号数据，请查看卡片状态。" : "展示卡当前未运行或正在刷新，请显示卡片后稍候再试。";
+        panel.Children.Add(retry);
+        panel.Children.Add(retryState);
 
         void Commit()
         {
@@ -1639,8 +1646,10 @@ internal sealed class AccountView : Grid
 
     CancellationTokenSource _cts = new();
     bool _busy;
+    int _refreshGeneration;
     bool _disposed;
     bool _loaded;
+    readonly CardSourceState _sourceState = new();
     bool _sixStarNoticeLogged;
     bool _unverifiedFieldsLogged;
     string _failure = "";
@@ -1695,12 +1704,19 @@ internal sealed class AccountView : Grid
         Children.Add(panel);
         _timer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMinutes(5) };
         _timer.Tick += (s, e) => _ = RefreshAsync();
+        _sourceState.RegisterRetry(config?.Id, () =>
+        {
+            if (_disposed || !IsVisible || _busy) return false;
+            _ = RefreshAsync();
+            return true;
+        });
         Loaded += (s, e) =>
         {
             // 隐藏后再次显示时，上一轮已取消的视图不能一直停在"已销毁"状态。
             if (_disposed)
             {
                 _disposed = false;
+                SafeRelease.Run(_cts.Dispose, "账号卡取消源");
                 _cts = new CancellationTokenSource();
             }
             _ = RefreshAsync();
@@ -1710,6 +1726,8 @@ internal sealed class AccountView : Grid
         {
             _timer.Stop();
             _disposed = true;
+            _refreshGeneration++;
+            _busy = false;
             _cts.Cancel();
         };
     }
@@ -1861,6 +1879,9 @@ internal sealed class AccountView : Grid
     {
         if (_busy || _disposed) return;
         _busy = true;
+        int generation = ++_refreshGeneration;
+        _sourceState.Begin();
+        UpdateFooter();
         // 入口捕获 token：隐藏 / 重建时 _cts 会被 Cancel（再次显示还会换新实例）。
         CancellationToken token = _cts.Token;
         try
@@ -1879,12 +1900,12 @@ internal sealed class AccountView : Grid
         }
         catch (Exception ex)
         {
-            Fail("读取异常: " + ex.Message);
+            FailFor(token, "读取异常: " + ex.Message);
             Log.Warn($"账号卡读取失败: {ex.Message}");
         }
         finally
         {
-            _busy = false;
+            if (generation == _refreshGeneration) _busy = false;
         }
     }
 
@@ -1895,7 +1916,7 @@ internal sealed class AccountView : Grid
         AccountSecret salt = AccountSecrets.ResolveSecret(_extras.Salt, "登录密钥");
         if (!cred.Usable || !salt.Usable)
         {
-            Fail(cred.State == AccountSecretState.Missing || salt.State == AccountSecretState.Missing
+            FailFor(token, cred.State == AccountSecretState.Missing || salt.State == AccountSecretState.Missing
                 ? "还没登录：点设置里的「扫码登录」，或从剪贴板导入。"
                 : FirstUnusable(cred, salt));
             return;
@@ -1930,7 +1951,7 @@ internal sealed class AccountView : Grid
             {
                 _extras.Salt = stored;
                 if (_config is not null) _config.SetExtras(AccountCard.SettingsKey, _extras);
-            });
+            }, token);
         }
     }
 
@@ -1953,7 +1974,7 @@ internal sealed class AccountView : Grid
                 SklandBinding role = bindings is null ? null : bindings.Arknights;
                 if (role is null || role.Uid.Length == 0)
                 {
-                    Fail(bindingsError ?? "绑定列表中没有方舟角色");
+                    FailFor(token, bindingsError ?? "绑定列表中没有方舟角色");
                     return;
                 }
                 uid = role.Uid;
@@ -1961,15 +1982,15 @@ internal sealed class AccountView : Grid
                 IfNotDisposed(() =>
                 {
                     if (_config is not null) _config.SetExtras(AccountCard.SettingsKey, _extras);
-                });
+                }, token);
             }
 
             (string json, string error) = await client.GetArknightsInfoAsync(uid, token);
-            if (json is null) { Fail(error ?? "读取方舟数据失败"); return; }
+            if (json is null) { FailFor(token, error ?? "读取方舟数据失败"); return; }
 
             AccountSnapshot snapshot = AccountSnapshot.Parse(json, out string parseError);
-            if (snapshot is null) { Fail(parseError ?? "方舟响应解析失败"); return; }
-            IfNotDisposed(() => ApplyArknights(snapshot));
+            if (snapshot is null) { FailFor(token, parseError ?? "方舟响应解析失败"); return; }
+            IfNotDisposed(() => ApplyArknights(snapshot), token);
         }
         catch (OperationCanceledException)
         {
@@ -1977,7 +1998,7 @@ internal sealed class AccountView : Grid
         }
         catch (Exception ex)
         {
-            Fail("方舟读取异常: " + ex.Message);
+            FailFor(token, "方舟读取异常: " + ex.Message);
         }
     }
 
@@ -1989,21 +2010,21 @@ internal sealed class AccountView : Grid
             SklandBinding role = bindings is null ? null : bindings.Endfield;
             if (role is null)
             {
-                Fail(bindingsError ?? "绑定列表中没有终末地角色");
+                FailFor(token, bindingsError ?? "绑定列表中没有终末地角色");
                 return;
             }
 
             // userId 必须取 teenager.userId；用方舟角色 uid 会 403 / code 10001。
             (string userId, string teenagerError) = await client.GetTeenagerUserIdAsync(token);
-            if (userId is null) { Fail(teenagerError ?? "未取到 teenager userId"); return; }
+            if (userId is null) { FailFor(token, teenagerError ?? "未取到 teenager userId"); return; }
 
             (string json, string error) = await client.GetEndfieldCardAsync(
                 role.RoleId, role.ServerId, userId, token);
-            if (json is null) { Fail(error ?? "读取终末地数据失败"); return; }
+            if (json is null) { FailFor(token, error ?? "读取终末地数据失败"); return; }
 
             EndfieldSnapshot snapshot = EndfieldSnapshot.Parse(json, out string parseError);
-            if (snapshot is null) { Fail(parseError ?? "终末地响应解析失败"); return; }
-            IfNotDisposed(() => ApplyEndfield(snapshot));
+            if (snapshot is null) { FailFor(token, parseError ?? "终末地响应解析失败"); return; }
+            IfNotDisposed(() => ApplyEndfield(snapshot), token);
         }
         catch (OperationCanceledException)
         {
@@ -2011,7 +2032,7 @@ internal sealed class AccountView : Grid
         }
         catch (Exception ex)
         {
-            Fail("终末地读取异常: " + ex.Message);
+            FailFor(token, "终末地读取异常: " + ex.Message);
         }
     }
 
@@ -2022,14 +2043,14 @@ internal sealed class AccountView : Grid
             AccountSecret kuroToken = AccountSecrets.ResolveSecret(_extras.KuroToken, "库街区 token");
             if (!kuroToken.Usable)
             {
-                Fail(kuroToken.State == AccountSecretState.Missing ? "未填写库街区 token" : kuroToken.Error);
+                FailFor(token, kuroToken.State == AccountSecretState.Missing ? "未填写库街区 token" : kuroToken.Error);
                 return;
             }
 
             (KuroSnapshot snapshot, string error) = await KuroProvider.FetchAsync(
                 kuroToken.Plain, _extras.KuroRoleId, _extras.KuroServerId, _extras.KuroDevCode, token);
-            if (snapshot is null) { Fail(error ?? "读取鸣潮数据失败"); return; }
-            IfNotDisposed(() => ApplyKuro(snapshot));
+            if (snapshot is null) { FailFor(token, error ?? "读取鸣潮数据失败"); return; }
+            IfNotDisposed(() => ApplyKuro(snapshot), token);
         }
         catch (OperationCanceledException)
         {
@@ -2037,7 +2058,7 @@ internal sealed class AccountView : Grid
         }
         catch (Exception ex)
         {
-            Fail("鸣潮读取异常: " + ex.Message);
+            FailFor(token, "鸣潮读取异常: " + ex.Message);
         }
     }
 
@@ -2048,14 +2069,14 @@ internal sealed class AccountView : Grid
             AccountSecret cookie = AccountSecrets.ResolveSecret(_extras.MiCookie, "米游社 Cookie");
             if (!cookie.Usable)
             {
-                Fail(cookie.State == AccountSecretState.Missing ? "未填写米游社 Cookie" : cookie.Error);
+                FailFor(token, cookie.State == AccountSecretState.Missing ? "未填写米游社 Cookie" : cookie.Error);
                 return;
             }
 
             (MiHoYoSnapshot snapshot, string error) = await MiHoYoProvider.FetchAsync(
                 _game, cookie.Plain, _extras.MiRoleId, _extras.MiServer, _extras.MiAppVersion, token);
-            if (snapshot is null) { Fail(error ?? "读取米游社数据失败"); return; }
-            IfNotDisposed(() => ApplyMiHoYo(snapshot));
+            if (snapshot is null) { FailFor(token, error ?? "读取米游社数据失败"); return; }
+            IfNotDisposed(() => ApplyMiHoYo(snapshot), token);
         }
         catch (OperationCanceledException)
         {
@@ -2063,7 +2084,7 @@ internal sealed class AccountView : Grid
         }
         catch (Exception ex)
         {
-            Fail("米游社读取异常: " + ex.Message);
+            FailFor(token, "米游社读取异常: " + ex.Message);
         }
     }
 
@@ -2072,6 +2093,7 @@ internal sealed class AccountView : Grid
     void ApplyArknights(AccountSnapshot snapshot)
     {
         _loaded = true;
+        _sourceState.Succeed(DateTime.UtcNow);
         _failure = "";
         _name.Text = snapshot.DisplayName;
         _meta.Text = snapshot.Meta;
@@ -2089,6 +2111,7 @@ internal sealed class AccountView : Grid
     void ApplyEndfield(EndfieldSnapshot snapshot)
     {
         _loaded = true;
+        _sourceState.Succeed(DateTime.UtcNow);
         _failure = "";
         _name.Text = snapshot.DisplayName;
         _meta.Text = snapshot.Meta;
@@ -2100,6 +2123,7 @@ internal sealed class AccountView : Grid
     void ApplyKuro(KuroSnapshot snapshot)
     {
         _loaded = true;
+        _sourceState.Succeed(DateTime.UtcNow);
         _failure = "";
         _name.Text = snapshot.DisplayName;
         _meta.Text = snapshot.Meta;
@@ -2111,6 +2135,7 @@ internal sealed class AccountView : Grid
     void ApplyMiHoYo(MiHoYoSnapshot snapshot)
     {
         _loaded = true;
+        _sourceState.Succeed(DateTime.UtcNow);
         _failure = "";
         _name.Text = snapshot.DisplayName;
         _meta.Text = snapshot.Meta;
@@ -2125,9 +2150,16 @@ internal sealed class AccountView : Grid
         UpdateFooter();
     }
 
+    void FailFor(CancellationToken token, string reason)
+    {
+        if (token.IsCancellationRequested || _disposed) return;
+        Fail(reason);
+    }
+
     void Fail(string reason)
     {
         _failure = string.IsNullOrWhiteSpace(reason) ? "读取失败" : reason;
+        _sourceState.Fail(_failure);
         Log.Warn($"账号卡读取失败({AccountExtras.GameLabelOf(_game)}): {_failure}");
         IfNotDisposed(() =>
         {
@@ -2149,14 +2181,14 @@ internal sealed class AccountView : Grid
 
     /// <summary>失败原因直接写状态行，同时保留刷新说明。</summary>
     void UpdateFooter() =>
-        _status.Text = _failure.Length > 0
-            ? _failure + "；只读 · 每 5 分钟刷新"
-            : "只读 · 每 5 分钟刷新";
+        _status.Text = _sourceState.Describe(DateTime.UtcNow, TimeSpan.FromMinutes(6))
+            + " · 每 5 分钟刷新 · 设置中可重试";
 
-    void IfNotDisposed(Action action)
+    void IfNotDisposed(Action action, CancellationToken token = default)
     {
-        if (_disposed) return;
-        if (Dispatcher.CheckAccess()) action();
-        else Dispatcher.BeginInvoke(action);
+        if (_disposed || token.IsCancellationRequested) return;
+        void Apply() { if (!_disposed && !token.IsCancellationRequested) action(); }
+        if (Dispatcher.CheckAccess()) Apply();
+        else Dispatcher.BeginInvoke((Action)Apply);
     }
 }

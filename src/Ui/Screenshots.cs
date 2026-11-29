@@ -555,13 +555,42 @@ public static class Screenshots
 
             if (!SavePng(rtb, path)) return false;
             Log.Info($"已生成共享控件截图: {path}");
-            return true;
+            return CaptureMarkdownSamples(path);
         }
         catch (Exception ex)
         {
             Log.Error("生成共享控件截图失败", ex);
             return false;
         }
+    }
+
+    static bool CaptureMarkdownSamples(string path)
+    {
+        bool ok = true;
+        foreach (bool dark in new[] { true, false })
+        {
+            SettingsTheme.Apply(dark);
+            StyleSettings style = SettingsEditorTheme.Create();
+            var markdown = new MarkdownView(style)
+            {
+                Width = 560,
+                Height = 640,
+                Text = "# AI 回复\n\n支持 **粗体**、*斜体* 和 `行内代码`，文本可以选择复制。\n\n"
+                    + "## 任务清单\n\n- 搜索与定位设置\n- 撤销修改并恢复单项\n\n"
+                    + "> 回复跟随当前卡片主题。\n\n| 功能 | 状态 |\n| --- | --- |\n| Markdown | 已启用 |\n| 文本选择 | 已启用 |\n\n"
+                    + "```csharp\nvar message = \"镜潭一览\";\nConsole.WriteLine(message);\n```\n\n"
+                    + "[项目说明](https://example.com/docs)\n\n---\n\n长代码和表格随卡片宽度排版。"
+            };
+            var host = new Border { Width = 600, Height = 680, Padding = new Thickness(20), Background = CardPalette.Brush(ThemeResolver.Resolve(style).Panel), Child = markdown };
+            host.Measure(new Size(host.Width, host.Height));
+            host.Arrange(new Rect(0, 0, host.Width, host.Height));
+            host.UpdateLayout();
+            var bitmap = new RenderTargetBitmap(1200, 1360, 192, 192, PixelFormats.Pbgra32);
+            bitmap.Render(host);
+            string output = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(path)), Path.GetFileNameWithoutExtension(path) + (dark ? "-markdown-dark.png" : "-markdown-light.png"));
+            ok &= SavePng(bitmap, output);
+        }
+        return ok;
     }
 
     static FrameworkElement WidgetRow(string name, string meta, Color foreground, ImageSource icon)

@@ -432,6 +432,14 @@ public sealed class CliEntryPanel : Border
         return block;
     }
 
+    /// <summary>AI 回复使用可选择的原生文档；命令输出继续使用 AddText 的纯文本入口。</summary>
+    public MarkdownView AddMarkdown(string text)
+    {
+        var view = new MarkdownView(_style) { Text = text, Margin = new Thickness(0, 0, 4, 0) };
+        _body.Children.Add(view);
+        return view;
+    }
+
     /// <summary>就地换肤：面板底色 / 描边 / 滑块 / 等宽字体 / 已有文字的颜色与字号，全部按新令牌重算。</summary>
     public void ApplyStyle(StyleSettings style, Color foreground, double corner)
     {
@@ -453,6 +461,7 @@ public sealed class CliEntryPanel : Border
 
         foreach (UIElement child in _body.Children)
         {
+            if (child is MarkdownView markdown) { markdown.ApplyStyle(_style); continue; }
             var block = child as TextBlock;
             if (block is null) continue;
 
@@ -681,7 +690,7 @@ public abstract class CliPanelView : Grid, ICliFocusTarget
         Input.PreviewKeyDown += OnInputPreviewKeyDown;
 
         // 点卡片任何地方都当点终端：焦点回到提示符后面，不用对准输入框。
-        PreviewMouseDown += (s, e) => { if (!Input.IsKeyboardFocusWithin) Input.Focus(); };
+        PreviewMouseDown += (s, e) => { if (!Input.IsKeyboardFocusWithin && !_records.IsMouseOver) Input.Focus(); };
 
         Grid.SetColumn(_prompt, 0);
         Grid.SetColumn(Input, 1);

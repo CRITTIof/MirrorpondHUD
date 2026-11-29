@@ -111,6 +111,13 @@ public sealed class LyricsCard : RichCardModuleBase, ICardSettingsModule, ICardE
 
         form.AddDescription("跟随系统正在播放的歌曲显示歌词。默认自动：先用本地歌词，没有就联网查找。");
 
+        var retry = new CardButton("重新获取当前歌词");
+        retry.ApplyStyle(settings?.Style, corner);
+        form.AddRow("手动重试", retry, "使用已保存的来源设置；换歌时不会沿用上一首歌词。");
+        TextBlock retryState = form.AddDescription("");
+        retry.Click += (sender, e) => retryState.Text = CardSourceState.RequestRetry(config?.Id)
+            ? "已请求重新获取歌词，请查看卡片状态。" : "展示卡当前未运行或正在刷新，请显示卡片后稍候再试。";
+
         // ---------- 来源 ----------
         CardSelect source = form.AddSelect("歌词来源", SourceLabels, SourceLabel(extras.Source));
 
@@ -414,6 +421,7 @@ internal sealed class LyricsView : Grid
     readonly TextBlock _current;
     readonly TextBlock _next;
     readonly TextBlock _status;
+    readonly CardSourceState _sourceState = new();
     readonly TextBlock _metaFooter;
     string _metaCode = "";
     readonly CardProgressBar _progressBar;
@@ -526,6 +534,7 @@ internal sealed class LyricsView : Grid
         _time = MakeText(Math.Max(9, _style.FontSize - 4), 0.48, false);
         _time.HorizontalAlignment = HorizontalAlignment.Left;
         _status = MakeText(Math.Max(9, _style.FontSize - 4), 0.48, false);
+        _status.Text = "等待 · 播放会话";
         _status.HorizontalAlignment = HorizontalAlignment.Right;
         _status.TextTrimming = TextTrimming.CharacterEllipsis;
 
@@ -547,14 +556,17 @@ internal sealed class LyricsView : Grid
         Children.Add(panel);
         _timer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(200) };
         _timer.Tick += (s, e) => Tick();
+        _sourceState.RegisterRetry(config?.Id, RetryCurrentLyrics);
         Loaded += (s, e) =>
         {
             // P2-8：隐藏不释放、释放即重建；重新上树时恢复可运行状态。
             _disposed = false;
             _timer.Start();
+            if (_lines.Count == 0 && _titleText.Length > 0) RetryCurrentLyrics();
         };
         Unloaded += (s, e) =>
         {
+            CancelLyricsLoad();
             _timer.Stop();
             _particle.Stop();
             // 动画中途被卸载时文字可能还藏着；恢复可见，重新上树不能缺字。
@@ -571,12 +583,22 @@ internal sealed class LyricsView : Grid
         {
             _nextPropertiesUtc = DateTime.MinValue;
             if (!_timer.IsEnabled) _timer.Start();
+            if (_lines.Count == 0 && _titleText.Length > 0) RetryCurrentLyrics();
             return;
         }
 
+        CancelLyricsLoad();
         _timer.Stop();
         _particle.Stop();
         _current.Visibility = Visibility.Visible;
+    }
+
+    void CancelLyricsLoad()
+    {
+        _lyricsGeneration++;
+        // 旧代返回会被丢弃，必须同时结束忙态；已有歌词仍然可用，不必强制重新请求。
+        if (_sourceState.CancelLoading())
+            _status.Text = _sourceState.Describe(DateTime.UtcNow, TimeSpan.FromDays(1));
     }
 
     TextBlock MakeText(double size, double alpha, bool bold) => new()
@@ -758,6 +780,7 @@ internal sealed class LyricsView : Grid
         _lyricsKey = key;
         _lyricsGeneration++;
         _lines = new List<LyricLine>();
+        _sourceState.Clear();
         _lyricsDuration = 0;
         _loadAttempts = 0;
         _failedKey = "";
@@ -769,6 +792,19 @@ internal sealed class LyricsView : Grid
         if (string.IsNullOrWhiteSpace(title)) return;
 
         _ = LoadLyricsAsync(key, title, artist, _lyricsGeneration);
+    }
+
+    bool RetryCurrentLyrics()
+    {
+        if (_disposed || !IsVisible) return false;
+        _smtcRetryUtc = DateTime.MinValue;
+        _nextPropertiesUtc = DateTime.MinValue;
+        _loadAttempts = 0;
+        _failedKey = "";
+        if (!string.IsNullOrWhiteSpace(_titleText))
+            _ = LoadLyricsAsync(_lyricsKey, _titleText, _artistText, ++_lyricsGeneration);
+        else Tick();
+        return true;
     }
 
     void MaybeRetryLyrics()
@@ -1070,6 +1106,8 @@ internal sealed class LyricsView : Grid
 
     async Task LoadLyricsAsync(string key, string title, string artist, int generation)
     {
+        _sourceState.Begin();
+        _status.Text = _sourceState.Describe(DateTime.UtcNow, TimeSpan.FromDays(1));
         try
         {
             string source = (_extras.Source ?? "Auto").Trim();
@@ -1276,11 +1314,12 @@ internal sealed class LyricsView : Grid
         _loadAttempts = 0;
         _failedKey = "";
         _lines = lines;
+        _sourceState.Succeed(DateTime.UtcNow);
         _lyricsDuration = duration;
         _lineIndex = -2;
         _particle.Reset();
         _current.Visibility = Visibility.Visible;
-        SetStatus(status, "");
+        _status.Text = _sourceState.Describe(DateTime.UtcNow, TimeSpan.FromDays(1)) + " · " + status;
     }
 
     void ScheduleRetry(string key, TimeSpan suggested)
@@ -1410,7 +1449,16 @@ internal sealed class LyricsView : Grid
 
     void SetStatus(string status, string title)
     {
-        if (_status is not null) _status.Text = status ?? "";
+        if (_status is not null)
+        {
+            string message = status ?? "";
+            bool waiting = message.Contains("未检测") || message.Contains("无播放会话");
+            bool loading = message.StartsWith("正在", StringComparison.Ordinal);
+            if (loading) _sourceState.Begin();
+            else if (!waiting) _sourceState.Fail(message);
+            _status.Text = waiting ? "等待 · " + message
+                : _sourceState.Describe(DateTime.UtcNow, TimeSpan.FromDays(1)) + (loading ? " · " + message : "");
+        }
         if (!string.IsNullOrWhiteSpace(title) && _title is not null) _title.Text = title;
     }
 

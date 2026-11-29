@@ -73,6 +73,10 @@ public partial class OverlayWindow : Window
         }
     }
 
+    internal Func<int, int, Point> LayoutSnap { get; set; }
+    bool _layoutEditing;
+    FrameworkElement _layoutChrome;
+    bool _surfaceHitTest;
     bool _dragging;
     bool _dragEnabled = true;
     Func<IDataObject, bool> _canDrop;
@@ -718,7 +722,7 @@ public partial class OverlayWindow : Window
         nint ex = Native.GetExStyle(hwnd);
         // 交互卡片（按钮 / 输入框）即使在锁定状态下也不开 WS_EX_TRANSPARENT，
         // 否则鼠标事件永远到不了卡片里的控件；代价是它会挡住身下的桌面点击。
-        bool clickThrough = _settings.Overlay.Locked && !_commandMode && !_interactive;
+        bool clickThrough = !_layoutEditing && _settings.Overlay.Locked && !_commandMode && !_interactive;
         if (clickThrough)
             ex |= Native.WsExTransparent | Native.WsExNoActivate | Native.WsExToolWindow;
         else
@@ -930,8 +934,8 @@ public partial class OverlayWindow : Window
     protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e)
     {
         base.OnMouseLeftButtonDown(e);
-        if (_settings.Overlay.Locked || _commandMode) return;
-        if (!_dragEnabled) return;
+        if (!_layoutEditing && (_settings.Overlay.Locked || _commandMode)) return;
+        if (!_layoutEditing && !_dragEnabled) return;
         if (e.ClickCount > 1) return;
 
         _dragging = true;
@@ -963,6 +967,48 @@ public partial class OverlayWindow : Window
         StartDragPoll();
         CaptureMouse();
         e.Handled = true;
+    }
+
+    internal void SetLayoutEditing(bool editing)
+    {
+        if (_layoutEditing == editing) return;
+        if (!editing && _dragging)
+        {
+            _dragging = false;
+            StopDragPoll();
+            if (IsMouseCaptured) ReleaseMouseCapture();
+        }
+        _layoutEditing = editing;
+        if (Content is Grid root)
+        {
+            if (editing)
+            {
+                _surfaceHitTest = Surface.IsHitTestVisible;
+                Surface.IsHitTestVisible = false;
+                _layoutChrome = new LayoutChrome(ThemeResolver.Resolve(_settings.Style).Accent);
+                root.Children.Add(_layoutChrome);
+            }
+            else
+            {
+                if (_layoutChrome is not null) root.Children.Remove(_layoutChrome);
+                _layoutChrome = null;
+                Surface.IsHitTestVisible = _surfaceHitTest;
+            }
+        }
+        UpdateClickThrough();
+    }
+
+    sealed class LayoutChrome : FrameworkElement
+    {
+        readonly Brush _brush;
+        internal LayoutChrome(Color color) { _brush = new SolidColorBrush(color); Cursor = Cursors.SizeAll; }
+        protected override void OnRender(DrawingContext dc)
+        {
+            dc.DrawRectangle(Brushes.Transparent, new Pen(_brush, 2), new Rect(1, 1, Math.Max(0, ActualWidth - 2), Math.Max(0, ActualHeight - 2)));
+            foreach (double x in new[] { 1.0, Math.Max(1, ActualWidth - 9) })
+                foreach (double y in new[] { 1.0, Math.Max(1, ActualHeight - 9) })
+                    dc.DrawRectangle(_brush, null, new Rect(x, y, 8, 8));
+        }
     }
 
     void StartDragPoll()
@@ -1009,6 +1055,9 @@ public partial class OverlayWindow : Window
         int dy = cursor.Y - (int)Math.Round(_dragStartScreen.Y);
         _dragTargetPhysX = _dragStartPhysX + dx;
         _dragTargetPhysY = _dragStartPhysY + dy;
+        SnapLayoutTarget();
+        dx = _dragTargetPhysX - _dragStartPhysX;
+        dy = _dragTargetPhysY - _dragStartPhysY;
         SetPhysicalPosition(_dragTargetPhysX, _dragTargetPhysY);
 
         Action<int, int> handler = Dragging;
@@ -1100,6 +1149,25 @@ public partial class OverlayWindow : Window
         _dragTargetPhysY = _dragStartPhysY + dy;
     }
 
+    void SnapLayoutTarget()
+    {
+        if (!_layoutEditing) return;
+        if (LayoutSnap is not null)
+        {
+            Point target = LayoutSnap(_dragTargetPhysX, _dragTargetPhysY);
+            _dragTargetPhysX = (int)Math.Round(target.X);
+            _dragTargetPhysY = (int)Math.Round(target.Y);
+            return;
+        }
+        ScreenInfo screen = ScreenGeometry.ForPoint(_dragTargetPhysX, _dragTargetPhysY);
+        if (screen is null) return;
+        Point snapped = LayoutEditGeometry.Snap(new Point((_dragTargetPhysX - screen.WorkLeft) / screen.ScaleX,
+            (_dragTargetPhysY - screen.WorkTop) / screen.ScaleY), new Size(ActualWidth, ActualHeight),
+            new Size(screen.WorkWidth / screen.ScaleX, screen.WorkHeight / screen.ScaleY));
+        _dragTargetPhysX = screen.WorkLeft + (int)Math.Round(snapped.X * screen.ScaleX);
+        _dragTargetPhysY = screen.WorkTop + (int)Math.Round(snapped.Y * screen.ScaleY);
+    }
+
     void FinishDrag()
     {
         _dragging = false;
@@ -1109,6 +1177,7 @@ public partial class OverlayWindow : Window
         // 预览可能因跨 DPI 丢了最后一段 MouseMove；以松手瞬间的真实光标为准，
         // 否则会把中途的旧 target 当成落点，表现为“到交界处大小/位置错了”。
         SyncDragTargetToCursor();
+        SnapLayoutTarget();
 
         int physX = _dragTargetPhysX;
         int physY = _dragTargetPhysY;

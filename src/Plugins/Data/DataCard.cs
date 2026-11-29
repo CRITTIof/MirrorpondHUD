@@ -110,7 +110,7 @@ public sealed class DataCard : RichCardModuleBase, ICardSettingsModule, ICardEdi
         CardSettings config = context?.Config;
         DataExtras extras = ExtrasOf(config);
         return new DataGaugeView(settings, context?.Host, context?.Snapshot,
-                                 extras.DisplayKind, extras.DisplayShape, extras.Items);
+                                 extras.DisplayKind, extras.DisplayShape, extras.Items, config?.Id);
     }
 
     /// <summary>宿主隐藏 / 显示卡片时转给视图：隐藏后停表，不再每 250ms 读快照。</summary>
@@ -140,6 +140,12 @@ public sealed class DataCard : RichCardModuleBase, ICardSettingsModule, ICardEdi
     {
         DataExtras extras = ExtrasOf(config);
         var form = new CardSettingsForm();
+        var retry = new CardButton("重新读取采样");
+        retry.ApplyStyle(settings?.Style, settings?.Overlay?.CornerRadius ?? 10);
+        form.AddRow("手动重试", retry, "仪表自动跟随系统采样；设备不可用时请检查数据源设置。");
+        var retryState = form.AddDescription("");
+        retry.Click += (sender, e) => retryState.Text = CardSourceState.RequestRetry(config?.Id)
+            ? "已重新读取当前采样，请查看卡片状态。" : "展示卡当前未运行或正在刷新，请显示卡片后稍候再试。";
 
         CardSelect kindSelect = form.AddSelect("显示类型", KindLabels);
         CardSelect shapeSelect = form.AddSelect("几何形态", ShapeLabels);

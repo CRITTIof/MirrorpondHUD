@@ -68,7 +68,7 @@ internal sealed class CardHost : ICardHost, ICardMetricsHost
 
     public bool DeleteState(string fileName) => CardStateStore.Delete(CardId, fileName);
 
-    public bool SaveSettings() => ConfigStore.Save(_owner.CurrentSettings);
+    public bool SaveSettings() => _owner.SaveCardSettings();
 
     public void RefreshContentSignature() => _owner.RefreshContentSignature(Config);
 

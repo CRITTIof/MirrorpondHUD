@@ -76,6 +76,24 @@ public sealed class HotkeyManager : IDisposable
     readonly Dictionary<string, int> _keyToId = new(StringComparer.Ordinal);
     readonly Dictionary<string, int> _actionToId = new(StringComparer.OrdinalIgnoreCase);
     readonly HashSet<int> _suspendedIds = new();
+    // 注册成功而注销失败的编号仍归本窗口所有；必须保留身份，直到后续重试或窗口销毁。
+    readonly HashSet<int> _pendingReleaseIds = new();
+    internal Func<IntPtr, int, bool> UnregisterOverride { get; set; }
+    internal int PendingReleaseCount => _pendingReleaseIds.Count;
+
+    bool TryUnregister(int id) => UnregisterOverride is null
+        ? UnregisterHotKey(_window.Handle, id) : UnregisterOverride(_window.Handle, id);
+
+    bool RetryPendingReleases()
+    {
+        foreach (int id in new List<int>(_pendingReleaseIds))
+        {
+            if (!TryUnregister(id)) continue;
+            _pendingReleaseIds.Remove(id);
+            ReleaseId(id);
+        }
+        return _pendingReleaseIds.Count == 0;
+    }
     bool _suspended;
 
     /// <summary>RegisterHotKey 的应用 id 合法上界；0xC000 以上由 GlobalAddAtom 占用。</summary>
@@ -90,6 +108,7 @@ public sealed class HotkeyManager : IDisposable
     /// </summary>
     readonly Stack<int> _freeIds = new();
 
+    static HotkeyManager _current;
     HotkeyWindow _window;
     bool _disposed;
 
@@ -98,6 +117,7 @@ public sealed class HotkeyManager : IDisposable
     public HotkeyManager()
     {
         _window = new HotkeyWindow();
+        _current = this;
         _window.Hotkey += OnHotkeyMessage;
         Log.Info($"热键宿主窗口已创建 handle={_window.Handle}");
     }
@@ -132,16 +152,17 @@ public sealed class HotkeyManager : IDisposable
     /// <summary>保留动作映射并释放系统组合键，让设置中的编辑和热键录制正常接收输入。</summary>
     internal bool SetSuspended(bool suspended)
     {
-        if (_disposed || _window is null || _suspended == suspended) return true;
+        if (_disposed || _window is null) return true;
+        bool ok = RetryPendingReleases();
+        if (_suspended == suspended) return ok;
         _suspended = suspended;
-        bool ok = true;
         foreach (var binding in _idToKey)
         {
             int id = binding.Key;
             if (suspended)
             {
                 if (_suspendedIds.Contains(id)) continue;
-                if (UnregisterHotKey(_window.Handle, id)) _suspendedIds.Add(id);
+                if (TryUnregister(id)) _suspendedIds.Add(id);
                 else
                 {
                     Log.Warn($"暂停热键失败（id={id}）err={Marshal.GetLastWin32Error()}，动作仍被前台门禁禁用");
@@ -183,9 +204,10 @@ public sealed class HotkeyManager : IDisposable
         {
             int recycled = _freeIds.Pop();
             // 防御：池里若混进仍在使用的 id（重复归还 / 池未清空），宁可丢弃也不能让两个动作共用。
-            if (!_idToActions.ContainsKey(recycled) && !_idToKey.ContainsKey(recycled)) return recycled;
+            if (!_idToActions.ContainsKey(recycled) && !_idToKey.ContainsKey(recycled) && !_pendingReleaseIds.Contains(recycled)) return recycled;
         }
 
+        while (_nextId <= MaxHotkeyId && _pendingReleaseIds.Contains(_nextId)) _nextId++;
         if (_nextId > MaxHotkeyId) return 0;
         return _nextId++;
     }
@@ -207,6 +229,7 @@ public sealed class HotkeyManager : IDisposable
     public bool Register(string action, string combination)
     {
         if (_disposed || _window is null || string.IsNullOrEmpty(action)) return false;
+        RetryPendingReleases();
 
         if (string.IsNullOrWhiteSpace(combination))
         {
@@ -234,7 +257,7 @@ public sealed class HotkeyManager : IDisposable
                 _suspendedIds.Remove(existingId);
                 if (_suspended)
                 {
-                    if (!UnregisterHotKey(_window.Handle, existingId))
+                    if (!TryUnregister(existingId))
                     {
                         Log.Warn($"共享热键校验后释放失败（id={existingId}）err={Marshal.GetLastWin32Error()}，保留原动作绑定");
                         return false;
@@ -286,9 +309,10 @@ public sealed class HotkeyManager : IDisposable
         }
 
         // 暂停期间改键也必须先验证可用，成功后立即释放；冲突时保留旧绑定和回退策略。
-        if (_suspended && !UnregisterHotKey(_window.Handle, newId))
+        if (_suspended && !TryUnregister(newId))
         {
-            Log.Warn($"热键校验后释放失败（id={newId}）err={Marshal.GetLastWin32Error()}，保留原绑定且该 id 不复用");
+            _pendingReleaseIds.Add(newId);
+            Log.Warn($"热键校验后释放失败（id={newId}）err={Marshal.GetLastWin32Error()}，保留原绑定并登记稍后重试释放");
             return false;
         }
 
@@ -313,7 +337,7 @@ public sealed class HotkeyManager : IDisposable
         _idToActions.Remove(id);
         if (_window is not null)
         {
-            if (_suspendedIds.Remove(id) || UnregisterHotKey(_window.Handle, id))
+            if (_suspendedIds.Remove(id) || TryUnregister(id))
             {
                 // S-13：注销成功的 id 立刻回池，下一次改键复用而不是继续自增。
                 ReleaseId(id);
@@ -322,7 +346,8 @@ public sealed class HotkeyManager : IDisposable
             {
                 // 注销失败时 id 可能仍被 OS 占着：不回池，避免下次注册到同一个 id 后
                 // 两个动作互相顶掉。窗口销毁时 OS 会兜底回收。
-                Log.Warn($"注销热键失败（id={id}）err={Marshal.GetLastWin32Error()}，该 id 不复用");
+                _pendingReleaseIds.Add(id);
+                Log.Warn($"注销热键失败（id={id}）err={Marshal.GetLastWin32Error()}，已登记稍后重试释放");
             }
         }
 
@@ -351,8 +376,9 @@ public sealed class HotkeyManager : IDisposable
         {
             if (_suspendedIds.Contains(id)) continue;
             // UnregisterHotKey 返回 BOOL 而不是抛异常，catch 在这里本来就兜不住（G-18）。
-            if (!UnregisterHotKey(_window.Handle, id))
+            if (!TryUnregister(id))
             {
+                _pendingReleaseIds.Add(id);
                 failed++;
                 lastError = Marshal.GetLastWin32Error();
             }
@@ -360,7 +386,7 @@ public sealed class HotkeyManager : IDisposable
 
         if (failed > 0)
         {
-            Log.Warn($"批量注销热键有 {failed} 个失败（err={lastError}），这些 id 不再回收；窗口销毁时由系统兜底");
+            Log.Warn($"批量注销热键有 {failed} 个失败（err={lastError}），已登记稍后重试；窗口销毁时由系统兜底");
         }
 
         _idToActions.Clear();
@@ -368,6 +394,7 @@ public sealed class HotkeyManager : IDisposable
         _keyToId.Clear();
         _actionToId.Clear();
         _suspendedIds.Clear();
+        RetryPendingReleases();
 
         // S-13：全部注销后 id 空间回到起点。id 复用理论上可能残留旧的 WM_HOTKEY，
         // 但注册 / 注销都在同一条 UI 线程的消息泵里，残留消息最多早于新注册一拍，
@@ -382,13 +409,13 @@ public sealed class HotkeyManager : IDisposable
         vk = 0;
         if (string.IsNullOrWhiteSpace(combination)) return false;
 
-        string[] parts = combination.Split(new[] { '+' }, StringSplitOptions.RemoveEmptyEntries);
+        string[] parts = combination.Split('+');
         if (parts.Length == 0) return false;
 
         for (int i = 0; i < parts.Length; i++)
         {
             string part = parts[i].Trim();
-            if (part.Length == 0) continue;
+            if (part.Length == 0) return false;
 
             string lower = part.ToLowerInvariant();
             if (lower == "ctrl" || lower == "control") { modifiers |= ModCtrl; continue; }
@@ -396,7 +423,7 @@ public sealed class HotkeyManager : IDisposable
             if (lower == "shift") { modifiers |= ModShift; continue; }
             if (lower == "win" || lower == "windows") { modifiers |= ModWin; continue; }
 
-            if (!Enum.TryParse(part, true, out Key key)) return false;
+            if (vk != 0 || !Enum.TryParse(part, true, out Key key) || !Enum.IsDefined(key) || IsModifierKey(key)) return false;
             vk = (uint)KeyInterop.VirtualKeyFromKey(key);
             if (vk == 0) return false;
         }
@@ -406,6 +433,31 @@ public sealed class HotkeyManager : IDisposable
         if (modifiers == 0 && (vk < 0x70 || vk > 0x87)) return false;
 
         return vk != 0;
+    }
+
+    /// <summary>临时注册后立即释放；已由本应用持有的组合键直接视为可用。</summary>
+    internal static bool CheckAvailable(string combination)
+    {
+        if (!TryParse(combination, out uint mods, out uint vk)) return false;
+        HotkeyManager current = _current;
+        if (current is null || current._disposed || current._window is null) return true;
+        current.RetryPendingReleases();
+        if (current._keyToId.TryGetValue(KeyOf(mods, vk), out int existing) && !current._suspendedIds.Contains(existing)) return true;
+        int id = current.TakeId();
+        if (id == 0) return false;
+        if (!RegisterHotKey(current._window.Handle, id, mods | ModNoRepeat, vk))
+        {
+            current.ReleaseId(id);
+            return false;
+        }
+        if (current.TryUnregister(id))
+        {
+            current.ReleaseId(id);
+            return true;
+        }
+        current._pendingReleaseIds.Add(id);
+        Log.Warn($"热键可用性检查后释放失败（id={id}），已登记稍后重试");
+        return false;
     }
 
     static string KeyOf(uint modifiers, uint vk) => $"{modifiers:X4}:{vk:X4}";
@@ -445,6 +497,8 @@ public sealed class HotkeyManager : IDisposable
             _window = null;
             SafeRelease.Run(() => window.Hotkey -= OnHotkeyMessage, "热键事件退订");
             SafeRelease.Run(window.Destroy, "热键宿主窗口");
+            _pendingReleaseIds.Clear();
         }
+        if (ReferenceEquals(_current, this)) _current = null;
     }
 }

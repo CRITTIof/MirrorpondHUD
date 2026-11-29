@@ -176,6 +176,7 @@
 | `CardTimelineTone` | `CardTreeTimeline.cs:483` | 时间线语气色 | — | 🟡 | 保留 |
 | `CardStatus` | `CardStatus.cs:27` | 卡片状态行：就绪/忙碌/进度/错误 + 图标 | `SetText`、`SetBusy`、`SetProgress`、`Kind`、`ShowIcon`、`TextFont` | 🟢 | 优先复用 |
 | `CardStatusKind` | `CardStatus.cs:10` | 状态类型枚举 | `Normal`/`Busy`/`Info`/`Success`/`Warning`/`Error` | 🟢 | 优先复用 |
+| `CardSourceState` | `CardSourceState.cs:7` | 来源新鲜度与设置页重试路由，不持有结果 | `Begin`、`Succeed`、`Fail`、`Clear`、`CancelLoading`、`Describe`、`UpdatedUtc`、`HasResult`、`RegisterRetry`、`RequestRetry` | 🟢 | 失败保留调用方旧结果；隐藏取消加载时调用 `CancelLoading`，重试按稳定卡片 ID 路由 |
 | `CardList` | `CardList.cs:20` | 列表：空态、磁贴模式、选中、激活 | `ItemsSource`、`ItemTemplate`、`SetViewMode(tiles)`、`SetEmptyText`、`ItemActivated`、`SelectionChanged`、`ScrollToEnd` | 🟢 | 优先复用 |
 | `CardIcon` | `CardIcon.cs:17` | 主题化图标（Lucide，字体族随主题） | `Icon`、`Size` | 🟢 | 优先复用（不要直接 new `TextBlock` 设字体） |
 
@@ -239,7 +240,8 @@
 
 | 类型 | 文件:行 | 用途 | 关键成员 | 状态 | 结论 |
 | --- | --- | --- | --- | --- | --- |
-| `CliEntryPanel` | `CliUi.cs:198` | CLI 面板里的一条记录（命令行 / 一轮问答） | `Alpha`、内容与状态方法 | 🟢 | 优先复用（命令行/对话卡） |
+| `CliEntryPanel` | `CliUi.cs:198` | CLI 面板里的一条记录（命令行 / 一轮问答） | `Alpha`、`AddText`、`AddMarkdown`、状态方法 | 🟢 | 优先复用（命令行/对话卡） |
+| `MarkdownView` | `MarkdownView.cs:17` | 原生只读 Markdown 文档，支持选择、代码复制和主题更新 | `Text`、`ApplyStyle`、继承的 `Document` / `Selection` | 🟢 | AI 回复用 `CliEntryPanel.AddMarkdown`；命令输出用 `AddText`；不加载 HTML 与远程图片 |
 | `CliPanelView` | `CliUi.cs:502` | CLI 面板基类（输入区、记录列表、滚动与平滑光标） | 子类化使用；`ICliFocusTarget` | 🟢 | 优先复用 |
 | `ICliFocusTarget` | `CliUi.cs:80` | 面板获取/交还键盘焦点的契约 | `FocusInput` 等 | 🟢 | 契约，勿改形状 |
 | `CliScrollBars` | `CliUi.cs:97` | CLI 滚动条样式工厂（含 `Mode` 全局态） | `For(thumb, hot)`、`Apply(host, thumb, hot)`、`Mode` | 🟢 | 优先复用 |

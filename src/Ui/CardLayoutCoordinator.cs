@@ -117,7 +117,14 @@ internal sealed class CardLayoutCoordinator
         // 用最近一次布局的整叠宽度重算右边缘，避免松手后按旧坐标回跳。
         if (slot is not null && string.Equals(resolvedAlign, "Right", StringComparison.OrdinalIgnoreCase))
             _rightEdge = _settings().Overlay.X + _stackWidth;
-        _lastAnchorX = _settings().Overlay.X;
+        // 布局编辑退出可能先恢复旧锚点；无具体拖动卡片时必须废弃预览期间的右边缘缓存。
+        if (slot is null)
+        {
+            _rightEdge = 0;
+            _lastAnchorX = double.NaN;
+            _knownX.Clear();
+        }
+        else _lastAnchorX = _settings().Overlay.X;
         LayoutCore(true, null, false);
     }
 
