@@ -53,6 +53,7 @@ public sealed class OverlayController : IDisposable
         public Settings Settings => _owner._settings;
         public IList<CardSlot> Cards => _owner._cards;
         public bool TrayVisible => _owner._tray is not null && _owner._tray.Visible;
+        public bool SettingsForeground => HotkeyRouter.IsSettingsForeground(_owner._settingsWindow);
 
         public void ToggleVisibility() => _owner.ToggleVisibility();
         public void ShowSettings() => _owner.ShowSettings();
@@ -865,6 +866,8 @@ public sealed class OverlayController : IDisposable
             // 2.52.0：设置窗可见期间给后台取样泵降载。挂在这里而不是 ShowSettings 末尾：
             // 窗口隐藏（关闭走的是隐藏而不是销毁）时也要能收到通知，否则泵会一直停在低频。
             _settingsWindow.IsVisibleChanged += (s, e) => SyncSettingsLoadShed();
+            _settingsWindow.Activated += (s, e) => _hotkeyRouter?.RefreshForeground();
+            _settingsWindow.Deactivated += (s, e) => _hotkeyRouter?.RefreshForeground();
             // 2.53.0：移动 / 改尺寸都要重算遮挡；设置窗可以拖到卡片上，也可以只遮住一部分卡片。
             _settingsWindow.LocationChanged += (s, e) => UpdateSettingsOccluder();
             _settingsWindow.SizeChanged += (s, e) => UpdateSettingsOccluder();
@@ -905,6 +908,7 @@ public sealed class OverlayController : IDisposable
     /// </summary>
     void SyncSettingsLoadShed()
     {
+        _hotkeyRouter?.WatchSettingsForeground(_settingsWindow is not null && _settingsWindow.IsVisible);
         if (_settingsWindow is null || !_settingsWindow.IsVisible)
         {
             // Exit 会连这个原因登记的遮挡矩形一起丢掉：设置窗关掉后不能留下「幽灵遮挡」，

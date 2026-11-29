@@ -185,7 +185,7 @@ internal sealed class CommandView : CliPanelView
         _command.Normalize();
 
         SetPrompt(">");
-        DisableIme();          // 命令要发给 shell，回车不能被输入法吃掉
+        if (_command.DisableIme) DisableIme();
         RefreshHeader();
         SetStatus(IdleHint(), false);
     }

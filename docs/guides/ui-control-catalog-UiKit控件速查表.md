@@ -211,6 +211,8 @@
 | `CardTextStyle` | `CardTextStyle.cs:15` | 文本样式套用：描边 / 富文本 / 元素字体 | `ApplyOutline`、`ApplyRichText`、`ApplyToElement` | 🟢 | 优先复用 |
 | `CardFormat` | `CardFormat.cs:16` | 数值/时间格式化唯一入口 | `Number`、`Clock`、`IsFinite`、`DefaultNumber` | 🟢 | **优先复用**（不要各写 `ToString("0.##")`） |
 
+> 粒子聚字只校验目标中心位于字形填充内，运动轨迹允许经过文字外；不要给粒子层添加整字形的 `Clip` 或 `OpacityMask`。
+
 ## 8. 媒体
 
 | 类型 | 文件:行 | 用途 | 关键成员 | 状态 | 结论 |

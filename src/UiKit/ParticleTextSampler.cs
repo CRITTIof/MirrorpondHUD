@@ -30,7 +30,7 @@ public sealed class ParticleTextSampler
     /// <summary>候选点复用缓冲（P2-3）：每句 70KB 的 List 分配没必要。</summary>
     readonly List<Point> _candidates = new();
 
-    // 目标中心落在墨迹里仍不足以容纳整个粒子；绘制时必须再按真实字形裁切。
+    // 仅用于校验目标中心；运动轨迹允许经过字形外，不裁切粒子绘制。
     internal Geometry InkGeometry { get; private set; }
 
     /// <summary>
@@ -133,7 +133,9 @@ public sealed class ParticleTextSampler
                 for (int x = 0; x < pixelWidth && _candidates.Count < MaxCandidatePoints; x += sampleStep)
                 {
                     if (_pixels[row + x * 4 + 3] <= AlphaThreshold) continue;
-                    _candidates.Add(new Point((x + 0.5) / scale, (y + 0.5) / scale));
+                    var point = new Point((x + 0.5) / scale, (y + 0.5) / scale);
+                    // 栅格覆盖率不能证明像素中心位于笔画内，须以真实字形再核验。
+                    if (inkGeometry.FillContains(point, 0.001, ToleranceType.Absolute)) _candidates.Add(point);
                 }
             }
 
@@ -159,6 +161,24 @@ public sealed class ParticleTextSampler
             Log.Warn($"粒子聚字采样失败: {ex.Message}");
             return false;
         }
+    }
+
+    /// <summary>宿主混排采样沿同一绘制树校验目标中心，保留局部平移与可见区域裁剪。</summary>
+    internal static bool ContainsInk(Drawing drawing, Point point)
+    {
+        if (drawing is GeometryDrawing ink)
+            return ink.Brush is not null && ink.Geometry is not null
+                && ink.Geometry.FillContains(point, 0.001, ToleranceType.Absolute);
+        if (drawing is not DrawingGroup group) return false;
+        Matrix transform = group.Transform?.Value ?? Matrix.Identity;
+        if (!transform.HasInverse) return false;
+        transform.Invert();
+        Point local = transform.Transform(point);
+        if (group.ClipGeometry is not null
+            && !group.ClipGeometry.FillContains(local, 0.001, ToleranceType.Absolute)) return false;
+        foreach (Drawing child in group.Children)
+            if (ContainsInk(child, local)) return true;
+        return false;
     }
 
     void EnsureBitmap(int pixelWidth, int pixelHeight, double scale)

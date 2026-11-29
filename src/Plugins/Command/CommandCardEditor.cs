@@ -130,6 +130,17 @@ internal static class CommandCardEditor
 
         root.Children.Add(Row("工作目录", dirRow));
 
+        var disableIme = new CardToggle("禁用中文输入法") { IsChecked = command.DisableIme };
+        var imeRow = new CardFormRow("输入法", disableIme,
+            new SettingsFormProfile { LabelWidth = LabelWidth, UseHostStyles = true });
+        // 设置页的字体与前景交给动态资源，避免卡片配色盖住当前明暗主题。
+        disableIme.ClearValue(Control.ForegroundProperty);
+        disableIme.ClearValue(Control.FontFamilyProperty);
+        disableIme.ClearValue(Control.FontSizeProperty);
+        disableIme.Checked += (s, e) => { command.DisableIme = true; commit(); };
+        disableIme.Unchecked += (s, e) => { command.DisableIme = false; commit(); };
+        root.Children.Add(imeRow);
+
         // ---------- 返回内容上限 ----------
         var maxLines = NumberBox(command.MaxLines.ToString("0"), 60,
             "单条命令的输出超过这个行数就只留最后几行；面板本身可以滚动，这个值只是兜底上限");

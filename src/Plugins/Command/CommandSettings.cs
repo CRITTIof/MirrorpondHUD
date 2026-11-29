@@ -12,6 +12,8 @@ public sealed class CommandSettings
     public string CustomShell = "cmd.exe /c {cmd}";
     /// <summary>工作目录；空 = 用户主目录。</summary>
     public string WorkingDirectory = "";
+    /// <summary>禁用输入法；默认允许中文路径和参数。</summary>
+    public bool DisableIme = false;
     /// <summary>超长单行截断开关。默认关（换行比截断更可读），开启后仍按 MaxLineChars 截断。</summary>
     public bool Truncate = false;
     /// <summary>截断后单行保留的字符数（只在 Truncate 为 true 时生效）。</summary>
@@ -25,6 +27,7 @@ public sealed class CommandSettings
         Shell = Shell,
         CustomShell = CustomShell,
         WorkingDirectory = WorkingDirectory,
+        DisableIme = DisableIme,
         Truncate = Truncate,
         MaxLineChars = MaxLineChars,
         MaxLines = MaxLines,

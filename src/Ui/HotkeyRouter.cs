@@ -1,5 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.Windows;
+using System.Windows.Interop;
+using System.Windows.Threading;
 using MirrorpondHUD.Cards;
 using MirrorpondHUD.Core;
 
@@ -11,6 +14,7 @@ internal interface IHotkeyHost
     Settings Settings { get; }
     IList<CardSlot> Cards { get; }
     bool TrayVisible { get; }
+    bool SettingsForeground { get; }
 
     void ToggleVisibility();
     void ShowSettings();
@@ -45,6 +49,7 @@ internal sealed class HotkeyRouter : IDisposable
 
     readonly HotkeyManager _manager;
     readonly IHotkeyHost _host;
+    DispatcherTimer _foregroundTimer;
 
     // 每个动作「上一次真正生效」的组合键。注册失败时用它把设置恢复成旧键，
     // 保证 UI 显示的热键和实际生效的热键一致（2.13.4 审阅文档第 2 节）。
@@ -308,8 +313,35 @@ internal sealed class HotkeyRouter : IDisposable
             ? $"{requested}（注册失败，仍使用 {bound.Effective}）"
             : $"{requested}（注册失败，本次未生效）";
 
+    internal void WatchSettingsForeground(bool visible)
+    {
+        if (visible)
+        {
+            if (_foregroundTimer is null)
+            {
+                // owned 原生弹窗切换到其它程序时，WPF owner 不会再收到 Deactivated。
+                _foregroundTimer = new DispatcherTimer(DispatcherPriority.Input)
+                { Interval = TimeSpan.FromMilliseconds(100) };
+                _foregroundTimer.Tick += (s, e) => RefreshForeground();
+            }
+            _foregroundTimer.Start();
+        }
+        else _foregroundTimer?.Stop();
+        RefreshForeground();
+    }
+
+    internal void RefreshForeground()
+    {
+        bool suspended = _host.SettingsForeground;
+        if (!_manager.SetSuspended(suspended))
+            _host.ShowBalloon("快捷键状态异常", suspended
+                ? "部分组合键未能释放，快捷键动作已暂停。详情见日志。"
+                : "部分快捷键恢复失败，请在设置中重新保存热键。详情见日志。");
+    }
+
     void OnHotkey(string action)
     {
+        if (_host.SettingsForeground) return;
         switch (action)
         {
             case HotkeyManager.ActionToggleOverlay:
@@ -333,6 +365,20 @@ internal sealed class HotkeyRouter : IDisposable
                 }
                 break;
         }
+    }
+
+    internal static bool IsSettingsForeground(Window settings)
+    {
+        if (settings is null || !settings.IsVisible) return false;
+        IntPtr settingsHandle = new WindowInteropHelper(settings).Handle;
+        if (settingsHandle == IntPtr.Zero) return false;
+        // 模态对话框会夺走 owner 的 IsActive；沿原生 owner 链涵盖取色器和文件选择器。
+        for (IntPtr foreground = Native.GetForegroundWindow(); foreground != IntPtr.Zero;
+             foreground = Native.GetWindow(foreground, 4))
+        {
+            if (foreground == settingsHandle) return true;
+        }
+        return false;
     }
 
     /// <summary>把卡片模块的通用热键转发给每张同类卡片的富内容。</summary>
@@ -365,6 +411,7 @@ internal sealed class HotkeyRouter : IDisposable
 
     public void Dispose()
     {
+        _foregroundTimer?.Stop();
         if (_manager is not null) _manager.HotkeyPressed -= OnHotkey;
     }
 }

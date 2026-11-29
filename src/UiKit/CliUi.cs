@@ -838,8 +838,7 @@ public abstract class CliPanelView : Grid, ICliFocusTarget
     protected void SetPrompt(string text) => _prompt.Text = string.IsNullOrEmpty(text) ? ">" : text;
 
     /// <summary>
-    /// 关掉输入法：命令行的输入是要喂给 shell 的，中文输入法开着的话回车只会确认候选词、
-    /// 命令根本发不出去（旧实现也是这么处理的）。AI 对话面板保留输入法，那边要打中文。
+    /// 按命令行卡片的显式选项关闭输入法；默认保留中文输入。
     /// </summary>
     protected void DisableIme() => InputMethod.SetIsInputMethodEnabled(Input, false);
 
@@ -909,6 +908,8 @@ public abstract class CliPanelView : Grid, ICliFocusTarget
 
     void OnInputPreviewKeyDown(object sender, KeyEventArgs e)
     {
+        // 输入法确认候选及翻页按键由系统处理，不触发提交、关闭或历史召回。
+        if (e.Key == Key.ImeProcessed) return;
         if (HandleInputKey(e)) return;
 
         if (e.Key == Key.Escape)

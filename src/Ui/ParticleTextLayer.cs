@@ -178,7 +178,7 @@ internal sealed class ParticleTextLayer : FrameworkElement
     public ParticleTextLayer()
     {
         IsHitTestVisible = false;
-        // 窗口负责卡片外框，粒子字形由与采样同源的 OpacityMask 裁切。
+        // 窗口负责卡片外框；粒子只限制目标中心，运动途中可经过文字外的空白。
         ClipToBounds = false;
         Visibility = Visibility.Collapsed;
         SnapsToDevicePixels = false;
@@ -253,7 +253,6 @@ internal sealed class ParticleTextLayer : FrameworkElement
         _playing = false;
         CancelFade();
         _count = 0;
-        OpacityMask = null;
 
         Visibility = Visibility.Collapsed;
         _canvas?.ClearHiddenChars();
@@ -748,19 +747,6 @@ internal sealed class ParticleTextLayer : FrameworkElement
             if (offset) dc.Pop();
         }
 
-        // 同一份字形同时用于采样和上屏遮罩，移动中的粒子也不能穿过空白或字腔。
-        // 使用绝对 DIP 映射，变化字符采样区收窄时不能把遮罩拉伸到整张卡。
-        var mask = new DrawingBrush(_sampleVisual.Drawing)
-        {
-            ViewboxUnits = BrushMappingMode.Absolute,
-            Viewbox = new Rect(0, 0, region.Width, region.Height),
-            ViewportUnits = BrushMappingMode.Absolute,
-            Viewport = region,
-            Stretch = Stretch.Fill
-        };
-        mask.Freeze();
-        OpacityMask = mask;
-
         // 区域像素尺寸同样多采 1 像素：区域边界向上取整后，最右 / 最下的字形不落在位图外。
         int usedWidth = Math.Max(1, (int)Math.Ceiling(region.Width * scale) + 1);
         int usedHeight = Math.Max(1, (int)Math.Ceiling(region.Height * scale) + 1);
@@ -829,6 +815,8 @@ internal sealed class ParticleTextLayer : FrameworkElement
                              || pixels[row + stride + x * BytesPerPixel + 3] < AlphaThreshold;
                     if (!edge) continue;
 
+                    var point = new Point((x + 0.5) / scale, (y + 0.5) / scale);
+                    if (!ParticleTextSampler.ContainsInk(_sampleVisual.Drawing, point)) continue;
                     _candidates.Add(ToDip(x, y, 0.5));
                     if (_candidates.Count >= cap) break;
                 }
@@ -846,6 +834,8 @@ internal sealed class ParticleTextLayer : FrameworkElement
                 {
                     if (pixels[row + x * BytesPerPixel + 3] < AlphaThreshold) continue;
                     // step 只决定扫描密度，点仍位于被检测的像素中心。
+                    var point = new Point((x + 0.5) / scale, (y + 0.5) / scale);
+                    if (!ParticleTextSampler.ContainsInk(_sampleVisual.Drawing, point)) continue;
                     _candidates.Add(ToDip(x, y, 0.5));
                     if (_candidates.Count >= cap) break;
                 }

@@ -114,6 +114,8 @@
 - [P2 修复记录（2.13.4）](archive/reviews/2026/2.13.4-p2-fixes-P2修复记录.md)
 - [审阅意见修复记录（2.13.5）](archive/reviews/2026/2.13.5-review-fixes-2.13.4审阅修复记录.md)
 
+- [输入、粒子目标与设置前台快捷键审阅（2026-11-29）](archive/reviews/2026/2026-11-29-input-particle-hotkeys-输入粒子与热键审阅.md)
+
 ## 图片
 
 `assets/` 下是 README 与文档引用的截图。

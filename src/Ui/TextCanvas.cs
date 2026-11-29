@@ -1476,7 +1476,7 @@ public sealed class TextCanvas : FrameworkElement
     {
         if (inkOnly)
         {
-            // 采样与遮罩只含字形填充，不能把描边或文字透明度误当成笔画。
+            // 目标采样只含字形填充，不能把描边或文字透明度误当成笔画。
             dc.DrawGeometry(Brushes.White, null, ft.BuildGeometry(new Point(x, y)));
             return;
         }

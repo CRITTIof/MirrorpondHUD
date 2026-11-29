@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
 using System.Windows.Input;
@@ -74,6 +75,8 @@ public sealed class HotkeyManager : IDisposable
     readonly Dictionary<int, List<string>> _idToActions = new();
     readonly Dictionary<string, int> _keyToId = new(StringComparer.Ordinal);
     readonly Dictionary<string, int> _actionToId = new(StringComparer.OrdinalIgnoreCase);
+    readonly HashSet<int> _suspendedIds = new();
+    bool _suspended;
 
     /// <summary>RegisterHotKey 的应用 id 合法上界；0xC000 以上由 GlobalAddAtom 占用。</summary>
     const int MaxHotkeyId = 0xBFFF;
@@ -101,6 +104,7 @@ public sealed class HotkeyManager : IDisposable
 
     void OnHotkeyMessage(int id)
     {
+        if (_suspended) return;
         if (!_idToActions.TryGetValue(id, out var actions) || actions.Count == 0) return;
 
         // 复制一份：处理过程中可能有卡片被删除并重新注册热键。
@@ -124,6 +128,50 @@ public sealed class HotkeyManager : IDisposable
             }
         }
     }
+
+    /// <summary>保留动作映射并释放系统组合键，让设置中的编辑和热键录制正常接收输入。</summary>
+    internal bool SetSuspended(bool suspended)
+    {
+        if (_disposed || _window is null || _suspended == suspended) return true;
+        _suspended = suspended;
+        bool ok = true;
+        foreach (var binding in _idToKey)
+        {
+            int id = binding.Key;
+            if (suspended)
+            {
+                if (_suspendedIds.Contains(id)) continue;
+                if (UnregisterHotKey(_window.Handle, id)) _suspendedIds.Add(id);
+                else
+                {
+                    Log.Warn($"暂停热键失败（id={id}）err={Marshal.GetLastWin32Error()}，动作仍被前台门禁禁用");
+                    ok = false;
+                }
+            }
+            else if (_suspendedIds.Contains(id))
+            {
+                if (RestoreBinding(id, binding.Value)) _suspendedIds.Remove(id);
+                else ok = false;
+            }
+        }
+        return ok;
+    }
+
+    bool RestoreBinding(int id, string key)
+    {
+        string[] parts = key.Split(':');
+        uint mods = uint.Parse(parts[0], NumberStyles.HexNumber, CultureInfo.InvariantCulture);
+        uint vk = uint.Parse(parts[1], NumberStyles.HexNumber, CultureInfo.InvariantCulture);
+        if (RegisterHotKey(_window.Handle, id, mods | ModNoRepeat, vk)) return true;
+        Log.Warn($"恢复热键失败（{Format(KeyInterop.KeyFromVirtualKey((int)vk), ToModifierKeys(mods))}）err={Marshal.GetLastWin32Error()}，请在设置中重新保存热键");
+        return false;
+    }
+
+    static ModifierKeys ToModifierKeys(uint mods) =>
+        ((mods & ModCtrl) != 0 ? ModifierKeys.Control : ModifierKeys.None)
+        | ((mods & ModAlt) != 0 ? ModifierKeys.Alt : ModifierKeys.None)
+        | ((mods & ModShift) != 0 ? ModifierKeys.Shift : ModifierKeys.None)
+        | ((mods & ModWin) != 0 ? ModifierKeys.Windows : ModifierKeys.None);
 
     /// <summary>
     /// 取一个可用的热键 id：优先复用回收池；池空且仍在合法区间内才自增。
@@ -179,6 +227,21 @@ public sealed class HotkeyManager : IDisposable
 
         if (_keyToId.TryGetValue(key, out var existingId))
         {
+            // 恢复失败的逻辑绑定仍存在，重新保存时必须真实重试注册，不能报告假成功。
+            if (_suspendedIds.Contains(existingId))
+            {
+                if (!RestoreBinding(existingId, key)) return false;
+                _suspendedIds.Remove(existingId);
+                if (_suspended)
+                {
+                    if (!UnregisterHotKey(_window.Handle, existingId))
+                    {
+                        Log.Warn($"共享热键校验后释放失败（id={existingId}）err={Marshal.GetLastWin32Error()}，保留原动作绑定");
+                        return false;
+                    }
+                    _suspendedIds.Add(existingId);
+                }
+            }
             if (!_idToActions.TryGetValue(existingId, out var shared))
             {
                 shared = new List<string>();
@@ -222,9 +285,17 @@ public sealed class HotkeyManager : IDisposable
             return false;
         }
 
+        // 暂停期间改键也必须先验证可用，成功后立即释放；冲突时保留旧绑定和回退策略。
+        if (_suspended && !UnregisterHotKey(_window.Handle, newId))
+        {
+            Log.Warn($"热键校验后释放失败（id={newId}）err={Marshal.GetLastWin32Error()}，保留原绑定且该 id 不复用");
+            return false;
+        }
+
         _keyToId[key] = newId;
         _idToKey[newId] = key;
         _idToActions[newId] = new List<string> { action };
+        if (_suspended) _suspendedIds.Add(newId);
 
         if (oldId != 0 && oldId != newId) RemoveActionFromId(action, oldId);
         _actionToId[action] = newId;
@@ -242,7 +313,7 @@ public sealed class HotkeyManager : IDisposable
         _idToActions.Remove(id);
         if (_window is not null)
         {
-            if (UnregisterHotKey(_window.Handle, id))
+            if (_suspendedIds.Remove(id) || UnregisterHotKey(_window.Handle, id))
             {
                 // S-13：注销成功的 id 立刻回池，下一次改键复用而不是继续自增。
                 ReleaseId(id);
@@ -278,6 +349,7 @@ public sealed class HotkeyManager : IDisposable
         int lastError = 0;
         foreach (int id in new List<int>(_idToActions.Keys))
         {
+            if (_suspendedIds.Contains(id)) continue;
             // UnregisterHotKey 返回 BOOL 而不是抛异常，catch 在这里本来就兜不住（G-18）。
             if (!UnregisterHotKey(_window.Handle, id))
             {
@@ -295,6 +367,7 @@ public sealed class HotkeyManager : IDisposable
         _idToKey.Clear();
         _keyToId.Clear();
         _actionToId.Clear();
+        _suspendedIds.Clear();
 
         // S-13：全部注销后 id 空间回到起点。id 复用理论上可能残留旧的 WM_HOTKEY，
         // 但注册 / 注销都在同一条 UI 线程的消息泵里，残留消息最多早于新注册一拍，
