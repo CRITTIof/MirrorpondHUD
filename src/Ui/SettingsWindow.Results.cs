@@ -18,6 +18,7 @@ public partial class SettingsWindow
     bool _showingChanges;
     string _resultViewKey;
     int _searchOriginIndex;
+    bool _appearancePackExpanded;
 
     void RestoreResultControls()
     {
@@ -157,16 +158,40 @@ public partial class SettingsWindow
     int PopulateChangedResults()
     {
         List<string> changes = CurrentDraftChanges();
+        string[] packPaths = changes.Where(_appearancePackPaths.Contains).ToArray();
+        if (packPaths.Length > 0)
+        {
+            var body = new StackPanel();
+            var group = new Expander
+            {
+                Header = $"切换外观包 · {packPaths.Length} 项修改",
+                Content = body,
+                IsExpanded = _appearancePackExpanded,
+            };
+            group.SetResourceReference(StyleProperty, "SettingsSection");
+            group.Expanded += (s, e) => _appearancePackExpanded = true;
+            group.Collapsed += (s, e) => _appearancePackExpanded = false;
+            AddRestoreButton(body, packPaths);
+            // 批量字段只展示说明与恢复；原编辑行保留在外观页，避免一行跨多个分组重复借用。
+            foreach (string path in packPaths)
+            {
+                StackPanel panel = AddResultPanel(ChangedSettingTitle(path), "", parent: body);
+                AddRestoreButton(panel, new[] { path });
+            }
+            ExperienceResults.Children.Add(group);
+        }
         var shown = new HashSet<CardFormRow>();
         var currentRows = new HashSet<CardFormRow>(SearchableRows().Select(t => t.Row));
         foreach (string path in changes)
         {
+            if (_appearancePackPaths.Contains(path)) continue;
             _draftTargets.TryGetValue(path, out DraftTarget target);
             bool current = target?.Row is not null && currentRows.Contains(target.Row) && SettingsResultProjection.IsAvailable(target.Row);
             if (current)
             {
                 if (!shown.Add(target.Row)) continue;
-                string[] paths = changes.Where(p => _draftTargets.TryGetValue(p, out var other) && other.Row == target.Row).ToArray();
+                string[] paths = changes.Where(p => !_appearancePackPaths.Contains(p)
+                    && _draftTargets.TryGetValue(p, out var other) && other.Row == target.Row).ToArray();
                 AddSettingResult(target, "", paths);
             }
             else
@@ -199,7 +224,7 @@ public partial class SettingsWindow
         panel.Children.Add(button);
     }
 
-    StackPanel AddResultPanel(string title, string query, string hint = "")
+    StackPanel AddResultPanel(string title, string query, string hint = "", Panel parent = null)
     {
         var panel = new StackPanel();
         panel.Children.Add(HighlightedResultText(title, query));
@@ -214,7 +239,7 @@ public partial class SettingsWindow
         border.SetResourceReference(Border.BackgroundProperty, "CardBg");
         border.SetResourceReference(Border.BorderBrushProperty, "BorderSoft");
         border.SetResourceReference(Border.CornerRadiusProperty, "SettingsCardRadius");
-        ExperienceResults.Children.Add(border);
+        (parent ?? ExperienceResults).Children.Add(border);
         return panel;
     }
 
@@ -280,6 +305,56 @@ public partial class SettingsWindow
             "ReduceMotion" => "减少动效",
             "ThemeId" => "主题",
             "AppearanceId" => "外观包",
+            "ThemeName" => "主题名称",
+            "BackgroundOpacity" => "背景透明度",
+            "Danger" => "危险色",
+            "Success" => "成功色",
+            "Warning" => "警告色",
+            "Muted" => "次要文字颜色",
+            "Border" => "边框颜色",
+            "Panel" => "面板颜色",
+            "Scrollbar" => "滚动条颜色",
+            "ScrollbarHot" => "滚动条悬停颜色",
+            "Progress" => "进度颜色",
+            "MonoFont" => "等宽字体",
+            "Bold" => "加粗",
+            "IconScale" => "图标比例",
+            "LineHeight" => "行高",
+            "TextAlign" => "文字对齐",
+            "Padding" => "内边距",
+            "CornerRadius" => "圆角半径",
+            "Shadow" => "阴影",
+            "ProgressShape" => "进度条形状",
+            "RingShape" => "圆环形状",
+            "TextOutline" => "文字描边",
+            "OutlineColor" => "文字描边颜色",
+            "OutlineThickness" => "文字描边粗细",
+            "MaxWidth" => "面板最大宽度",
+            "MaxHeight" => "面板最大高度",
+            "EntryMaxHeight" => "单条记录最大高度",
+            "MaxEntries" => "记录数量上限",
+            "MonoReadouts" => "等宽读数",
+            "Decoration" => "装饰纹样",
+            "DecorationDensity" => "纹样密度",
+            "ContourLevels" => "等高线级数",
+            "ContourEvening" => "等高线疏密均衡",
+            "ContourRelief" => "等高线起伏",
+            "ContourSmooth" => "等高线平滑",
+            "ContourMinLoopArea" => "最小闭环面积",
+            "MotionProfile" => "动效档位",
+            "TextEffect" => "文字动效",
+            "TextParticleSize" => "粒子大小",
+            "TextParticleCount" => "粒子数量",
+            "TextParticleSpeed" => "聚字速度",
+            "TextParticleNearest" => "就近配对",
+            "TextParticleGeometry" => "几何采样",
+            "LoopEffect" => "循环效果",
+            "LoopMotion" => "循环动效",
+            "LoopDurationMs" => "循环时长",
+            "LoopAmplitude" => "循环幅度",
+            "LoopPulseThickness" => "脉冲粗细",
+            "LoopScanlineThickness" => "扫描线粗细",
+            "ContourSpeed" => "等高线变化速度",
             "Foreground" => "文字颜色",
             "Background" => "背景颜色",
             "Accent" => "强调色",
@@ -298,9 +373,10 @@ public partial class SettingsWindow
             string name = _working.Cards.FirstOrDefault(c => c.Id == id)?.Name ?? "卡片";
             return $"内容 › {name} › {(label == "设置修改" ? "卡片专有设置" : label)}";
         }
-        string page = path.StartsWith("Style.", StringComparison.Ordinal) ? "外观"
+        string page = path.StartsWith("Style.", StringComparison.Ordinal) || path.StartsWith("Cli.", StringComparison.Ordinal)
+            || path is "Overlay.CornerRadius" or "Overlay.Shadow" ? "外观"
             : path.StartsWith("Hotkeys.", StringComparison.Ordinal) ? "热键"
-            : path.StartsWith("Behavior.", StringComparison.Ordinal) ? "行为" : "数据源";
+            : path.StartsWith("Behavior.", StringComparison.Ordinal) || path.StartsWith("Overlay.", StringComparison.Ordinal) ? "行为" : "数据源";
         return $"{page} › {label}";
     }
 }

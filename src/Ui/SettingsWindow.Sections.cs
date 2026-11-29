@@ -312,6 +312,7 @@ public partial class SettingsWindow
         Style = _working.Style,
         Changed = MarkDirty,
         AppearanceChanged = UiChanged,
+        AppearancePackApplied = RecordAppearancePackChanges,
         // 字体表后台回填后补一帧预览：旧实现由下拉选中同步副作用触发，迁移后显式声明
         // （只重绘缩略图，不标脏、不清主题身份）。
         RefreshPreview = RequestThemePreview,

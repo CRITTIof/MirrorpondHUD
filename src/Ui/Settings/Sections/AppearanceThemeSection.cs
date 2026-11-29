@@ -465,7 +465,7 @@ internal sealed class AppearanceThemeSection : SettingsSectionBase,
         _applyingAppearance = true;
         try
         {
-            ApplyAppearanceDelta(next);
+            ApplyAppearanceDelta(next, groupPackChanges: true);
             _themeStatusText.Text = $"已套用外观包「{pack.Name}」，点“保存并应用”生效";
             _context.Changed?.Invoke();
         }
@@ -719,13 +719,14 @@ internal sealed class AppearanceThemeSection : SettingsSectionBase,
     /// 宿主侧的资源重建 / 分区刷新 / 边框与编辑器配色由 <see cref="SettingsSectionContext.ApplyAppearance"/>
     /// 收口，本方法只写树 + 驱动预览。
     /// </summary>
-    void ApplyAppearanceDelta(Settings next)
+    void ApplyAppearanceDelta(Settings next, bool groupPackChanges = false)
     {
         Settings working = _context?.Settings;
         if (working is null || next?.Style is null) return;
 
         long started = Stopwatch.GetTimestamp();
         int surfaceBuildsBefore = _previewSurfaceBuilds;
+        Settings before = groupPackChanges ? Json.Deserialize<Settings>(Json.Serialize(working)) : null;
 
         working.Style = next.Style;
         if (next.Cli is not null) working.Cli = next.Cli;
@@ -751,6 +752,8 @@ internal sealed class AppearanceThemeSection : SettingsSectionBase,
         else ApplyFallbackLocalRefresh();
 
         RenderPreviewNow();
+
+        if (before is not null) _context.AppearancePackApplied?.Invoke(SettingsDraft.Diff(before, working));
 
         long elapsedMs = (Stopwatch.GetTimestamp() - started) * 1000 / Stopwatch.Frequency;
         Log.Info($"外观增量应用完成：{elapsedMs} ms（未重载设备 / 卡片列表 / 热键面板；"

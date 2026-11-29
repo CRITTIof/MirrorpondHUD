@@ -596,6 +596,28 @@ public sealed class SettingsSectionsTests
     });
 
     [Fact]
+    public void AnchorRoundTripPreservesFractionalCoordinates() => RunSta(() =>
+    {
+        var settings = new Settings();
+        settings.Overlay.X = 1985.333333333333;
+        settings.Overlay.Y = 706.6666666666666;
+        var page = new SettingsPageHost(
+            SettingsSectionCatalog.Find(SettingsSectionCatalog.BehaviorPageId),
+            CreateContext(settings));
+        page.CommitPendingEdits();
+        Assert.Equal(1985.333333333333, settings.Overlay.X);
+        Assert.Equal(706.6666666666666, settings.Overlay.Y);
+        page.SyncAnchor(-12.666666666666666, 43.333333333333336, 0);
+        page.CommitPendingEdits();
+        Assert.Equal(-12.666666666666666, settings.Overlay.X);
+        Assert.Equal(43.333333333333336, settings.Overlay.Y);
+        TextBox x = FindAll<TextBox>(page).First(box => Math.Abs(box.Width - 70) < 0.1);
+        x.Text = "123.5";
+        page.CommitPendingEdits();
+        Assert.Equal(123.5, settings.Overlay.X);
+    });
+
+    [Fact]
     public void RefreshAppearanceKeepsUncommittedAnchorInput() => RunSta(() =>
     {
         var settings = new Settings();

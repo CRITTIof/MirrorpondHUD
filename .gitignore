@@ -63,3 +63,7 @@ samples/EndfieldCardStackWeb.zip
 
 # Agent团队记录
 .agent-teams/
+
+# 本地代理备份与第三方网页调研快照，不随项目分发
+/AGENTS.md.backup.*
+/cp2077/

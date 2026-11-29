@@ -13,6 +13,9 @@ namespace MirrorpondHUD.Ui;
 /// </summary>
 internal sealed class SettingsSectionContext
 {
+    /// <summary>外观包一次操作实际写入的字段，用于修改页折叠；不把无关编辑混入分组。</summary>
+    public Action<IReadOnlyList<string>> AppearancePackApplied { get; init; }
+
     /// <summary>当前工作副本；模块直接写回，不经过宿主 ReadUi。</summary>
     public Settings Settings { get; set; }
 

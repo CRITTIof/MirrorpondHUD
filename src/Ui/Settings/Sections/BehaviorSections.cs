@@ -238,8 +238,9 @@ internal sealed class BehaviorWindowSection : SettingsSectionBase, ISettingsAnch
         {
             _displayMode.SelectedIndex = settings.Overlay.Topmost ? 1 : 0;
             FillMonitors(settings.Overlay.Monitor);
-            _xBox.Text = settings.Overlay.X.ToString("0", CultureInfo.InvariantCulture);
-            _yBox.Text = settings.Overlay.Y.ToString("0", CultureInfo.InvariantCulture);
+            // DPI 换算后的锚点包含小数；回填必须能无损读回，否则首次预览就会制造位置修改。
+            _xBox.Text = settings.Overlay.X.ToString("R", CultureInfo.CurrentCulture);
+            _yBox.Text = settings.Overlay.Y.ToString("R", CultureInfo.CurrentCulture);
             _fixedWidthSlider.Value = settings.Style.FixedWidth;
             _fixedWidthValue.Text = settings.Style.FixedWidth.ToString("0", CultureInfo.InvariantCulture);
         }
@@ -305,8 +306,8 @@ internal sealed class BehaviorWindowSection : SettingsSectionBase, ISettingsAnch
         _syncing = true;
         try
         {
-            _xBox.Text = x.ToString("0", CultureInfo.InvariantCulture);
-            _yBox.Text = y.ToString("0", CultureInfo.InvariantCulture);
+            _xBox.Text = x.ToString("R", CultureInfo.CurrentCulture);
+            _yBox.Text = y.ToString("R", CultureInfo.CurrentCulture);
             if (_monitor.Items.Count > 0)
             {
                 // G-14：序号越界不能静默钳到最后一台（那是另一台显示器）。这里只是显示同步，

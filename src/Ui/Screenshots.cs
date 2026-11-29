@@ -1090,9 +1090,10 @@ public static class Screenshots
             // 最小窗口下额外检查搜索、修改页与长提示换行，避免高窗口样张掩盖底栏拥挤。
             window.Width = window.MinWidth;
             window.Height = window.MinHeight;
-            foreach (string suffix in new[] { "compact", "search", "changes" })
+            foreach (string suffix in new[] { "compact", "search", "changes", "appearance", "appearance-expanded" })
             {
                 if (suffix == "compact") window.NavList.SelectedIndex = 0;
+                else if (suffix.StartsWith("appearance", StringComparison.Ordinal)) window.PrepareAppearanceChangesCapture(suffix == "appearance-expanded");
                 else window.PrepareExperienceCapture(suffix == "changes");
                 root.UpdateLayout();
                 Dispatcher.CurrentDispatcher.Invoke(new Action(() => { }), DispatcherPriority.Background);

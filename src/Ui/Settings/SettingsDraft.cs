@@ -104,21 +104,24 @@ internal static class SettingsDraft
 internal sealed class SettingsDraftHistory
 {
     readonly int _capacity;
-    readonly List<string> _states = new();
+    readonly List<(string Snapshot, string[] PackPaths)> _states = new();
     int _position;
     internal SettingsDraftHistory(int capacity = 30) => _capacity = Math.Max(2, capacity);
     internal bool CanUndo => _position > 0;
     internal bool CanRedo => _position + 1 < _states.Count;
-    internal void Reset(string state) { _states.Clear(); _states.Add(state); _position = 0; }
-    internal void Record(string state)
+    internal IReadOnlyList<string> AppearancePackPaths => _states.Count > 0 ? _states[_position].PackPaths : Array.Empty<string>();
+    internal void Reset(string state) { _states.Clear(); _states.Add((state, Array.Empty<string>())); _position = 0; }
+    internal void Record(string state, IEnumerable<string> appearancePackPaths = null)
     {
-        if (_states.Count == 0) { Reset(state); return; }
-        if (_states[_position] == state) return;
+        var entry = (state, new List<string>(appearancePackPaths ?? Array.Empty<string>()).ToArray());
+        if (_states.Count == 0) { _states.Add(entry); _position = 0; return; }
+        // 批量字段在操作结束后登记；同一快照可补充分组，但不能新增一次空撤销。
+        if (_states[_position].Snapshot == state) { _states[_position] = entry; return; }
         _states.RemoveRange(_position + 1, _states.Count - _position - 1);
-        _states.Add(state);
+        _states.Add(entry);
         if (_states.Count > _capacity) _states.RemoveAt(0);
         _position = _states.Count - 1;
     }
-    internal string Undo() => CanUndo ? _states[--_position] : null;
-    internal string Redo() => CanRedo ? _states[++_position] : null;
+    internal string Undo() => CanUndo ? _states[--_position].Snapshot : null;
+    internal string Redo() => CanRedo ? _states[++_position].Snapshot : null;
 }

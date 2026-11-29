@@ -18,6 +18,7 @@ public partial class SettingsWindow
     readonly SettingsDraftHistory _draftHistory = new();
     readonly Dictionary<string, DraftTarget> _draftTargets = new(StringComparer.Ordinal);
     readonly Dictionary<CardFormRow, string> _rowLabels = new();
+    readonly HashSet<string> _appearancePackPaths = new(StringComparer.Ordinal);
     DispatcherTimer _draftTimer;
     string _lastDraft;
     string _savedDraft;
@@ -75,6 +76,8 @@ public partial class SettingsWindow
         _lastDraft = _cleanSnapshot;
         _draftHistory.Reset(_lastDraft);
         _draftTargets.Clear();
+        _appearancePackPaths.Clear();
+        _appearancePackExpanded = false;
         foreach (var pair in _rowLabels) SetRowMarker(pair.Key, pair.Value, false);
         _rowLabels.Clear();
         _interactionTarget = null;
@@ -100,8 +103,12 @@ public partial class SettingsWindow
             if (_lastDraft is not null && snapshot != _lastDraft)
             {
                 foreach (string path in SettingsDraft.Diff(Json.Deserialize<Settings>(_lastDraft), probe))
+                {
+                    // 后续手工编辑同一字段时恢复独立展示，外观包回调会登记本次真实批量差异。
+                    _appearancePackPaths.Remove(path);
                     if (_interactionTarget is not null) _draftTargets[path] = _interactionTarget;
-                _draftHistory.Record(snapshot);
+                }
+                _draftHistory.Record(snapshot, _appearancePackPaths);
                 _lastDraft = snapshot;
             }
             RefreshDraftMarkers();
@@ -111,6 +118,14 @@ public partial class SettingsWindow
             Log.Warn($"记录设置修改失败: {ex.Message}");
             StatusText.Text = "无法记录本次修改，详情见日志；仍可保存设置";
         }
+    }
+
+    void RecordAppearancePackChanges(IReadOnlyList<string> paths)
+    {
+        CaptureDraft();
+        _appearancePackPaths.UnionWith(paths);
+        _draftHistory.Record(_lastDraft, _appearancePackPaths);
+        QueueResultRefresh();
     }
 
     void TrackDraftTarget(DependencyObject source)
@@ -213,7 +228,7 @@ public partial class SettingsWindow
             _runtimeBaseline = runtimeBaseline;
             _replayingDraft = false;
         }
-        if (record) _draftHistory.Record(_lastDraft);
+        if (record) _draftHistory.Record(_lastDraft, _appearancePackPaths);
         RefreshDraftMarkers();
         RequestLivePreview();
     }
@@ -239,12 +254,20 @@ public partial class SettingsWindow
     void DraftUndoClick(object sender, RoutedEventArgs e)
     {
         ReadUi(); CaptureDraft();
-        ApplyDraftSnapshot(_draftHistory.Undo(), record: false);
+        ReplayDraftSnapshot(_draftHistory.Undo());
     }
     void DraftRedoClick(object sender, RoutedEventArgs e)
     {
         ReadUi(); CaptureDraft();
-        ApplyDraftSnapshot(_draftHistory.Redo(), record: false);
+        ReplayDraftSnapshot(_draftHistory.Redo());
+    }
+
+    void ReplayDraftSnapshot(string snapshot)
+    {
+        if (snapshot is null) return;
+        _appearancePackPaths.Clear();
+        _appearancePackPaths.UnionWith(_draftHistory.AppearancePackPaths);
+        ApplyDraftSnapshot(snapshot, record: false);
     }
 
     void ShowDraftChanges(object sender, RoutedEventArgs e)

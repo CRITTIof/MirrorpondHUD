@@ -27,6 +27,23 @@ public partial class SettingsWindow
         StatusText.Text = "设置尚未保存。可在修改页继续调整，或逐项恢复到上次保存；这些操作都支持撤销和重做。";
     }
 
+    internal void PrepareAppearanceChangesCapture(bool expanded)
+    {
+        if (!expanded)
+        {
+            NavList.SelectedIndex = 1;
+            AppearancePackCombo().SelectedIndex = 2;
+            CaptureDraft();
+            ShowDraftChanges(this, new RoutedEventArgs());
+        }
+        _appearancePackExpanded = expanded;
+        RefreshExperienceResults();
+    }
+
+    ComboBox AppearancePackCombo() => Descendants(_appearancePage).OfType<ComboBox>().Single(c =>
+        LogicalTreeHelper.GetParent(c) is StackPanel parent
+        && parent.Children.OfType<TextBlock>().Any(t => t.Text == "外观包"));
+
     /// <summary>在已加载应用资源的自检中检查真实设置树；不显示窗口，不写盘。</summary>
     internal static bool ProbeExperience()
     {
@@ -34,9 +51,15 @@ public partial class SettingsWindow
         try
         {
             var settings = new Settings();
+            settings.Overlay.X = 1985.333333333333;
+            settings.Overlay.Y = 706.6666666666666;
             settings.Normalize();
             CardModel.Normalize(settings);
             window = new SettingsWindow(settings, s => true, (x, y, m) => { }, () => { }, null, null, s => true);
+            window.ReadUi();
+            window.CaptureDraft();
+            bool cleanStartup = window.CurrentDraftChanges().Count == 0 && !window.IsDirty()
+                && window._working.Overlay.X == settings.Overlay.X && window._working.Overlay.Y == settings.Overlay.Y;
             window.GlobalSearch.Text = "开机启动";
             bool wholeRow = window.ExperiencePane.Visibility == Visibility.Visible
                 && Descendants(window.ExperienceResults).OfType<CardFormRow>().Any()
@@ -122,7 +145,9 @@ public partial class SettingsWindow
             bool searchExit = window.GlobalSearch.Text.Length == 0 && window.ExperiencePane.Visibility == Visibility.Collapsed;
             bool position = ProbeLayoutHandoff(window);
             bool clearance = ProbeScrollClearance(window);
-            bool ok = wholeRow && hotkey && search && changedPage && resultEditing && searchExit && dirty && undo && branch && restore && pendingRestore && position && marker && clearance;
+            bool appearanceGroup = ProbeAppearancePackGrouping(window, settings);
+            bool ok = cleanStartup && appearanceGroup && wholeRow && hotkey && search && changedPage && resultEditing && searchExit && dirty && undo && branch && restore && pendingRestore && position && marker && clearance;
+            Log.Info($"设置修改回归自检：启动无修改={cleanStartup} 外观包折叠与恢复={appearanceGroup}");
             Log.Info($"设置体验自检：整行搜索={wholeRow} 热键搜索={hotkey} 高亮与归还={search} 修改页={changedPage} 结果内编辑={resultEditing} Esc退出={searchExit} 判脏={dirty} 撤销={undo} 新分支={branch} 单项恢复={restore} 未失焦恢复={pendingRestore} 位置编辑={position} 前置圆点={marker} 底部留白={clearance}");
             return ok;
         }
@@ -132,6 +157,42 @@ public partial class SettingsWindow
             return false;
         }
         finally { window?.CloseForReal(); }
+    }
+
+    static bool ProbeAppearancePackGrouping(SettingsWindow window, Settings settings)
+    {
+        window.GlobalSearch.Clear();
+        window.NavList.SelectedIndex = 1;
+        window.LoadUi(settings);
+        window._working.Behavior.ReduceMotion = !settings.Behavior.ReduceMotion;
+        window.CaptureDraft();
+        ComboBox combo = window.AppearancePackCombo();
+        window.TrackDraftTarget(combo);
+        combo.SelectedIndex = combo.SelectedIndex == 2 ? 1 : 2;
+        window.CaptureDraft();
+        window.ShowDraftChanges(window, new RoutedEventArgs());
+        Expander group = window.ExperienceResults.Children.OfType<Expander>().SingleOrDefault();
+        string[] paths = window.CurrentDraftChanges().Where(window._appearancePackPaths.Contains).ToArray();
+        bool ok = paths.Length > 1 && group is { IsExpanded: false }
+            && window.ExperienceResults.Children.Count == 2 && !paths.Contains("Behavior.ReduceMotion");
+        if (group is null) return false;
+        group.IsExpanded = true;
+        window.RefreshExperienceResults();
+        ok &= window.ExperienceResults.Children.OfType<Expander>().Single().IsExpanded;
+        window.RestoreDraftPaths(paths);
+        ok &= window.CurrentDraftChanges().SequenceEqual(new[] { "Behavior.ReduceMotion" });
+        window.DraftUndoClick(window, new RoutedEventArgs());
+        ok &= paths.All(window.CurrentDraftChanges().Contains);
+        // 外观包之后的手工改动应脱离批量分组，避免藏进已折叠的列表。
+        window._working.Style.FontSize += 1;
+        window._appearancePage.Reload(window._working);
+        window.CaptureDraft();
+        ok &= !window._appearancePackPaths.Contains("Style.FontSize");
+        window.DraftUndoClick(window, new RoutedEventArgs());
+        ok &= window._appearancePackPaths.Contains("Style.FontSize") == paths.Contains("Style.FontSize");
+        window.DraftRedoClick(window, new RoutedEventArgs());
+        ok &= !window._appearancePackPaths.Contains("Style.FontSize");
+        return ok;
     }
 
     static bool ProbeLayoutHandoff(SettingsWindow window)

@@ -29,6 +29,7 @@
 
 ## 主题与视觉
 
+- [设置页通用设计语言](design/settings-page-design-language-设置页通用设计语言.md)
 - [主题系统](design/theme-system-主题系统.md)
 - [主题动效](design/theme-motion-主题动效.md)
 - [外观重写前置](design/theme-rewrite-prerequisites-外观重写前置.md)
@@ -124,6 +125,8 @@
 
 - [位置编辑与 Markdown 排版审阅（2026-11-29）](archive/reviews/2026/2026-11-29-layout-markdown-布局与排版体验.md)
 
+- [启动修改与外观包分组审阅（2026-11-29）](archive/reviews/2026/2026-11-29-startup-draft-启动修改与外观包分组审阅.md)
+
 ## 图片
 
-`assets/` 下是 README 与文档引用的截图。
+`assets/` 下是 README 与文档引用的截图，以及卡片、图标和等高线的 SVG / PNG 设计稿；素材说明见设置页通用设计语言。

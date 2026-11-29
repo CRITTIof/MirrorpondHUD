@@ -341,9 +341,8 @@ public partial class SettingsWindow : Window
         double radius = FrameCornerRadius();
         WindowFrame.CornerRadius = new CornerRadius(maximized ? 0 : radius);
 
-        // P0-01：窗口外轮廓的圆角现在由 DWM 裁（Win11 系统半径）。最大化时必须要求系统
-        // 不要圆角，否则四角会被裁掉一块、和任务栏之间露出缝隙。
-        ApplyDwmCorners(!maximized);
+        // Win11 由 DWM 裁外框；Win10 不支持该属性时改用本机窗口区域裁切。
+        ApplyWindowCorners(!maximized, radius);
 
         double width = FrameContent.ActualWidth;
         double height = FrameContent.ActualHeight;
@@ -385,13 +384,25 @@ public partial class SettingsWindow : Window
     {
         try
         {
-            ApplyDwmCorners(WindowState != WindowState.Maximized);
+            ApplyWindowCorners(WindowState != WindowState.Maximized, FrameCornerRadius());
         }
         catch (Exception ex)
         {
             // 最坏情况只是没有圆角，窗口仍然可用：按可见提示记 Warn 即可。
             Log.Warn($"设置窗 DWM 圆角设置失败，窗口将按直角显示: {ex.Message}");
         }
+    }
+
+    void ApplyWindowCorners(bool rounded, double radius)
+    {
+        if (_dwmCornerUnsupported)
+        {
+            ApplyWindowRegion(rounded, radius);
+            return;
+        }
+
+        ApplyDwmCorners(rounded);
+        if (_dwmCornerUnsupported) ApplyWindowRegion(rounded, radius);
     }
 
     /// <summary>
@@ -409,9 +420,9 @@ public partial class SettingsWindow : Window
         int hr = DwmSetWindowAttribute(handle, DwmWindowCornerPreference, ref preference, sizeof(int));
         if (hr != 0)
         {
-            // Win10 没有圆角属性（E_INVALIDARG）。只记一次，之后不再重试也不再刷日志。
+            // Win10 没有圆角属性（E_INVALIDARG）；后续改走自有窗口区域。
             _dwmCornerUnsupported = true;
-            Log.Info($"设置窗 DWM 圆角不可用（HRESULT=0x{hr:X8}）：系统不支持圆角，四角为直角");
+            Log.Info($"设置窗 DWM 圆角不可用（HRESULT=0x{hr:X8}）：改用自绘圆角窗口区域");
             return;
         }
 
@@ -424,12 +435,86 @@ public partial class SettingsWindow : Window
     /// <summary>系统不支持圆角（Win10）：置位后不再重试。</summary>
     bool _dwmCornerUnsupported;
 
+    bool _windowRegionFailureLogged;
+
+    void ApplyWindowRegion(bool rounded, double radiusDip)
+    {
+        IntPtr handle = new WindowInteropHelper(this).Handle;
+        if (handle == IntPtr.Zero) return;
+
+        if (!rounded || radiusDip <= 0)
+        {
+            if (SetWindowRgn(handle, IntPtr.Zero, true) == 0) LogWindowRegionFailure("移除窗口区域失败");
+            else RecoverWindowRegion();
+            return;
+        }
+
+        if (!Native.GetWindowRect(handle, out Native.Rect bounds))
+        {
+            LogWindowRegionFailure($"读取窗口尺寸失败，错误码={Marshal.GetLastWin32Error()}");
+            return;
+        }
+
+        int width = bounds.Right - bounds.Left;
+        int height = bounds.Bottom - bounds.Top;
+        DpiScale dpi = VisualTreeHelper.GetDpi(this);
+        if (!WindowRegionGeometry.TryCreate(width, height, radiusDip, dpi.DpiScaleX, dpi.DpiScaleY,
+                out RoundRectRegionParameters parameters)) return;
+
+        IntPtr region = CreateRoundRectRgn(0, 0, parameters.Width, parameters.Height,
+            parameters.EllipseWidth, parameters.EllipseHeight);
+        if (region == IntPtr.Zero)
+        {
+            LogWindowRegionFailure($"创建圆角区域失败，错误码={Marshal.GetLastWin32Error()}");
+            return;
+        }
+
+        // SetWindowRgn 成功后系统取得 region 所有权；失败时仍由本进程负责释放。
+        if (SetWindowRgn(handle, region, true) == 0)
+        {
+            int error = Marshal.GetLastWin32Error();
+            SafeRelease.Run(() =>
+            {
+                if (!DeleteObject(region))
+                    Log.Warn($"释放未应用的 Win10 圆角区域失败，错误码={Marshal.GetLastWin32Error()}");
+            }, "未应用的 Win10 圆角区域");
+            LogWindowRegionFailure($"应用圆角区域失败，错误码={error}");
+            return;
+        }
+
+        RecoverWindowRegion();
+    }
+
+    void LogWindowRegionFailure(string reason)
+    {
+        if (_windowRegionFailureLogged) return;
+        _windowRegionFailureLogged = true;
+        Log.Warn($"设置窗 Win10 圆角窗口区域失败：{reason}；本次将以系统默认窗口形状显示");
+    }
+
+    void RecoverWindowRegion()
+    {
+        if (!_windowRegionFailureLogged) return;
+        _windowRegionFailureLogged = false;
+        Log.Info("设置窗圆角窗口区域已恢复");
+    }
+
     const int DwmWindowCornerPreference = 33;
     const int DwmWindowCornerDoNotRound = 1;
     const int DwmWindowCornerRound = 2;
 
     [DllImport("dwmapi.dll")]
     static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
+
+    [DllImport("gdi32.dll", SetLastError = true)]
+    static extern IntPtr CreateRoundRectRgn(int left, int top, int right, int bottom, int ellipseWidth, int ellipseHeight);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    static extern int SetWindowRgn(IntPtr hwnd, IntPtr region, bool redraw);
+
+    [DllImport("gdi32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    static extern bool DeleteObject(IntPtr handle);
 
     public bool Reload(Settings live)
     {

@@ -40,6 +40,27 @@ public sealed class SettingsDraftTests
     }
 
     [Fact]
+    public void UndoRedoRestoresPackMembershipAndCopiesItsPaths()
+    {
+        var history = new SettingsDraftHistory(3);
+        history.Reset("初始");
+        history.Record("手动字号");
+        var paths = new List<string> { "Style.FontSize", "Style.Background" };
+        history.Record("切换外观包", paths);
+        paths.Clear();
+        Assert.Equal(2, history.AppearancePackPaths.Count);
+        Assert.Equal("手动字号", history.Undo());
+        Assert.Empty(history.AppearancePackPaths);
+        Assert.Equal("切换外观包", history.Redo());
+        history.Record("再次手改字号", new[] { "Style.Background" });
+        Assert.Equal("切换外观包", history.Undo());
+        Assert.Contains("Style.FontSize", history.AppearancePackPaths);
+        history.Record("新分支");
+        Assert.Empty(history.AppearancePackPaths);
+        Assert.False(history.CanRedo);
+    }
+
+    [Fact]
     public void UndoRedoRetainsBaselineAndDropsAbandonedFuture()
     {
         var history = new SettingsDraftHistory(3);
