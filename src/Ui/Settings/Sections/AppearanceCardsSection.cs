@@ -20,6 +20,7 @@ internal sealed class AppearanceCardsSection : SettingsSectionBase
     SettingsSectionContext _context;
 
     ComboBox _align;
+    CardToggle _validity;
 
     /// <summary>正在程序化套值（Reload）：此时 SelectedIndex 变化不是用户操作，不写树、不标脏。</summary>
     bool _syncing;
@@ -49,6 +50,11 @@ internal sealed class AppearanceCardsSection : SettingsSectionBase
         CardFormRow row = form.AddRow("对齐方式", _align);
         row.Margin = new Thickness(0, 0, 0, 16);
 
+        // C20：默认开。关闭只隐藏「有效 / 更新于」这类新鲜度文字，加载中与失败原因仍然显示；
+        // 状态行保留一行占位，所以卡片高度不会随开关变化。
+        _validity = form.AddToggle("有效性标记", true);
+        _validity.Click += (sender, e) => WriteValidity();
+
         Reload(context.Settings);
         return form;
     }
@@ -67,6 +73,17 @@ internal sealed class AppearanceCardsSection : SettingsSectionBase
         _context.AppearanceChanged?.Invoke();
     }
 
+    void WriteValidity()
+    {
+        if (_syncing) return;
+
+        StyleSettings style = _context?.Settings?.Style;
+        if (style is null || _validity is null) return;
+
+        style.ShowValidityMark = _validity.IsChecked == true;
+        _context.AppearanceChanged?.Invoke();
+    }
+
     public override void Reload(Settings settings)
     {
         StyleSettings style = settings?.Style;
@@ -78,6 +95,7 @@ internal sealed class AppearanceCardsSection : SettingsSectionBase
         {
             // 旧 LoadUi / PushAppearanceControls 用 SelectedIndex 直接对齐三档。
             _align.SelectedIndex = align == "Left" ? 1 : align == "Right" ? 2 : 0;
+            if (_validity is not null) _validity.IsChecked = style.ShowValidityMark;
         }
         finally
         {

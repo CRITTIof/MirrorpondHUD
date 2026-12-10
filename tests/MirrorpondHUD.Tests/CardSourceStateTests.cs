@@ -34,6 +34,37 @@ public sealed class CardSourceStateTests
     }
 
     [Fact]
+    public void ValidityToggleHidesFreshnessButKeepsFailuresAndLineHeight()
+    {
+        var time = new DateTime(2026, 11, 29, 8, 9, 10, DateTimeKind.Utc);
+        var state = new CardSourceState();
+        state.Succeed(time);
+        bool original = CardSourceState.ShowValidityMark;
+        try
+        {
+            CardSourceState.ShowValidityMark = false;
+
+            // 关闭后仍返回占位行（不换行空格），卡片底栏高度不塌。
+            string hidden = state.Describe(time, TimeSpan.FromMinutes(5));
+            Assert.Equal("\u00A0", hidden);
+            Assert.Equal("每 5 分钟刷新", CardSourceState.Combine(hidden, "每 5 分钟刷新"));
+
+            // 失败必须可见：可以隐藏时间戳，但不能把原因一起藏掉。
+            state.Fail("网络不可用");
+            string failed = state.Describe(time, TimeSpan.FromMinutes(5));
+            Assert.Contains("网络不可用", failed);
+            Assert.DoesNotContain("更新于", failed);
+
+            state.Clear();
+            Assert.Equal("\u00A0", state.Describe(time, TimeSpan.FromMinutes(5)));
+        }
+        finally
+        {
+            CardSourceState.ShowValidityMark = original;
+        }
+    }
+
+    [Fact]
     public void RetryReportsActualAvailabilityAndClearDropsPreviousSongTimestamp()
     {
         var state = new CardSourceState();

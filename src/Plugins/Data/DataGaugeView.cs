@@ -206,7 +206,7 @@ internal sealed class DataGaugeView : Grid
 
         string status = _sourceState.Describe(DateTime.UtcNow, TimeSpan.FromSeconds(3));
         if (_gpuSelected && !warmup && !snapshot.GpuAvailable)
-            status += _lastGpu.HasValue ? " · GPU 旧数据" : " · GPU 不可用";
+            status = CardSourceState.Combine(status, _lastGpu.HasValue ? "GPU 旧数据" : "GPU 不可用");
         _sourceStatus.SetText(status, warmup && _lastGoodSnapshot is null ? CardStatusKind.Info
             : status.Contains("旧数据") || status.Contains("不可用") ? CardStatusKind.Warning : CardStatusKind.Normal);
 

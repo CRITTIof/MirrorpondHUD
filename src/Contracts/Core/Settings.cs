@@ -726,6 +726,12 @@ public sealed class StyleSettings
     /// <summary>卡片对齐：Left = 所有卡片左边缘共线，Right = 右边缘共线；Auto = 按整叠卡片在屏幕左 / 右半边决定。</summary>
     public string CardAlign = "Auto";
 
+    /// <summary>
+    /// 卡片底栏是否显示「有效 · 更新于 HH:mm:ss」这类来源新鲜度标记（C20）。
+    /// 关闭只藏新鲜度：加载中 / 失败 / 旧数据原因仍会显示，状态行保留占位不塌。
+    /// </summary>
+    public bool ShowValidityMark = true;
+
     /// <summary>角处理。Round = 原圆角；Apple = 连续曲率圆角；Cut = 45° 切角（共用 Overlay.CornerRadius 大小）。</summary>
     public string CornerStyle = "Round";
 

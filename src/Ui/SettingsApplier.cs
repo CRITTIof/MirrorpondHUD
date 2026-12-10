@@ -177,6 +177,9 @@ internal sealed class SettingsApplier
             // 日志等级属于“立即生效”的运行期偏好：放在写日志 / SyncCards 之前，
             // 保存后的日志就按新等级过滤。
             Log.SetMinLevel(settings.Behavior.LogLevel);
+            // C20：有效性标记是全局绘制开关，必须在重建卡片视图之前落到 UiKit 静态位，
+            // 否则新视图首帧仍按旧值画，要等下一次刷新才更新。
+            CardSourceState.ShowValidityMark = settings.Style.ShowValidityMark;
 
             SyncCards(summoned);
         }

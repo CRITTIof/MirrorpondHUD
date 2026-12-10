@@ -2181,8 +2181,9 @@ internal sealed class AccountView : Grid
 
     /// <summary>失败原因直接写状态行，同时保留刷新说明。</summary>
     void UpdateFooter() =>
-        _status.Text = _sourceState.Describe(DateTime.UtcNow, TimeSpan.FromMinutes(6))
-            + " · 每 5 分钟刷新 · 设置中可重试";
+        _status.Text = CardSourceState.Combine(
+            _sourceState.Describe(DateTime.UtcNow, TimeSpan.FromMinutes(6)),
+            "每 5 分钟刷新 · 设置中可重试");
 
     void IfNotDisposed(Action action, CancellationToken token = default)
     {

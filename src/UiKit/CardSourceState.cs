@@ -8,6 +8,13 @@ public sealed class CardSourceState
 {
     static readonly Dictionary<string, List<WeakReference<CardSourceState>>> Sources = new(StringComparer.Ordinal);
     static readonly object SourceGate = new();
+    /// <summary>
+    /// 全局开关（C20）：关闭后不再显示「有效 / 更新于」这类新鲜度文字，但加载中、
+    /// 失败原因和「旧数据」保留——失败必须可见，不能因为关了标记就把错误也藏掉。
+    /// 由宿主在应用设置时写入；关闭时 Describe 返回不换行空格，状态行高度不塌。
+    /// </summary>
+    public static bool ShowValidityMark = true;
+
     Func<bool> _retry;
     bool _loading;
     string _error = "";
@@ -28,11 +35,35 @@ public sealed class CardSourceState
 
     public string Describe(DateTime nowUtc, TimeSpan maximumAge)
     {
-        string stamp = HasResult ? " · 更新于 " + UpdatedUtc.ToLocalTime().ToString("HH:mm:ss") : "";
-        if (_loading) return "加载中" + (HasResult ? " · 保留上次结果" : "") + stamp;
+        bool show = ShowValidityMark;
+        string stamp = show && HasResult ? " · 更新于 " + UpdatedUtc.ToLocalTime().ToString("HH:mm:ss") : "";
+        if (_loading)
+            return "加载中" + (show && HasResult ? " · 保留上次结果" : "") + stamp;
         if (_error.Length > 0) return (HasResult ? "旧数据 · " : "失败 · ") + _error + stamp;
-        if (!HasResult) return "等待数据";
-        return (nowUtc - UpdatedUtc > maximumAge ? "旧数据" : "有效") + stamp;
+        if (!HasResult) return show ? "等待数据" : BlankLine;
+        return show ? (nowUtc - UpdatedUtc > maximumAge ? "旧数据" : "有效") + stamp : BlankLine;
+    }
+
+    /// <summary>
+    /// 不换行空格：关闭有效性标记后状态行仍然要占一行，否则卡片高度会随开关塌陷（C20 验收）。
+    /// 用字符串常量而不是 " "，避免上游 Trim 把整行又吞掉。
+    /// </summary>
+    const string BlankLine = "\u00A0";
+
+    static bool IsBlank(string text) => string.IsNullOrWhiteSpace(text) || text == BlankLine;
+
+    /// <summary>
+    /// 把新鲜度文字和调用方的附加说明拼起来，自动处理空串与占位，避免出现「 · 详情」这种悬空分隔符。
+    /// 两侧都为空时返回占位行，保持卡片底栏高度。
+    /// </summary>
+    public static string Combine(string state, string detail)
+    {
+        string left = IsBlank(state) ? "" : state;
+        string right = IsBlank(detail) ? "" : detail;
+        if (left.Length == 0 && right.Length == 0) return BlankLine;
+        if (left.Length == 0) return right;
+        if (right.Length == 0) return left;
+        return left + " · " + right;
     }
 
     /// <summary>设置页和展示卡配置是不同树，以稳定卡片 ID 关联；弱引用不延长视图寿命。</summary>

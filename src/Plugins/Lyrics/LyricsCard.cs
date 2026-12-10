@@ -1487,6 +1487,9 @@ internal sealed class LyricsView : Grid
 
     void SetHeader(string title, string artist)
     {
+        // C19 兜底：SetMeta / SetStatus 也可能走到这里，任何来源都不许把地址当标题。
+        title = MediaCaption.CleanHeader(title);
+        artist = MediaCaption.CleanHeader(artist);
         string text = _metaCode + (string.IsNullOrWhiteSpace(title)
             ? "歌词 · 未知曲目"
             : $"♪ {title}" + (string.IsNullOrWhiteSpace(artist) ? "" : $" — {artist}"));
@@ -1497,17 +1500,34 @@ internal sealed class LyricsView : Grid
         _title.Text = text;
     }
 
+    /// <summary>
+    /// C19：同类清洗只提示一次（5 分钟），避免每 3 秒读一次 SMTC 就刷一条日志；
+    /// 日志不写原始文案 —— 查询串里可能带会话标识。
+    /// </summary>
+    void NoteCaptionCleaned(string what)
+    {
+        DateTime now = DateTime.UtcNow;
+        if (now < _captionCleanLogUtc) return;
+        _captionCleanLogUtc = now.AddMinutes(5);
+        Log.Warn($"歌词卡已清洗疑似网页地址的{what}，避免把 URL 或查询串显示给用户");
+    }
+
     void SetStatus(string status, string title)
     {
         if (_status is not null)
         {
-            string message = status ?? "";
+            string raw = status ?? "";
+            string message = MediaCaption.SanitizeStatus(raw);
+            if (message.Length == 0) message = "歌词获取失败";
+            if (raw.Length > 0 && !string.Equals(message, raw, StringComparison.Ordinal))
+                NoteCaptionCleaned("状态文案");
+
             bool waiting = message.Contains("未检测") || message.Contains("无播放会话");
             bool loading = message.StartsWith("正在", StringComparison.Ordinal);
             if (loading) _sourceState.Begin();
             else if (!waiting) _sourceState.Fail(message);
             _status.Text = waiting ? "等待 · " + message
-                : _sourceState.Describe(DateTime.UtcNow, TimeSpan.FromDays(1)) + (loading ? " · " + message : "");
+                : CardSourceState.Combine(_sourceState.Describe(DateTime.UtcNow, TimeSpan.FromDays(1)), loading ? message : "");
         }
         if (!string.IsNullOrWhiteSpace(title) && _title is not null) _title.Text = title;
     }
