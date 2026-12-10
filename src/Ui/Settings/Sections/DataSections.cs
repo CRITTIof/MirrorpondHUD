@@ -47,8 +47,6 @@ internal sealed class DataRefreshSection : SettingsSectionBase
         var row = new StackPanel { Orientation = Orientation.Horizontal };
         row.Children.Add(new TextBlock { Text = "采样间隔", VerticalAlignment = VerticalAlignment.Center });
         row.Children.Add(_refresh);
-        row.Children.Add(DataSectionChrome.Hint("间隔越短越流畅，CPU 占用略高",
-            new Thickness(12, 0, 0, 0), VerticalAlignment.Center));
 
         SettingsSectionControls.AddWholeRow(form, row, new Thickness(0));
         Reload(context.Settings);
@@ -350,8 +348,6 @@ internal sealed class DataDrivesSection : SettingsSectionBase, ISettingsSectionV
         if (hub is not null) hub.Changed += OnVisibilitySourceChanged;
 
         var form = new CardSettingsForm { Profile = SettingsFormProfile.SettingsPage };
-        TextBlock hint = form.AddDescription("用于统计剩余空间。");
-        hint.Margin = new Thickness(0, 0, 0, 6);
 
         _panel = new WrapPanel();
         SettingsSectionControls.AddWholeRow(form, _panel, new Thickness(0));
@@ -716,8 +712,6 @@ internal sealed class DataKeyboardSection : SettingsSectionBase, ISettingsSectio
         second.Children.Add(new TextBlock { Text = "最多显示", VerticalAlignment = VerticalAlignment.Center });
         second.Children.Add(_maxChars);
         second.Children.Add(new TextBlock { Text = "个字符", VerticalAlignment = VerticalAlignment.Center });
-        second.Children.Add(DataSectionChrome.Hint("空格和分隔符也计入，默认 18",
-            new Thickness(8, 0, 0, 0), VerticalAlignment.Center));
 
         _options = new StackPanel { Orientation = Orientation.Vertical };
         _options.Children.Add(first);
@@ -826,9 +820,6 @@ internal sealed class DataNvidiaSection : SettingsSectionBase
     {
         _context = context;
         var form = new CardSettingsForm { Profile = SettingsFormProfile.SettingsPage };
-
-        TextBlock hint = form.AddDescription("温度、显存与功耗。");
-        hint.Margin = new Thickness(0, 0, 0, 6);
 
         _nvidia = SettingsSectionControls.HostToggle("启用 nvidia-smi 数据");
         _nvidia.Checked += (sender, e) => WriteShowNvidia();

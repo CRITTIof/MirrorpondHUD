@@ -48,9 +48,6 @@ internal sealed class AppearanceCliSection : SettingsSectionBase, ISettingsSecti
         _context = context;
         var form = new CardSettingsForm { Profile = SettingsFormProfile.SettingsPage };
 
-        form.Children.Add(SettingsSectionControls.HostHint(
-            "AI 对话与命令行共用这套尺寸。", new Thickness(0, 0, 0, 8)));
-
         // ==================== 面板尺寸 ====================
 
         var sizeContent = new WrapPanel { Orientation = Orientation.Horizontal };
@@ -89,10 +86,6 @@ internal sealed class AppearanceCliSection : SettingsSectionBase, ISettingsSecti
                 CommitBoxes(notify: true);
             };
         }
-
-        form.Children.Add(SettingsSectionControls.HostHint(
-            "每轮问答、每条命令都是一块小面板，各自滚动；整块超过最大高度再用外层滑块。",
-            new Thickness(110, 0, 0, 10)));
 
         Reload(context.Settings);
         return form;

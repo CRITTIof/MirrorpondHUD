@@ -132,21 +132,13 @@ internal sealed class AppearanceThemeSection : SettingsSectionBase,
         left.Children.Add(InlineRow("设置页外观", out _settingsAppearanceCombo, 200,
             new Thickness(0, 0, 0, 8)));
         _settingsAppearanceCombo.SelectionChanged += SettingsAppearanceSelectionChanged;
-        left.Children.Add(SettingsSectionControls.HostHint(
-            "设置页外观 = 明暗 palette + 圆角/导航宽度 + 组件 recipe；只影响设置窗。",
-            new Thickness(0, 0, 0, 10)));
-
         // 卡片外观包：主题令牌 + 卡片 chrome；选「自定义」保留手动微调。
         left.Children.Add(InlineRow("外观包", out _appearanceCombo, 200,
             new Thickness(0, 0, 0, 10)));
         _appearanceCombo.SelectionChanged += AppearanceSelectionChanged;
-        left.Children.Add(SettingsSectionControls.HostHint(
-            "外观包 = 主题令牌 + 卡片 chrome；后续风格在此扩展，选“自定义”可保留手动微调。",
-            new Thickness(0, 0, 0, 10)));
-
         var note = new TextBlock
         {
-            Text = "选一套内置主题，或导入 .mptheme；只改当前设置副本，点“保存并应用”才生效。",
+            Text = "只改当前设置副本，点“保存并应用”才生效。",
             TextWrapping = TextWrapping.Wrap,
         };
         note.SetResourceReference(TextBlock.ForegroundProperty, "TextSecondary");

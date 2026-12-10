@@ -156,17 +156,13 @@ internal sealed class AppearanceTextSection : SettingsSectionBase, ISettingsSect
         _foreground.ValueChanged += value => WriteStyle(style => style.Foreground = (value ?? "").Trim(), true);
         var foregroundContent = new StackPanel { Orientation = Orientation.Horizontal };
         foregroundContent.Children.Add(_foreground);
-        TextBlock foregroundHint = SettingsSectionControls.HostHint(
-            "默认白；粒子聚字跟随此色", new Thickness(10, 0, 0, 0));
-        foregroundHint.VerticalAlignment = VerticalAlignment.Center;
-        foregroundContent.Children.Add(foregroundHint);
         CardFormRow foregroundRow = form.AddRow("文字颜色", foregroundContent);
         foregroundRow.Margin = new Thickness(0, 0, 0, 10);
 
         // ==================== 图标字号 ====================
 
         TextBlock iconHint = SettingsSectionControls.HostHint(
-            "× 正文字号。1.0 与文字等高，默认 1.15 略大一圈；按字形墨迹垂直居中",
+            "× 正文字号，默认 1.15。",
             new Thickness(12, 0, 0, 0));
         iconHint.MaxWidth = 330;
         _iconScale = AppearanceNumberRow.Add(

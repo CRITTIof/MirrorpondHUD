@@ -56,10 +56,6 @@ internal sealed class AppearanceEndfieldSection : SettingsSectionBase
         _context = context;
         var form = new CardSettingsForm { Profile = SettingsFormProfile.SettingsPage };
 
-        // 旧页这条说明不缩进，直接是页面 StackPanel 的子元素。
-        form.Children.Add(SettingsSectionControls.HostHint(
-            "M2–M8 可分别关闭；关闭后回到旧样式，默认全开。", new Thickness(0, 0, 0, 8)));
-
         var flagPanel = new WrapPanel { Margin = new Thickness(110, 0, 0, 8) };
         _shadow = AddFlag(flagPanel, "环境阴影", "M2：零偏移的四周均匀阴影；关闭后回到从上方打光的投影。");
         _selection = AddFlag(flagPanel, "选中左条", "M3：列表左缘 2px；大/中图标下缘 3px；关闭后只保留强调色淡底。");
@@ -98,10 +94,6 @@ internal sealed class AppearanceEndfieldSection : SettingsSectionBase
         _bracket.SelectionChanged += (sender, e) => StyleChanged();
         styleRow.Children.Add(_bracket);
         form.Children.Add(styleRow);
-
-        form.Children.Add(SettingsSectionControls.HostHint(
-            "窄方条与长横短竖取自 AI 对话卡片设计稿；所有卡片的滚动条与角括号同步。",
-            new Thickness(110, 0, 0, 10)));
 
         // 页脚行：旧 Grid 的 110 标签列 + 内容列（输入框 360、下方 4px 的占位符说明）。
         var footerContent = new StackPanel();

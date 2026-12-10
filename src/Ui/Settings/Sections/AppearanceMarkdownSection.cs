@@ -30,7 +30,6 @@ internal sealed class AppearanceMarkdownSection : SettingsSectionBase, ISettings
     {
         _context = context;
         var form = new CardSettingsForm { Profile = SettingsFormProfile.SettingsPage };
-        form.AddDescription("分别设置 AI 回复中的正文、六级标题和代码；颜色跟随主题。");
         _category = form.AddSelect("文字类别", Categories, Categories[0]);
         _category.SelectionChanged += value =>
         {
@@ -49,7 +48,7 @@ internal sealed class AppearanceMarkdownSection : SettingsSectionBase, ISettings
         _bold.Unchecked += (sender, e) => Write(text => text.Bold = false, true);
         _height = AppearanceNumberRow.Add(form, "行高", null, 0, 0, 160, 0, "0.##",
             (value, notify) => Write(text => text.LineHeight = value, notify), new Thickness(0, 0, 0, 10));
-        form.AddDescription("行高 0 使用自动行距；代码设置同时用于代码块和行内代码的字体、字号与字重。");
+        form.AddDescription("行高 0 为自动行距。");
         Reload(context.Settings);
         return form;
     }

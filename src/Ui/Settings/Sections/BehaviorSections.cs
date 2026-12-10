@@ -44,12 +44,9 @@ internal sealed class BehaviorWindowSection : SettingsSectionBase, ISettingsAnch
         var form = new CardSettingsForm { Profile = SettingsFormProfile.SettingsPage };
 
         SettingsSectionControls.AddWholeRow(form, BuildDisplayModeRow(), new Thickness(0, 0, 0, 8));
-        form.AddDescription("仅桌面：贴在工作区底层，普通窗口会盖住它；置顶：始终显示在其它窗口上方。");
-        form.AddDescription("叠层拖动只由 F8 或托盘菜单的锁定切换，开关本窗口不会自动锁定。");
 
         SettingsSectionControls.AddWholeRow(form, BuildAnchorRow(), new Thickness(0, 4, 0, 0));
-        TextBlock anchorHint = form.AddDescription(
-            "第一张卡片对齐锚点，其余按间距向下排列。解锁后拖动任意卡片可移动整叠，松手保存。");
+        TextBlock anchorHint = form.AddDescription("第一张卡片对齐锚点，其余按间距向下。");
         anchorHint.Margin = new Thickness(0, 6, 0, 0);
 
         BuildFixedWidthRow(form);
@@ -139,7 +136,7 @@ internal sealed class BehaviorWindowSection : SettingsSectionBase, ISettingsAnch
         formRow.Margin = new Thickness(0, 12, 0, 0);
         // 提示在旧页是独立于 Grid 的兄弟元素；放进行容器会让 Grid 的分数行高按未取整值
         // 参与 UseLayoutRounding，提示比迁移前高 1px。保留独立元素复刻像素（间距仍是 2）。
-        TextBlock widthHint = form.AddDescription("0 = 自适应，宽度只增不减，信息位置不会来回跳动。填数值可完全固定。");
+        TextBlock widthHint = form.AddDescription("0 = 自适应。");
         widthHint.Margin = new Thickness(110, 2, 0, 0);
     }
 

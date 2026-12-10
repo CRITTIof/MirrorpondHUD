@@ -44,7 +44,7 @@ internal sealed class AppearancePaletteSection : SettingsSectionBase, ISettingsC
 
         var root = new StackPanel { Orientation = Orientation.Vertical };
         root.Children.Add(SettingsSectionControls.HostHint(
-            "颜色设置可在此统一修改。原位置的颜色项保留，两边同步。", new Thickness(0, 0, 0, 10)));
+            "与各分区内的颜色项同步。", new Thickness(0, 0, 0, 10)));
 
         _panel = new WrapPanel
         {

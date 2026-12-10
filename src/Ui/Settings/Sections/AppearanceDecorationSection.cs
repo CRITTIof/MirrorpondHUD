@@ -47,9 +47,6 @@ internal sealed class AppearanceDecorationSection : SettingsSectionBase
         _context = context;
         var form = new CardSettingsForm { Profile = SettingsFormProfile.SettingsPage };
 
-        form.Children.Add(SettingsSectionControls.HostHint(
-            "可选，默认关闭。", new Thickness(0, 0, 0, 8)));
-
         // ==================== 状态色 ====================
 
         var statusContent = new StackPanel();
@@ -75,9 +72,6 @@ internal sealed class AppearanceDecorationSection : SettingsSectionBase
         statusLine.Children.Add(_warning);
 
         statusContent.Children.Add(statusLine);
-        statusContent.Children.Add(SettingsSectionControls.HostHint(
-            "成功 / 警告只建议用在状态点与进度条上，不做大面积色块。",
-            new Thickness(0, 3, 0, 0)));
 
         CardFormRow statusRow = form.AddRow("状态色", statusContent);
         statusRow.Margin = new Thickness(0, 0, 0, 10);
@@ -89,10 +83,6 @@ internal sealed class AppearanceDecorationSection : SettingsSectionBase
         _progress.ValueChanged += value => WriteStyle(style => style.Progress = (value ?? "").Trim(), true);
         progressLine.Children.Add(_progress);
 
-        TextBlock progressHint = SettingsSectionControls.HostHint(
-            "媒体 / 歌词 / 中转站共用；成功、错误状态仍会覆盖", new Thickness(10, 0, 0, 0));
-        progressHint.VerticalAlignment = VerticalAlignment.Center;
-        progressLine.Children.Add(progressHint);
 
         CardFormRow progressRow = form.AddRow("进度条颜色", progressLine);
         progressRow.Margin = new Thickness(0, 0, 0, 10);

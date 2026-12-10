@@ -26,7 +26,7 @@ namespace MirrorpondHUD.Ui;
 /// 与 <c>Behavior.*</c>（IntroEnabled / ReduceMotion / OverallMotion / CardSlide / WelcomeText /
 /// TypeSpeedMs / CursorStyle / CursorBlink）。
 /// · 旧页订阅过 <c>UiChanged</c> 的控件走 <see cref="SettingsSectionContext.AppearanceChanged"/>
-///   （标脏 + 清主题身份 + 重建预览）；除欢迎语 / 速度外的全部控件都属于这一类。
+///   （标脏 + 清主题身份）；除欢迎语 / 速度外的全部控件都属于这一类。
 /// · 旧页没有任何事件订阅、只在保存 <c>ReadUi</c> 时读取的「欢迎语 / 速度」走
 ///   <see cref="SettingsSectionContext.Changed"/> 只标脏：输入文案不该清掉用户已选主题
 ///   （阶段 2 修复 round 1）。窗口不再逐控件 Load / Read 这些字段。
@@ -39,7 +39,6 @@ namespace MirrorpondHUD.Ui;
 internal sealed class AppearanceMotionSection : SettingsSectionBase, ISettingsSectionPendingEdits
 {
     SettingsSectionContext _context;
-    CardMotionPreview _motionPreview;
 
     CardToggle _dataMotion;
     CardFormRow _dataDurationRow;
@@ -51,7 +50,6 @@ internal sealed class AppearanceMotionSection : SettingsSectionBase, ISettingsSe
     ComboBox _cardSlide;
 
     ComboBox _textEffect;
-    TextBlock _textEffectHint;
     StackPanel _particlePanel;
 
     ComboBox _motionProfile;
@@ -122,8 +120,6 @@ internal sealed class AppearanceMotionSection : SettingsSectionBase, ISettingsSe
     {
         _context = context;
         var form = new CardSettingsForm { Profile = SettingsFormProfile.SettingsPage };
-        _motionPreview = new CardMotionPreview();
-        form.AddRow("即时演示", _motionPreview, "修改下方参数即可查看当前草稿效果，无需保存。");
 
         // 三个整行复选框：旧页就是 StackPanel 的直接子元素，借用行容器只为拿到统一的
         // 110px 标签列 / 行距口径；行高由复选框自身（19.2）决定，不会被空标签行顶高。
@@ -149,21 +145,9 @@ internal sealed class AppearanceMotionSection : SettingsSectionBase, ISettingsSe
                                 Item("从左侧", "Left"),
                                 Item("从右侧", "Right"),
                                 Item("跟随对齐", "Follow", "整叠左对齐就从左侧滑入，右对齐就从右侧滑入"));
-        form.Children.Add(SettingsSectionControls.HostHint(
-            "整体动效与滑入方向都受减少动效控制；“跟随对齐”取整叠最终左 / 右对齐方向。",
-            new Thickness(110, 0, 0, 8)));
-
         _textEffect = BuildCombo(form, "文字动效", 180, new Thickness(0, 0, 0, 8), TextEffectChanged,
                                  Item("无", "None"),
                                  Item("粒子聚字", "Particle", "仅信息与文本卡；文字骨架变化时粒子收拢，数字刷新不重播"));
-
-        // 旧页这条说明默认折叠，只有选中「粒子聚字」才出现（与 TextParticlePanel 同一条件）。
-        _textEffectHint = SettingsSectionControls.HostHint(
-            "粒子只在预设 / 文字内容变化时播放；变化时直接重新收拢，收敛后瞬时切成普通文字。"
-            + "粒子生效时跳过启动打字动画。",
-            new Thickness(110, 0, 0, 8));
-        _textEffectHint.Visibility = Visibility.Collapsed;
-        form.Children.Add(_textEffectHint);
 
         _particlePanel = BuildParticlePanel();
         form.Children.Add(_particlePanel);
@@ -213,7 +197,7 @@ internal sealed class AppearanceMotionSection : SettingsSectionBase, ISettingsSe
         _contourSpeedRow.Visibility = Visibility.Collapsed;
 
         form.Children.Add(SettingsSectionControls.HostHint(
-            "循环效果持续占用 GPU；等高线约 30fps 重算几何。减少动效开启时自动停。",
+            "循环效果持续占用 GPU；减少动效时自动停。",
             new Thickness(110, 0, 0, 10)));
 
         _introOptions = BuildIntroOptions();
@@ -316,8 +300,6 @@ internal sealed class AppearanceMotionSection : SettingsSectionBase, ISettingsSe
         cursorRow.Children.Add(_cursorBlink);
         panel.Children.Add(cursorRow);
 
-        panel.Children.Add(SettingsSectionControls.HostHint(
-            "打字时显示模拟光标，启动动画只播放第一张可见卡片。", new Thickness(0, 2, 0, 0)));
         return panel;
     }
 
@@ -416,7 +398,6 @@ internal sealed class AppearanceMotionSection : SettingsSectionBase, ISettingsSe
         }
 
         row.Write(row.Slider.Value, true);
-        _motionPreview?.Update(_context?.Settings);
     }
 
     /// <summary>
@@ -429,7 +410,6 @@ internal sealed class AppearanceMotionSection : SettingsSectionBase, ISettingsSe
         {
             if (ApplyNumberText(row) is not double value) return;
             row.Write(value, true);
-            _motionPreview?.Update(_context?.Settings);
         }
 
         row.Box.LostFocus += (sender, e) => Commit();
@@ -497,7 +477,7 @@ internal sealed class AppearanceMotionSection : SettingsSectionBase, ISettingsSe
     // ==================== 写回 ====================
     //
     // 口径来自旧 SettingsWindow.xaml.cs 的事件订阅（修复 round 1 逐条核对）：本分区除欢迎语 / 速度外的
-    // 每个控件在旧页都挂了 UiChanged（标脏 + 清主题身份 + 重建预览），因此保留 AppearanceChanged；
+    // 每个控件在旧页都挂了 UiChanged（标脏 + 清主题身份），因此保留 AppearanceChanged；
     // 只有 WelcomeBox / TypeSpeedBox 没有任何订阅，改走 Changed。不能按「Behavior 字段 = 只标脏」
     // 一刀切，否则会改变旧页清理主题身份的时机。
 
@@ -626,7 +606,6 @@ internal sealed class AppearanceMotionSection : SettingsSectionBase, ISettingsSe
         style.TextParticleNearest = _particleNearest?.IsChecked == true;
         style.TextParticleGeometry = _particleGeometry?.IsChecked == true;
         _context.AppearanceChanged?.Invoke();
-        _motionPreview?.Update(_context?.Settings);
     }
 
     void WriteTextParticleSize(double value, bool notify)
@@ -750,16 +729,12 @@ internal sealed class AppearanceMotionSection : SettingsSectionBase, ISettingsSe
 
         ApplyTextEffectState();
         ApplyLoopState();
-        _motionPreview?.Update(_context?.Settings);
     }
 
-    /// <summary>旧 <c>UpdateTextEffectUiState</c>：粒子说明与面板只在选中「粒子聚字」时显示。</summary>
+    /// <summary>旧 <c>UpdateTextEffectUiState</c>：粒子面板只在选中「粒子聚字」时显示。</summary>
     void ApplyTextEffectState()
     {
-        if (_textEffectHint is null) return;
-
         bool particle = IsParticleText();
-        _textEffectHint.Visibility = particle ? Visibility.Visible : Visibility.Collapsed;
         if (_particlePanel is not null)
         {
             _particlePanel.Visibility = particle ? Visibility.Visible : Visibility.Collapsed;

@@ -271,7 +271,7 @@
 
 ### Markdown 与动效预览（2026-11-29）
 
-AI 文档从卡片 `StyleSettings` 和 `ThemeResolver` 派生正文、标题、代码、表格、引用及链接外观。`MarkdownView.ApplyStyle` 就地更新文档属性和令牌绑定，不重建文本，保留选区；不加载 HTML 或远程图片。动效页演示直接读取工作副本，重播遵循减少动效及 Off，隐藏和卸载停止。没有新增主题文件字段或 Schema。
+AI 文档从卡片 `StyleSettings` 和 `ThemeResolver` 派生正文、标题、代码、表格、引用及链接外观。`MarkdownView.ApplyStyle` 就地更新文档属性和令牌绑定，不重建文本，保留选区；不加载 HTML 或远程图片。动效页不再提供即时演示卡（C18 已删除，参数改动仍实时作用于卡片）；卡片重播遵循减少动效及 Off，隐藏和卸载停止。没有新增主题文件字段或 Schema。
 
 ### Markdown 独立排版（2026-11-29）
 

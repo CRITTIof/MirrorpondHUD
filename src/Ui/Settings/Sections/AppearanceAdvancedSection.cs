@@ -13,7 +13,7 @@ namespace MirrorpondHUD.Ui;
 /// 外观 ·「高级」分区（阶段 2 M4a，自下而上迁移的第一个分区）：毛玻璃开关、玻璃实现、
 /// 模糊强度 / 刷新帧率与取图方式。
 ///
-/// 几何照抄迁移前 XAML：110px 标签列、首行 6px 上边距、各段 10px 下边距、两处 110 缩进提示、
+/// 几何照抄迁移前 XAML：110px 标签列、首行 6px 上边距、各段 10px 下边距、
 /// 末段 12px 上边距；唯一的布局来源变化是旧页的 <c>SectionTitle</c> 会被自动包成 Expander，
 /// 现在由 <see cref="SettingsSectionHost"/> 直接承载——两边组标题 / 组间距都来自
 /// <c>SettingsSection</c> 样式，所以底部「高级」组的像素位置不变。
@@ -22,7 +22,7 @@ namespace MirrorpondHUD.Ui;
 /// （标脏 + 清主题身份 + 重建预览），不能走 <c>Changed</c>（阶段 2 修复 C-1）。
 ///
 /// 联动有两层：
-/// · 分区内：毛玻璃关闭时整段选项隐藏；玻璃实现决定模糊 / 帧率是否可调、取图方式显隐与提示文案；
+/// · 分区内：毛玻璃关闭时整段选项隐藏；玻璃实现决定模糊 / 帧率是否可调与取图方式显隐；
 /// · 页内：系统亚克力时「圆角」行要灰掉。圆角行已迁进「背景」分区，所以只通过
 ///   <see cref="SettingsSectionContext.VisibilityHub"/> 广播，让背景分区按设置树重算，
 ///   模块不直接摸别的分区控件。
@@ -40,16 +40,11 @@ internal sealed class AppearanceAdvancedSection : SettingsSectionBase
     CardFormRow _fpsRow;
     Slider _fps;
     TextBox _fpsValue;
-    TextBlock _fpsHint;
     CardFormRow _sourceRow;
     ComboBox _source;
-    TextBlock _sourceHint;
 
     /// <summary>正在程序化套值（Reload / 数字框回填）：此时控件事件不是用户操作，不写树、不标脏。</summary>
     bool _syncing;
-
-    /// <summary>Hint 样式缺失只记一次 Debug：每个说明文字都记会刷屏，而这个降级是良性的。</summary>
-    static bool _missingHintStyleLogged;
 
     public override string Id => "appearance.advanced";
 
@@ -99,9 +94,6 @@ internal sealed class AppearanceAdvancedSection : SettingsSectionBase
         _fpsRow = BuildNumberRow(options, "刷新帧率", "帧/秒", 2, 30,
                                  out _fps, out _fpsValue, FpsChanged);
 
-        _fpsHint = HintBlock("每秒取屏并模糊；桌面静止时可降到 5 帧省电。", new Thickness(110, 0, 0, 12));
-        options.Children.Add(_fpsHint);
-
         _source = SettingsSectionControls.HostCombo(300);
         _source.HorizontalAlignment = HorizontalAlignment.Left;
         _source.Items.Add(ModeItem("自动", "Auto", "能拿到桌面复制就用"));
@@ -110,10 +102,6 @@ internal sealed class AppearanceAdvancedSection : SettingsSectionBase
         _source.SelectionChanged += (sender, e) => SourceChanged();
         _sourceRow = options.AddRow("取图方式", _source);
         _sourceRow.Margin = new Thickness(0, 12, 0, 10);
-
-        _sourceHint = HintBlock("只有「桌面取样」自己抓屏，所以这一项只对它生效。",
-                                new Thickness(110, 0, 0, 10));
-        options.Children.Add(_sourceHint);
 
         _options.Children.Add(options);
         // 直接挂进表单，不套 AddWholeRow：行容器即使内容折叠也保留 19px 的空标签行高，
@@ -300,39 +288,24 @@ internal sealed class AppearanceAdvancedSection : SettingsSectionBase
 
         _blurRow.Visibility = system ? Visibility.Collapsed : Visibility.Visible;
         _fpsRow.Visibility = system ? Visibility.Collapsed : Visibility.Visible;
-        _fpsHint.Visibility = _fpsRow.Visibility;
 
         // 「取图方式」只对桌面取样有意义：系统亚克力不抓屏，兼容实现走自己的拼图路线。
         _sourceRow.Visibility = desktop ? Visibility.Visible : Visibility.Collapsed;
         if (_source is not null) _source.IsEnabled = desktop;
-        if (_sourceHint is not null)
-        {
-            _sourceHint.Visibility = desktop ? Visibility.Visible : Visibility.Collapsed;
-            if (desktop)
-            {
-                string source = SelectedTag(_source);
-                if (string.Equals(source, "Gpu", StringComparison.OrdinalIgnoreCase))
-                    _sourceHint.Text = "DXGI 桌面复制：一轮取图约 1 ms（GDI 读屏要 18 ms），所以刷新帧率可以放心开高。独占全屏 / 远程桌面 / 换显卡时会自动退回 CPU 读屏，画面不会断。";
-                else if (string.Equals(source, "Cpu", StringComparison.OrdinalIgnoreCase))
-                    _sourceHint.Text = "GDI BitBlt 读屏：一轮约 18 ms 且占着 UI 线程，刷新帧率别超过 8；兼容性最好 —— 桌面复制在你这台机器上出问题时选这个。";
-                else
-                    _sourceHint.Text = "能拿到桌面复制就走 GPU 加速（约 1 ms/轮），拿不到（独占全屏 / 远程桌面 / 设备被占）自动退回 CPU 读屏（约 18 ms/轮）。";
-            }
-        }
 
         // 每次从基础文案重建，再按需追加「当前实际」——切来切去时不会把同一句重复叠上去。
         string hint;
         if (desktop)
         {
-            hint = "抓取卡片后面的画面、模糊后画进卡片自己的内容层（圆角和卡片一致）。为了让截屏不拍到自己，卡片会被排除在截屏之外 —— 这个模式下截图 / 录屏里看不到卡片。";
+            hint = "卡片后方取样；此模式下截图与录屏看不到卡片。";
         }
         else if (system)
         {
-            hint = "由 DWM 在卡片下面的独立底板上画实时亚克力：模糊在 GPU 上完成、进程侧不抓屏，「模糊强度 / 刷新帧率」由系统决定（这里不可调）。关闭系统透明效果或远程桌面时会自动退回兼容实现。";
+            hint = "由系统绘制，模糊与帧率不可调。";
         }
         else
         {
-            hint = "抓取卡片后面的画面并模糊，当作卡片底色；压在桌面上时直接用壁纸取样（图标不参与）。把「背景不透明度」调到 0.5 左右更容易看出效果。";
+            hint = "抓取卡片后方画面并模糊；压在桌面时取壁纸。";
         }
 
         GlassRuntimeState state = _context?.GlassState?.Invoke();
@@ -415,23 +388,6 @@ internal sealed class AppearanceAdvancedSection : SettingsSectionBase
 
     static ComboBoxItem ModeItem(string text, string tag, string toolTip) =>
         new() { Content = text, Tag = tag, ToolTip = toolTip };
-
-    /// <summary>旧页的两处说明文字用的是 <c>StaticResource Hint</c>，这里取同一个样式实例。</summary>
-    static TextBlock HintBlock(string text, Thickness margin)
-    {
-        var block = new TextBlock { Text = text ?? "", TextWrapping = TextWrapping.Wrap, Margin = margin };
-        if (block.TryFindResource("Hint") is Style style)
-        {
-            block.Style = style;
-        }
-        else if (!_missingHintStyleLogged)
-        {
-            // 与数据源页说明文字同一纪律：样式缺失是良性降级，但原因必须留痕，且只记一次不刷屏。
-            _missingHintStyleLogged = true;
-            Log.Debug("外观「高级」分区缺少 Hint 样式，说明文字改用默认样式");
-        }
-        return block;
-    }
 
     static string SelectedTag(ComboBox combo)
     {

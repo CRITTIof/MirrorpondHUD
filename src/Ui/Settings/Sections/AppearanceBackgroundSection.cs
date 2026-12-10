@@ -157,7 +157,7 @@ internal sealed class AppearanceBackgroundSection : SettingsSectionBase
         cornerContent.Children.Add(cornerBox);
 
         _cornerHint = SettingsSectionControls.HostHint(
-            "Apple 圆角使用连续曲率，内部内容与卡片外轮廓统一裁剪；系统亚克力由 DWM 底板决定圆角", new Thickness(10, 0, 0, 0));
+            "Apple 圆角为连续曲率。", new Thickness(10, 0, 0, 0));
         _cornerHint.VerticalAlignment = VerticalAlignment.Center;
         _cornerHint.Visibility = Visibility.Collapsed;
         cornerContent.Children.Add(_cornerHint);
@@ -192,10 +192,6 @@ internal sealed class AppearanceBackgroundSection : SettingsSectionBase
 
         CardFormRow progressRow = form.AddRow("进度条", progressContent);
         progressRow.Margin = new Thickness(0, 0, 0, 10);
-
-        form.Children.Add(SettingsSectionControls.HostHint(
-            "自动 = 沿用原有画法：进度条跟随终末地分段令牌，圆环用圆头线帽。",
-            new Thickness(110, 0, 0, 10)));
 
         // ==================== 边缘条 ====================
 
@@ -250,10 +246,6 @@ internal sealed class AppearanceBackgroundSection : SettingsSectionBase
         Grid.SetColumn(edgeContent, 1);
         edgeRow.Children.Add(edgeContent);
         form.Children.Add(edgeRow);
-
-        form.Children.Add(SettingsSectionControls.HostHint(
-            "边缘条跟随卡片对齐：右对齐在右，其余在左。有边缘条的一侧保持直角；颜色留空 = 跟随强调色。",
-            new Thickness(110, 0, 0, 10)));
 
         // ==================== 投影 ====================
 
