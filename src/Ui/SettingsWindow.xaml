@@ -292,9 +292,10 @@
                         <TextBlock Text="外观" Style="{x:Null}" FontSize="14" VerticalAlignment="Center" />
                     </StackPanel>
                 </ListBoxItem>
+                <!-- C22：波形表示运动 / 过渡；滑杆留给「行为」，两页不再共用一个图标。 -->
                 <ListBoxItem>
                     <StackPanel Orientation="Horizontal">
-                        <TextBlock Text="&#xE29A;" FontFamily="{StaticResource LucideFont}"
+                        <TextBlock Text="&#xE283;" FontFamily="{StaticResource LucideFont}"
                                    Style="{x:Null}" FontSize="15" Margin="0,0,12,0" VerticalAlignment="Center" />
                         <TextBlock Text="动效" Style="{x:Null}" FontSize="14" VerticalAlignment="Center" />
                     </StackPanel>
@@ -405,7 +406,8 @@
                                         Background="{DynamicResource BadgeBg}" BorderBrush="{DynamicResource Danger}"
                                         BorderThickness="1" CornerRadius="6" Padding="10,7" Margin="0,0,0,10">
                                     <StackPanel Orientation="Horizontal">
-                                        <TextBlock Text="&#xE1C4;" FontFamily="{StaticResource LucideFont}"
+                                        <!-- 警告三角表达「插件加载失败」这一异常状态；原来的斜向移动箭头与错误无关（C22）。 -->
+                                        <TextBlock Text="&#xE193;" FontFamily="{StaticResource LucideFont}"
                                                    Foreground="{DynamicResource Danger}" VerticalAlignment="Center" />
                                         <TextBlock x:Name="PluginErrorText" Margin="8,0,0,0" TextWrapping="Wrap"
                                                    VerticalAlignment="Center" />
@@ -455,7 +457,8 @@
 
                                     <StackPanel Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Top">
                                         <StackPanel Orientation="Horizontal">
-                                        <TextBlock Text="&#xE151;" FontFamily="{StaticResource LucideFont}" FontSize="14"
+                                        <!-- 漏斗而不是第二个放大镜：全局搜索已在左下常驻，同屏两个放大镜会被当成同一功能（C22）。 -->
+                                        <TextBlock Text="&#xE0DC;" FontFamily="{StaticResource LucideFont}" FontSize="14"
                                                    Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center" Margin="0,0,7,0" />
                                         <TextBox x:Name="SearchBox" Width="200" TextChanged="SearchBoxTextChanged"
                                                  ToolTip="按卡片名称 / 类型筛选" />
@@ -513,9 +516,10 @@
                                                                                        FontFamily="{StaticResource LucideFont}"
                                                                                        FontSize="14" />
                                                                         </Button>
+                                                                        <!-- C22：上下箭头对应「上移 / 下移」菜单；六点手柄只留给左侧拖拽排序。 -->
                                                                         <Button Style="{StaticResource IconButton}" Tag="{Binding}"
                                                                                 Click="MoveCardClick" ToolTip="调整显示顺序">
-                                                                            <TextBlock Text="&#xE0EB;"
+                                                                            <TextBlock Text="&#xE37D;"
                                                                                        FontFamily="{StaticResource LucideFont}"
                                                                                        FontSize="14" />
                                                                         </Button>
@@ -647,7 +651,7 @@
             </TabItem>
 
             <!-- 动效独立于外观，使用统一分区生命周期。 -->
-            <TabItem Header="动效" Tag="&#xE29A;">
+            <TabItem Header="动效" Tag="&#xE283;">
                 <ContentControl x:Name="MotionPageContent"
                                 HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" />
             </TabItem>

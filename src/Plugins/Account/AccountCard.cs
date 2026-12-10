@@ -207,7 +207,7 @@ public sealed class AccountCard : RichCardModuleBase, ICardSettingsModule, ICard
 
     public override string Kind => "account";
     public override string DisplayName => "游戏账号状态";
-    public override string Icon => Icons.Agent;
+    public override string Icon => Icons.Game;
     public override int Order => 40;
     public override bool NeedsMouseInput => true;
 

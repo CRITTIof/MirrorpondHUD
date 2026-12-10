@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using MirrorpondHUD.Core;
 
 namespace MirrorpondHUD.Ui;
 
@@ -56,12 +57,13 @@ internal static class SettingsSectionCatalog
     /// 本轮只把页壳换成 <see cref="SettingsPageHost"/>，所以目录项**没有分区**。
     /// 页面仍由固定页壳承载（见 <see cref="SettingsPageHost"/> 第二个构造函数）：
     /// 卡片列表自带固定工具栏与内层 <c>CardScroll</c>，不能套页级滚动。
-    /// IconGlyph 与 XAML 内容页的 <c>TabItem.Tag</c>（<c>&amp;#xE0FF;</c>）同源。
+    /// 图标统一走 <see cref="Icons"/>：左栏导航、<c>TabItem.Tag</c> 与本表三处必须是同一码位，
+    /// 改一处就要三处同改（C22 去重时正是靠这条对应关系找回重复的）。
     /// </summary>
     static SettingsPageDefinition CreateContentPage() => new(
         ContentPageId,
         "内容",
-        "\uE0FF");
+        Icons.TabContent);
 
     /// <summary>
     /// 外观页：Markdown 在文字之后独立成区，Order 之间留出插槽。
@@ -71,7 +73,7 @@ internal static class SettingsSectionCatalog
     static SettingsPageDefinition CreateAppearancePage() => new(
         AppearancePageId,
         "外观",
-        "\uE1DD",
+        Icons.TabAppearance,
         _ => new AppearanceThemeSection(),
         _ => new AppearancePaletteSection(),
         _ => new AppearanceCardsSection(),
@@ -84,16 +86,20 @@ internal static class SettingsSectionCatalog
         _ => new AppearanceEndfieldSection(),
         _ => new AppearanceAdvancedSection());
 
+    /// <summary>
+    /// 动效用波形图标：它和「行为」同属调节类页面，旧版共用滑杆图标，并排放在导航里无法区分。
+    /// 波形表达运动 / 过渡，滑杆留给行为页。
+    /// </summary>
     static SettingsPageDefinition CreateMotionPage() => new(
         MotionPageId,
         "动效",
-        "\uE29A",
+        Icons.TabMotion,
         _ => new AppearanceMotionSection());
 
     static SettingsPageDefinition CreateBehaviorPage() => new(
         BehaviorPageId,
         "行为",
-        "\uE29A",
+        Icons.TabBehavior,
         // 顺序与迁移前 XAML 一致；Order 留出 10 的间隔，将来插分区不必重排全部数字。
         _ => new BehaviorWindowSection(),
         _ => new BehaviorStartupSection(),
@@ -108,7 +114,7 @@ internal static class SettingsSectionCatalog
     static SettingsPageDefinition CreateDataPage() => new(
         DataPageId,
         "数据源",
-        "\uE0AD",
+        Icons.TabDataSource,
         _ => new DataRefreshSection(),
         _ => new DataDevicesSection(),
         _ => new DataGpuSection(),
@@ -128,7 +134,7 @@ internal static class SettingsSectionCatalog
     static SettingsPageDefinition CreateHotkeysPage() => new(
         HotkeysPageId,
         "热键",
-        "\uE284",
+        Icons.TabHotkey,
         _ => new HotkeysGlobalSection(),
         _ => new HotkeysCardsSection());
 }

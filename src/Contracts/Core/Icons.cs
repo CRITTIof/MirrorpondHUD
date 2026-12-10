@@ -38,6 +38,8 @@ public static class Icons
     // ---------- 界面图标 ----------
     public const string TabContent = LucideIcons.LayoutGrid;
     public const string TabAppearance = LucideIcons.Palette;
+    // 动效页独立于行为页：两者都是调节类设置，共用滑杆图标在导航里分不出来（C22）。
+    public const string TabMotion = LucideIcons.Waves;
     public const string TabDataSource = LucideIcons.Database;
     public const string TabBehavior = LucideIcons.SlidersHorizontal;
     public const string TabHotkey = LucideIcons.Keyboard;
@@ -75,6 +77,7 @@ public static class Icons
         Register(Microphone);
         Register(TabContent);
         Register(TabAppearance);
+        Register(TabMotion);
         Register(TabDataSource);
         Register(TabBehavior);
         Register(TabHotkey);
