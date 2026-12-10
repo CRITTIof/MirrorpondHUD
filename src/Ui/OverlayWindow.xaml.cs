@@ -23,6 +23,23 @@ public partial class OverlayWindow : Window
     /// 没变就完全不碰 SetWindowPos；只有它变了（新窗口插到上方）或 topmost 标志丢了才重摆。
     /// </summary>
     IntPtr _lastZPrev;
+
+    /// <summary>
+    /// 最近一次真正应用过的显示模式。换卡 / 改样式会频繁走 Apply，置顶模式每次都重摆，
+    /// 但普通 / 仅桌面只在模式切换或 z-order 真的丢了时才重摆，避免把用户刚点的窗口顺序又打乱。
+    /// </summary>
+    string _appliedDisplayMode;
+
+    /// <summary>仅桌面模式下压在卡片正下方的玻璃底板；钩子据此判断底板是否被系统 / 其它窗口挤开。</summary>
+    IntPtr _desktopBelow;
+
+    /// <summary>仅桌面模式自己摆 z-order 时置 true，避免钩子在 WM_WINDOWPOSCHANGED 里再补一次底板。</summary>
+    bool _inDisplayModeApply;
+
+    /// <summary>WM_WINDOWPOSCHANGING / CHANGED 钩子：仅桌面模式拦截一切上浮请求，并保证底板仍贴在卡片下方。</summary>
+    HwndSource _hwndSource;
+    HwndSourceHook _zOrderHook;
+
     bool _closed;
     bool _commandMode;
     IntPtr _previousForeground;
@@ -130,7 +147,10 @@ public partial class OverlayWindow : Window
         _glassRuntime = new GlassRuntime(this);
 
         SourceInitialized += OnSourceInitialized;
-        Deactivated += (s, e) => { if (_settings.Overlay.Topmost) EnsureTopmost(); };
+        // 2.45.6 只在启动 / 换卡时压一次 HWND_BOTTOM，随后点击卡片会被系统重新抬到普通层顶部。
+        // 现在按模式统一断言：仅桌面重新压底、置顶重新置顶、普通模式交给系统（点击后自然前置是正确行为）。
+        Activated += (s, e) => AssertDisplayModeZOrder();
+        Deactivated += (s, e) => AssertDisplayModeZOrder();
 
         // 亚克力底板要跟着卡片走：位置 / 尺寸 / 可见性 / DPI 任何一个变了都重摆。
         LocationChanged += (s, e) => _glassRuntime.UpdateBackdrop();
@@ -174,6 +194,10 @@ public partial class OverlayWindow : Window
         Closed += (s, e) =>
         {
             _closed = true;
+            if (_hwndSource is not null && _zOrderHook is not null)
+                SafeRelease.Run(() => _hwndSource.RemoveHook(_zOrderHook), "显示模式 z 序钩子");
+            _hwndSource = null;
+            _zOrderHook = null;
             StopDragPoll();
             StopPositionMotion();
             CancelContentMotion();
@@ -186,6 +210,8 @@ public partial class OverlayWindow : Window
     void OnSourceInitialized(object sender, EventArgs e)
     {
         _handleReady = true;
+        // 钩子必须早于首次 ApplyDisplayMode：否则首次压底会先按普通窗口露一帧，桌面模式出现可见闪动。
+        InstallZOrderHook();
         ApplyPosition();
         _glassRuntime.UpdateGlassCapture();
         UpdateClickThrough();
@@ -291,7 +317,7 @@ public partial class OverlayWindow : Window
         Keyboard.ClearFocus();
         Focusable = false;
         UpdateClickThrough();
-        EnsureTopmost();
+        AssertDisplayModeZOrder();
 
         // 还原前台失败只影响焦点落点，不改变本窗口状态；下面马上清空记录。
         // G-18：SetForegroundWindow 受前台锁限制，失败返回 FALSE 而不是抛异常，必须看返回值。
@@ -736,10 +762,81 @@ public partial class OverlayWindow : Window
                : (clickThrough || _interactive) ? Cursors.Arrow : Cursors.SizeAll;
     }
 
+    /// <summary>当前归一化后的显示模式；所有 z-order 分支都以它为准，不再直接读原始字符串。</summary>
+    string CurrentDisplayMode() => Settings.NormalizeDisplayMode(_settings is null ? null : _settings.Overlay.DisplayMode);
+
+    void RaiseContentZOrder()
+    {
+        // 置顶 / 压底之后自己的子窗口（视频）会被压下去或翻上来，通知内容层重新摆好。
+        Action handler = RaisedTopmost;
+        if (handler is not null) handler();
+    }
+
+    void InstallZOrderHook()
+    {
+        if (_hwndSource is not null) return;
+        IntPtr hwnd = new WindowInteropHelper(this).Handle;
+        if (hwnd == IntPtr.Zero)
+        {
+            Log.Warn("显示模式：窗口句柄尚未创建，跳过 z-order 钩子（仅桌面模式将失去防上浮保护）");
+            return;
+        }
+        HwndSource source = HwndSource.FromHwnd(hwnd);
+        if (source is null)
+        {
+            Log.Warn("显示模式：HwndSource 获取失败，跳过 z-order 钩子（仅桌面模式将失去防上浮保护）");
+            return;
+        }
+        _hwndSource = source;
+        _zOrderHook = OnWindowPosMessage;
+        source.AddHook(_zOrderHook);
+    }
+
+    IntPtr OnWindowPosMessage(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        if (msg == Native.WmWindowPosChanging) SuppressZOrderRaise(lParam);
+        else if (msg == Native.WmWindowPosChanged) ReinsertDesktopBackdrop(hwnd);
+        return IntPtr.Zero;
+    }
+
+    void SuppressZOrderRaise(IntPtr lParam)
+    {
+        if (lParam == IntPtr.Zero || _inDisplayModeApply) return;
+        if (!string.Equals(CurrentDisplayMode(), Settings.DisplayModeDesktop, StringComparison.Ordinal)) return;
+
+        // WINDOWPOS：hwnd / hwndInsertAfter 各一个指针，随后 x / y / cx / cy 四个 int，最后 flags。
+        int insertAfterOffset = IntPtr.Size;
+        int flagsOffset = (IntPtr.Size * 2) + (sizeof(int) * 4);
+        uint flags = (uint)Marshal.ReadInt32(lParam, flagsOffset);
+        if ((flags & Native.SwpNoZorder) != 0) return;
+
+        IntPtr insertAfter = Marshal.ReadIntPtr(lParam, insertAfterOffset);
+        if (insertAfter == Native.HwndBottom) return;
+
+        // 点击卡片、窗口被激活、其它窗口关闭时，系统都会把非 topmost 窗口抬到普通层顶部。
+        // “仅桌面”的语义是永远在最底，所以在消息生效前把插入位置改写成 HWND_BOTTOM，
+        // 而不是等它浮起来之后再补一次 SetWindowPos（那会有一帧普通层闪现，正是 2.45.6 的 bug）。
+        Marshal.WriteIntPtr(lParam, insertAfterOffset, Native.HwndBottom);
+    }
+
+    void ReinsertDesktopBackdrop(IntPtr hwnd)
+    {
+        if (_inDisplayModeApply) return;
+        if (!string.Equals(CurrentDisplayMode(), Settings.DisplayModeDesktop, StringComparison.Ordinal)) return;
+        if (Native.GetWindow(hwnd, Native.GwHwndNext) == _desktopBelow) return;
+
+        // 卡片被压到最底后，原本贴在它下面的玻璃底板会翻到卡片上方；不补这一次，
+        // 拖动 / 截图时就会看到模糊块盖住卡片，甚至越过普通窗口。
+        _glassRuntime.UpdateBackdrop();
+        _desktopBelow = Native.GetWindow(hwnd, Native.GwHwndNext);
+        RaiseContentZOrder();
+    }
+
     public void EnsureTopmost()
     {
-        // 2.45.6：仅桌面模式不允许任何路径把窗口重新顶上去（启动、换卡、命令结束、2.5s 调度都走这里）。
-        if (_settings is null || !_settings.Overlay.Topmost) return;
+        // 只有置顶模式才允许把窗口顶上去。仅桌面 / 普通模式从这里直接返回，
+        // 所有历史调用点（启动、换卡、命令结束、2.5s 调度）因此都不会破坏 z-order 语义。
+        if (_settings is null || !string.Equals(CurrentDisplayMode(), Settings.DisplayModeTopmost, StringComparison.Ordinal)) return;
         if (!_handleReady) return;
         IntPtr hwnd = new WindowInteropHelper(this).Handle;
         if (hwnd == IntPtr.Zero) return;
@@ -755,49 +852,123 @@ public partial class OverlayWindow : Window
 
         // 卡片重新置顶后，底板要重新插回它正下方（别的置顶窗口可能插进来）。
         _glassRuntime.UpdateBackdrop();
-
-        // 置顶之后自己的子窗口（视频）会被压下去，通知内容层重新摆好。
-        Action handler = RaisedTopmost;
-        if (handler is not null) handler();
+        RaiseContentZOrder();
     }
 
     /// <summary>
-    /// 2.45.6：应用“显示模式”。置顶 = 现有 topmost；仅桌面 = 取消 topmost 并压到 HWND_BOTTOM。
-    /// 桌面模式不是把窗口藏起来，而是让它留在壁纸上、普通窗口下方；点击穿透仍由锁定单独控制。
+    /// 仅桌面：把卡片压到 Z 序最底，并让玻璃底板重新贴回卡片正下方。
+    /// 底板不能一起压到底（会盖住卡片），而是“卡片紧贴底板上方、底板在最底”，
+    /// 这样所有普通窗口仍然盖住卡片，卡片自己的模糊底也不会丢。
+    /// </summary>
+    void EnsureDesktopZOrder()
+    {
+        if (!_handleReady) return;
+        IntPtr hwnd = new WindowInteropHelper(this).Handle;
+        if (hwnd == IntPtr.Zero) return;
+
+        // 自己摆 z-order 时钩子不要重复补底板：CHANGED 分支会再跑一次 UpdateBackdrop，
+        // 在同一个消息里反复插拔底板会把底板闪烁放大。
+        _inDisplayModeApply = true;
+        try
+        {
+            if (!Native.SetWindowPos(hwnd, Native.HwndBottom, 0, 0, 0, 0,
+                    Native.SwpNoMove | Native.SwpNoSize | Native.SwpNoActivate | Native.SwpNoOwnerZorder))
+                _windowPosFailure.Failure($"仅桌面 SetWindowPos(HWND_BOTTOM) 失败 err={Marshal.GetLastWin32Error()}");
+            else
+                _windowPosFailure.Success();
+        }
+        finally
+        {
+            _inDisplayModeApply = false;
+        }
+
+        _lastZPrev = Native.GetWindow(hwnd, Native.GwHwndPrev);
+        _glassRuntime.UpdateBackdrop();
+        _desktopBelow = Native.GetWindow(hwnd, Native.GwHwndNext);
+        RaiseContentZOrder();
+    }
+
+    /// <summary>
+    /// 普通：既不是 topmost 也不压底。先摘 topmost 标志（只设 WPF Topmost=false 不保证已落到 exstyle），
+    /// 再抬到普通层顶部；HWND_TOP 只在普通层内生效，不会变成置顶。
+    /// </summary>
+    void EnsureNormalZOrder(IntPtr hwnd)
+    {
+        if (!Native.SetWindowPos(hwnd, Native.HwndNotTopmost, 0, 0, 0, 0,
+                Native.SwpNoMove | Native.SwpNoSize | Native.SwpNoActivate | Native.SwpNoOwnerZorder))
+            _windowPosFailure.Failure($"普通模式 SetWindowPos(HWND_NOTOPMOST) 失败 err={Marshal.GetLastWin32Error()}");
+
+        if (!Native.SetWindowPos(hwnd, IntPtr.Zero, 0, 0, 0, 0,
+                Native.SwpNoMove | Native.SwpNoSize | Native.SwpNoActivate | Native.SwpNoOwnerZorder))
+            _windowPosFailure.Failure($"普通模式 SetWindowPos(HWND_TOP) 失败 err={Marshal.GetLastWin32Error()}");
+        else
+            _windowPosFailure.Success();
+
+        _lastZPrev = Native.GetWindow(hwnd, Native.GwHwndPrev);
+        _glassRuntime.UpdateBackdrop();
+        RaiseContentZOrder();
+    }
+
+    bool IsDesktopZOrderStable(IntPtr hwnd)
+        => (Native.GetExStyle(hwnd) & Native.WsExTopmost) == 0
+           && Native.GetWindow(hwnd, Native.GwHwndNext) == _desktopBelow;
+
+    /// <summary>
+    /// 应用“显示模式”。三种模式只在需要时动 SetWindowPos：
+    /// 置顶每次都重摆（与旧行为一致）；仅桌面在模式切换或 z-order 被破坏时补一次；
+    /// 普通模式只在模式切换时摘 topmost 并进入普通层，之后点击前置交给系统。
     /// </summary>
     public void ApplyDisplayMode()
     {
         if (_settings is null) return;
-        bool topmost = _settings.Overlay.Topmost;
-        Topmost = topmost;
+        string mode = CurrentDisplayMode();
+        bool topmost = string.Equals(mode, Settings.DisplayModeTopmost, StringComparison.Ordinal);
+        if (Topmost != topmost) Topmost = topmost;
 
         if (!_handleReady) return;
         IntPtr hwnd = new WindowInteropHelper(this).Handle;
         if (hwnd == IntPtr.Zero) return;
 
-        if (topmost)
+        bool modeChanged = !string.Equals(_appliedDisplayMode, mode, StringComparison.Ordinal);
+        if (!topmost && string.Equals(mode, Settings.DisplayModeDesktop, StringComparison.Ordinal))
+        {
+            if (modeChanged || !IsDesktopZOrderStable(hwnd)) EnsureDesktopZOrder();
+        }
+        else if (!topmost && modeChanged)
+        {
+            EnsureNormalZOrder(hwnd);
+        }
+        else if (topmost)
         {
             EnsureTopmost();
-            return;
         }
 
-        if (!Native.SetWindowPos(hwnd, Native.HwndBottom, 0, 0, 0, 0,
-                Native.SwpNoMove | Native.SwpNoSize | Native.SwpNoActivate | Native.SwpNoOwnerZorder))
-        {
-            _windowPosFailure.Failure($"仅桌面 SetWindowPos(HWND_BOTTOM) 失败 err={Marshal.GetLastWin32Error()}");
-        }
-        else
-        {
-            _windowPosFailure.Success();
-        }
+        _appliedDisplayMode = mode;
+    }
 
-        _lastZPrev = Native.GetWindow(hwnd, Native.GwHwndPrev);
+    /// <summary>
+    /// 2.45.6 的 z-order 回弹根因：所有“唤醒”路径只在应用设置时压一次底，之后的点击 / 激活又重新上浮。
+    /// 这里按当前模式统一断言，供激活事件、换卡、命令结束、2.5s 调度共用；普通模式刻意什么都不做。
+    /// </summary>
+    internal void AssertDisplayModeZOrder()
+    {
+        string mode = CurrentDisplayMode();
+        if (string.Equals(mode, Settings.DisplayModeDesktop, StringComparison.Ordinal)) EnsureDesktopZOrder();
+        else if (string.Equals(mode, Settings.DisplayModeTopmost, StringComparison.Ordinal)) EnsureTopmost();
+    }
 
-        // 仅桌面：通知富内容（视频子窗口）重新按“卡片不置顶”的口径摆 Z 序，
-        // 否则它可能还停在之前置顶时的层级。
-        _glassRuntime.UpdateBackdrop();
-        Action handler = RaisedTopmost;
-        if (handler is not null) handler();
+    /// <summary>
+    /// 仅桌面模式的 2.5 秒兜底：钩子已经拦住主动上浮，这里只处理“topmost 标志被别的程序加上”
+    /// 或底板被挤开的情况；稳定时直接返回，不做无谓的 SetWindowPos。
+    /// </summary>
+    internal void RefreshDesktopBottomIfNeeded()
+    {
+        if (_settings is null || !string.Equals(CurrentDisplayMode(), Settings.DisplayModeDesktop, StringComparison.Ordinal)) return;
+        if (!_handleReady || !IsVisible) return;
+        IntPtr hwnd = new WindowInteropHelper(this).Handle;
+        if (hwnd == IntPtr.Zero) return;
+        if (IsDesktopZOrderStable(hwnd)) return;
+        EnsureDesktopZOrder();
     }
 
     /// <summary>
@@ -807,7 +978,7 @@ public partial class OverlayWindow : Window
     /// </summary>
     internal void RefreshTopmostIfNeeded()
     {
-        if (_settings is null || !_settings.Overlay.Topmost) return;
+        if (!string.Equals(CurrentDisplayMode(), Settings.DisplayModeTopmost, StringComparison.Ordinal)) return;
         if (!_handleReady || !IsVisible) return;
         IntPtr hwnd = new WindowInteropHelper(this).Handle;
         if (hwnd == IntPtr.Zero) return;

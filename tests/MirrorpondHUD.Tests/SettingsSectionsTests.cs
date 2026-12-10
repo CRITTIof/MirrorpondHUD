@@ -663,13 +663,13 @@ public sealed class SettingsSectionsTests
 
         List<ComboBox> combos = FindAll<ComboBox>(page).ToList();
         Assert.Equal(3, combos.Count);
-        ComboBox display = combos.Single(combo => combo.Items.Count == 2);
+        ComboBox display = combos.Single(combo => combo.Items.Count == 3);
         ComboBox logLevel = combos.Single(combo => combo.Items.Count == 4);
         ComboBox monitor = combos.Single(combo => !ReferenceEquals(combo, display) && !ReferenceEquals(combo, logLevel));
 
         // 显示模式 / 日志等级 / 显示器：改下拉就直接写回工作副本。
         display.SelectedIndex = 1;
-        Assert.True(settings.Overlay.Topmost);
+        Assert.Equal(Settings.DisplayModeNormal, settings.Overlay.DisplayMode);
         logLevel.SelectedIndex = 3;
         Assert.Equal("Error", settings.Behavior.LogLevel);
         monitor.SelectedIndex = monitor.Items.Count - 1;
@@ -713,7 +713,7 @@ public sealed class SettingsSectionsTests
 
         // Reload（保存后换副本 / 恢复默认 / 导入主题都走这一条）：控件跟随新的设置树。
         var next = new Settings();
-        next.Overlay.Topmost = false;
+        next.Overlay.DisplayMode = Settings.DisplayModeDesktop;
         next.Overlay.X = 7;
         next.Overlay.Y = 8;
         next.Style.FixedWidth = 128;

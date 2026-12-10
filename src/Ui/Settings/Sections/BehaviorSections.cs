@@ -61,12 +61,19 @@ internal sealed class BehaviorWindowSection : SettingsSectionBase, ISettingsAnch
     FrameworkElement BuildDisplayModeRow()
     {
         _displayMode = SettingsSectionControls.HostCombo(160);
+        // 顺序即语义：0 仅桌面 / 1 普通 / 2 置顶。字符串枚举落盘，避免三态再退化成 bool。
         _displayMode.Items.Add(SettingsSectionControls.HostItem("仅桌面"));
+        _displayMode.Items.Add(SettingsSectionControls.HostItem("普通"));
         _displayMode.Items.Add(SettingsSectionControls.HostItem("置顶"));
         _displayMode.SelectionChanged += (sender, e) =>
         {
             if (_syncing || _context?.Settings?.Overlay is null) return;
-            _context.Settings.Overlay.Topmost = _displayMode.SelectedIndex == 1;
+            _context.Settings.Overlay.DisplayMode = _displayMode.SelectedIndex switch
+            {
+                0 => Settings.DisplayModeDesktop,
+                1 => Settings.DisplayModeNormal,
+                _ => Settings.DisplayModeTopmost
+            };
             _context.Changed?.Invoke();
         };
 
@@ -236,7 +243,13 @@ internal sealed class BehaviorWindowSection : SettingsSectionBase, ISettingsAnch
         _syncing = true;
         try
         {
-            _displayMode.SelectedIndex = settings.Overlay.Topmost ? 1 : 0;
+            string mode = Settings.NormalizeDisplayMode(settings.Overlay.DisplayMode);
+            _displayMode.SelectedIndex = mode switch
+            {
+                Settings.DisplayModeDesktop => 0,
+                Settings.DisplayModeNormal => 1,
+                _ => 2
+            };
             FillMonitors(settings.Overlay.Monitor);
             // DPI 换算后的锚点包含小数；回填必须能无损读回，否则首次预览就会制造位置修改。
             _xBox.Text = settings.Overlay.X.ToString("R", CultureInfo.CurrentCulture);

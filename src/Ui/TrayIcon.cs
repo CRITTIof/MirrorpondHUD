@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.Runtime.InteropServices;
 using System.Windows;
@@ -167,9 +168,23 @@ public sealed class TrayIcon : IDisposable
         }
     }
 
+    /// <summary>「找回卡片」子菜单里的候选：Id 用于定位卡片，Name 用于显示。</summary>
+    internal readonly struct RecoverCard
+    {
+        public RecoverCard(string id, string name)
+        {
+            Id = id;
+            Name = name;
+        }
+
+        public string Id { get; }
+        public string Name { get; }
+    }
+
     readonly TrayHostWindow _window;
     readonly ContextMenu _menu;
     readonly MenuItem _visibilityItem;
+    readonly MenuItem _recoverItem;
     readonly MenuItem _settingsItem;
     readonly MenuItem _lockItem;
     Icon _icon;
@@ -193,6 +208,9 @@ public sealed class TrayIcon : IDisposable
     public event Action ToggleLock;
     public event Action Exit;
 
+    /// <summary>点了「找回卡片」里的某张卡；参数是卡片 Id。</summary>
+    public event Action<string> RecoverCardRequested;
+
     public TrayIcon()
     {
         _systemLight = SystemThemeIcons.IsSystemLight();
@@ -211,6 +229,11 @@ public sealed class TrayIcon : IDisposable
         _visibilityItem = new MenuItem { Header = "隐藏叠层" };
         _visibilityItem.Click += (s, e) => { ToggleVisibility?.Invoke(); };
         _menu.Items.Add(_visibilityItem);
+
+        // 非常驻 / 无热键的卡片没有别的入口，菜单项由 UpdateRecoverCards 每次刷新重建。
+        _recoverItem = new MenuItem { Header = "找回卡片" };
+        ToolTipService.SetShowOnDisabled(_recoverItem, true);
+        _menu.Items.Add(_recoverItem);
 
         _settingsItem = new MenuItem { Header = "打开设置" };
         _settingsItem.Click += (s, e) => { OpenSettings?.Invoke(); };
@@ -386,6 +409,37 @@ public sealed class TrayIcon : IDisposable
 
         _lockItem.Header = locked ? "解锁" : "锁定";
         _lockItem.InputGestureText = lockHotkey ?? "";
+    }
+
+    /// <summary>
+    /// 重建「找回卡片」子菜单。候选由控制器按「非常驻、非交互、没有呼出热键」筛出；
+    /// 每次 Update 都重建，卡片增删 / 改成常驻 / 补上热键后菜单立即跟着变。
+    /// 没有候选时父项禁用并给出原因，避免出现一个点开是空白的菜单。
+    /// </summary>
+    internal void UpdateRecoverCards(IReadOnlyList<RecoverCard> cards)
+    {
+        _recoverItem.Items.Clear();
+
+        int count = cards is null ? 0 : cards.Count;
+        _recoverItem.IsEnabled = count > 0;
+        _recoverItem.ToolTip = count > 0
+            ? "这些卡片没有呼出热键，点一下即可在叠层上找回"
+            : "没有需要找回的卡片：非常驻卡片都设置了呼出热键";
+
+        if (count == 0) return;
+
+        foreach (RecoverCard card in cards)
+        {
+            var item = new MenuItem { Header = card.Name, Tag = card.Id };
+            item.Click += OnRecoverCardClick;
+            _recoverItem.Items.Add(item);
+        }
+    }
+
+    void OnRecoverCardClick(object sender, RoutedEventArgs e)
+    {
+        if ((sender as MenuItem)?.Tag is not string id) return;
+        RecoverCardRequested?.Invoke(id);
     }
 
     public void ShowBalloon(string title, string text)

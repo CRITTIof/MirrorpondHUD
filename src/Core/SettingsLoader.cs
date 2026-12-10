@@ -7,8 +7,9 @@ namespace MirrorpondHUD.Core;
 /// <summary>
 /// 设置 JSON 读取。2.14.7 起不再按版本链迁移历史 Schema：
 /// 只接受当前 <see cref="Settings.CurrentSchemaVersion"/>（以及缺版本号的当前格式）；
-/// 唯一例外是 2.24.0 的 v6→v7 一次性迁移（玻璃模糊字段合并 / GlassMode 更名 DesktopFeed /
-/// 移除 Chat 模式别名，见 <see cref="MigrateV6ToV7"/>）。
+/// 例外是 2.24.0 的 v6→v7 一次性迁移（玻璃模糊字段合并 / GlassMode 更名 DesktopFeed /
+/// 移除 Chat 模式别名，见 <see cref="MigrateV6ToV7"/>），以及显示模式三态化后的
+/// 旧 Overlay.Topmost 映射（见 <see cref="ApplyDisplayModeMigration"/>，不升 SchemaVersion）。
 /// 更旧的版本按损坏处理，由 ConfigStore 备份后使用默认设置；更高版本只读加载，避免降级覆盖。
 /// </summary>
 internal static class SettingsLoader
@@ -47,6 +48,8 @@ internal static class SettingsLoader
                 // 直接用原 json 会让被删掉的字段继续参与绑定（多套模糊参数并存）。
                 if (version == 6)
                 {
+                    // v6 同样是 bool Topmost，三态化迁移必须早于序列化，随 v6→v7 一起落盘。
+                    ApplyDisplayModeMigration(root);
                     string migratedJson = MigrateV6ToV7(root);
                     Settings migrated = Json.Deserialize<Settings>(migratedJson);
                     if (migrated is null) throw new InvalidOperationException("设置根对象为空");
@@ -62,8 +65,15 @@ internal static class SettingsLoader
                 return new Settings();
             }
 
-            Settings current = Json.Deserialize<Settings>(json);
+            // 旧配置只有 bool Topmost、没有 DisplayMode：直接在原 JSON 上反序列化会静默忽略旧键，
+            // 把“仅桌面”悄悄变成默认的“置顶”。先在 root 上改写键，再按改写后的 JSON 反序列化。
+            bool displayModeMigrated = ApplyDisplayModeMigration(root);
+            Settings current = displayModeMigrated
+                ? Json.Deserialize<Settings>(Json.Serialize(root))
+                : Json.Deserialize<Settings>(json);
             if (current is null) throw new InvalidOperationException("设置根对象为空");
+
+            if (displayModeMigrated) needsSave = true;
 
             if (!hasVersion)
             {
@@ -158,6 +168,53 @@ internal static class SettingsLoader
         root[versionKey is null ? "SchemaVersion" : versionKey] = Settings.CurrentSchemaVersion;
 
         return Json.Serialize(root);
+    }
+
+    /// <summary>
+    /// 旧 Overlay.Topmost（bool，两项时代）映射成三态 DisplayMode。
+    /// 只在“有旧键、没有新键”时改写：用户已经选过普通模式后不能被旧值再覆盖回去；
+    /// false 对应旧的“仅桌面”，true（含无法解析的值）对应“置顶”。改完删旧键并让调用方落盘，
+    /// 否则每次启动都会重新命中这条迁移，日志和 needsSave 一直重复。
+    /// 不升 SchemaVersion：v7→v8 会把所有现有 v7 配置按“更高版本只读”/“旧版本损坏”挡掉。
+    /// </summary>
+    static bool ApplyDisplayModeMigration(Dictionary<string, object> root)
+    {
+        Dictionary<string, object> overlay = GetMap(root, "Overlay");
+        if (overlay is null) return false;
+
+        string topmostKey = FindKey(overlay, "Topmost");
+        if (topmostKey is null) return false;
+
+        // DisplayMode 已经写成非空字符串时说明用户选过三态，旧 Topmost 只是没删干净的残留，
+        // 不能再拿它覆盖；空字符串 / null 视为“没选过”，仍按旧值迁移。
+        string displayKey = FindKey(overlay, "DisplayMode");
+        if (displayKey is not null && overlay[displayKey] is string existing && !string.IsNullOrWhiteSpace(existing))
+            return false;
+
+        object raw = overlay[topmostKey];
+        bool? topmost = ReadBool(raw);
+        string mode = topmost == false ? Settings.DisplayModeDesktop : Settings.DisplayModeTopmost;
+
+        // 键名大小写可能被手改过，写回已有键而不是再造一个同名不同大小写的键。
+        overlay[displayKey ?? "DisplayMode"] = mode;
+        overlay.Remove(topmostKey);
+
+        // 手改成 "false"/0 之类也算有效输入；完全无法解析时按历史默认（置顶）处理并留痕。
+        if (topmost is null)
+            Log.Warn($"设置迁移：旧 Overlay.Topmost 的值 {raw} 无法解析为布尔值，显示模式按置顶处理");
+        Log.Info($"设置迁移：旧 Overlay.Topmost={(topmost is null ? "未知" : topmost.Value.ToString())} 映射为显示模式 {mode}");
+        return true;
+    }
+
+    /// <summary>JSON 里的布尔可能被手改成字符串或数字；读不出返回 null，交给调用方决定回落。</summary>
+    static bool? ReadBool(object raw)
+    {
+        if (raw is bool value) return value;
+        if (raw is string text && bool.TryParse(text.Trim(), out bool parsed)) return parsed;
+        if (raw is double number && !double.IsNaN(number) && !double.IsInfinity(number)) return number != 0;
+        if (raw is int integer) return integer != 0;
+        if (raw is long longValue) return longValue != 0;
+        return null;
     }
 
     /// <summary>v6 的桌面取样模式（Dwm 及其更早别名）；System / Compat / 缺省都按兼容取样那一套取值。</summary>

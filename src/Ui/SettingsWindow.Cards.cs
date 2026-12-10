@@ -37,6 +37,12 @@ public partial class SettingsWindow
     CardDragAdorner _dragAdorner;
     AdornerLayer _dragAdornerLayer;
 
+    /// <summary>
+    /// J1-4：设置页「显示一次」的宿主回调：参数是卡片 Id，返回 null 表示已呼出，
+    /// 否则是给状态行看的原因。由 OverlayController 创建窗口时接上，不经过设置副本。
+    /// </summary>
+    internal Func<string, string> SummonCardHandler { get; set; }
+
     // ==================== 卡片列表 ====================
 
     /// <summary>
@@ -982,5 +988,28 @@ public partial class SettingsWindow
         }
 
         if (recreated) Log.Debug("卡片编辑器：插件自绘区块已按新配色重建（未整表重建）");
+    }
+
+    /// <summary>
+    /// 「显示一次」：非常驻、又没有呼出热键的卡在叠层上没有任何入口，这里给一个立即呼出、
+    /// 既不保存也不改配置的按钮。失败原因直接进状态行，控制器同时会记 Warn。
+    /// </summary>
+    void ShowCardOnceClick(object sender, RoutedEventArgs e)
+    {
+        var element = sender as FrameworkElement;
+        CardEditor editor = element is null ? null : element.DataContext as CardEditor;
+        if (editor is null) return;
+
+        if (SummonCardHandler is null)
+        {
+            StatusText.Text = "当前无法直接呼出卡片：叠层控制器还没有就绪（详情见日志）";
+            Log.Warn("设置页「显示一次」失败：SummonCardHandler 尚未接入");
+            return;
+        }
+
+        string error = SummonCardHandler(editor.Config.Id);
+        StatusText.Text = string.IsNullOrEmpty(error)
+            ? $"已在叠层上显示卡片「{editor.DisplayName}」"
+            : error;
     }
 }

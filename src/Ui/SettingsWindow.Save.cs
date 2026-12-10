@@ -58,10 +58,10 @@ public partial class SettingsWindow
             if (card.Resident) continue;
             if (CardRegistry.Get(card.Kind).IsInteractive) continue;
 
-            if (string.IsNullOrWhiteSpace(card.Hotkey))
-                return $"卡片「{card.Name}」没有呼出热键：勾选「常驻」，或给它设一个组合键。";
-
-            if (!HotkeyManager.TryParse(card.Hotkey, out mods, out vk))
+            // J1-4：非常驻卡不再强制呼出热键——没有热键的卡保存后保持隐藏，
+            // 由托盘「找回卡片」/ 设置页「显示一次」兜底。空值合法，填了才校验格式。
+            if (!string.IsNullOrWhiteSpace(card.Hotkey) &&
+                !HotkeyManager.TryParse(card.Hotkey, out mods, out vk))
                 return $"卡片「{card.Name}」的呼出热键无效：{card.Hotkey}";
         }
 
@@ -325,8 +325,8 @@ public partial class SettingsWindow
 
     /// <summary>
     /// 用户没动过这个字段（仍等于打开时的基线）才采用 live 的运行时值。
-    /// 空值不合并：热键路由在注册失败时会把 live 热键写成空串，合并回来会让卡片呼出热键
-    /// 触发「没有呼出热键」校验而挡住保存；保留窗口里的值，应用设置时还能重试注册。
+    /// 空值不合并：热键路由在注册失败时会把 live 热键写成空串，合并回来会静默清掉
+    /// 窗口里刚录好的组合键；保留窗口里的值，应用设置时还能重试注册。
     /// </summary>
     static string MergeRuntimeValue(string targetValue, string baselineValue, string liveValue)
     {

@@ -574,6 +574,11 @@
                                                                         <Button Content="清空" Margin="8,0,0,0" Padding="10,2"
                                                                                 VerticalAlignment="Center" Click="ClearCardHotkeyClick"
                                                                                 ToolTip="清除这张卡片的呼出热键" />
+                                                                        <!-- J1-4：非常驻、非交互、又没有呼出热键的卡保存后没有任何入口，这里给一次性呼出。 -->
+                                                                        <Button Content="显示一次" Margin="8,0,0,0" Padding="10,2"
+                                                                                VerticalAlignment="Center" Click="ShowCardOnceClick"
+                                                                                Visibility="{Binding RecoverVisibility}"
+                                                                                ToolTip="立即在叠层上显示这张卡片，不改配置也不保存" />
                                                                     </StackPanel>
                                                                     <StackPanel Grid.Column="2" Orientation="Horizontal">
                                                                         <TextBlock Text="与上方卡片间距" VerticalAlignment="Center"

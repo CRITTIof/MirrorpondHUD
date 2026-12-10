@@ -21,6 +21,13 @@ public sealed class Settings
     /// </summary>
     public const string DefaultShape = "Auto";
 
+    /// <summary>显示模式：贴到所有普通窗口下方（用户常说的“仅桌面”）。</summary>
+    public const string DisplayModeDesktop = "Desktop";
+    /// <summary>显示模式：不加 topmost 也不压到底部，跟普通窗口一样可被覆盖、点击后自然前置。</summary>
+    public const string DisplayModeNormal = "Normal";
+    /// <summary>显示模式：始终置顶（WS_EX_TOPMOST）。</summary>
+    public const string DisplayModeTopmost = "Topmost";
+
 
     /// <summary>叠层锚点：所有卡片从坐标 (X, Y) 开始，按顺序向下堆叠。</summary>
     public OverlaySettings Overlay = new();
@@ -83,6 +90,8 @@ public sealed class Settings
 
 
         Overlay.Monitor = Math.Max(0, Overlay.Monitor);
+        // 显示模式三态归一：手改 / 旧 bool 残留 / 大小写错都能落到合法值，否则窗口 z-order 分支会走空。
+        Overlay.DisplayMode = NormalizeDisplayMode(Overlay.DisplayMode);
         Overlay.CornerRadius = Clamp(Overlay.CornerRadius, 0, 60);
         Overlay.X = Clamp(Overlay.X, -20000, 20000);
         Overlay.Y = Clamp(Overlay.Y, -20000, 20000);
@@ -418,6 +427,32 @@ public sealed class Settings
     }
 
     /// <summary>
+    /// 归一化显示模式三态。接受旧布尔时代的叫法与常见别名：bottom/bottommost/lower 视为贴底，
+    /// normal/default/window 视为普通；空值或未知值回落 Topmost——这是历史默认行为，宁可“看得到”
+    /// 也不要出现窗口凭空消失的错觉。调用方必须使用返回值，不要直接比较原始字符串。
+    /// </summary>
+    public static string NormalizeDisplayMode(string value)
+    {
+        switch ((value ?? "").Trim().ToLowerInvariant())
+        {
+            case "desktop":
+            case "desktop-only":
+            case "bottom":
+            case "bottommost":
+            case "lower":
+            case "lowest":
+                return DisplayModeDesktop;
+            case "normal":
+            case "default":
+            case "window":
+            case "standard":
+                return DisplayModeNormal;
+            default:
+                return DisplayModeTopmost;
+        }
+    }
+
+    /// <summary>
     /// 毛玻璃实现方式：System（accent 亚克力底板） / DesktopFeed（DWM 合成 + 桌面取样模糊） / Compat（截屏取样）。
     /// 2.24.0 把桌面模式从 Dwm 更名为 DesktopFeed；dwm / acrylic / desktop / multiwindow 等旧值只在
     /// v6→v7 迁移兜底时出现（见 SettingsLoader），运行期统一归一为 DesktopFeed。
@@ -641,7 +676,14 @@ public sealed class OverlaySettings
     public string MonitorDevice = "";
     /// <summary>true = 鼠标穿透（锁定），false = 可拖动。</summary>
     public bool Locked = true;
-    public bool Topmost = true;
+
+    /// <summary>
+    /// 窗口显示层级：<see cref="Settings.DisplayModeDesktop"/> 贴底 / <see cref="Settings.DisplayModeNormal"/> 普通 /
+    /// <see cref="Settings.DisplayModeTopmost"/> 置顶。2.45.6 时代是 bool Topmost（仅桌面 / 置顶两项），
+    /// 新增“普通”后 bool 表达不了三态，改为字符串枚举；旧配置的 Topmost 字段由 NormalizeDisplayMode 忽略并回落默认。
+    /// </summary>
+    public string DisplayMode = Settings.DisplayModeTopmost;
+
     public double CornerRadius = 10;
     public bool Shadow = true;
 }

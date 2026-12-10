@@ -143,6 +143,7 @@ public sealed class CardEditor : INotifyPropertyChanged
         Raise("Resident");
         Raise("HotkeyEnabled");
         Raise("Hotkey");
+        Raise("RecoverVisibility");
         Raise("Spacing");
         Raise("SpacingText");
         Raise("Summary");
@@ -411,6 +412,7 @@ public sealed class CardEditor : INotifyPropertyChanged
             _config.Resident = value;
             Raise("Resident");
             Raise("HotkeyEnabled");
+            Raise("RecoverVisibility");
             Raise("Summary");
         }
     }
@@ -418,6 +420,15 @@ public sealed class CardEditor : INotifyPropertyChanged
     public bool ResidentEnabled => _module is null || !_module.IsInteractive;
 
     public bool HotkeyEnabled => !_config.Resident;
+
+    /// <summary>
+    /// 非常驻、非交互、又没有呼出热键的卡片保存后既不在叠层上、也没有任何键能叫回来；
+    /// 只有这种卡片显示「显示一次」按钮，其他情况不占热键行的位置。
+    /// </summary>
+    public Visibility RecoverVisibility =>
+        !_config.Resident && (_module is null || !_module.IsInteractive) && string.IsNullOrWhiteSpace(_config.Hotkey)
+            ? Visibility.Visible
+            : Visibility.Collapsed;
 
     public string Hotkey
     {
@@ -428,6 +439,7 @@ public sealed class CardEditor : INotifyPropertyChanged
             if (_config.Hotkey == text) return;
             _config.Hotkey = text.Trim();
             Raise("Hotkey");
+            Raise("RecoverVisibility");
             Raise("Summary");
         }
     }

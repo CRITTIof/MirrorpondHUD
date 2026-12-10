@@ -11,6 +11,9 @@ internal static class Native
     /// <summary>GetWindow 命令：直接压在目标窗口上面的那个窗口。</summary>
     public const int GwHwndPrev = 3;
 
+    /// <summary>GetWindow 命令：直接垫在目标窗口下面的那个窗口（仅桌面模式用它检查玻璃底板是否仍贴在卡片下方）。</summary>
+    public const int GwHwndNext = 2;
+
     public const int WsExTopmost = 0x00000008;
     public const int WsExTransparent = 0x00000020;
     public const int WsExToolWindow = 0x00000080;
@@ -18,8 +21,15 @@ internal static class Native
     public const int WsExLayered = 0x00080000;
 
     public static readonly IntPtr HwndTopmost = new(-1);
+    /// <summary>HWND_NOTOPMOST：先摘掉 exstyle 置顶位，切普通模式时必须显式做，光设 Topmost=false 不会改已存在的窗口。</summary>
+    public static readonly IntPtr HwndNotTopmost = new(-2);
     /// <summary>2.45.6：仅桌面模式把叠层压到 Z 序最底，普通窗口都在它上方。</summary>
     public static readonly IntPtr HwndBottom = new(1);
+
+    /// <summary>WM_WINDOWPOSCHANGING：z-order 回落拦截点，仅桌面模式在这里把任何上浮请求改写成 HWND_BOTTOM。</summary>
+    public const int WmWindowPosChanging = 0x0046;
+    /// <summary>WM_WINDOWPOSCHANGED：改写发生后重新把玻璃底板插回卡片下方，保证卡片的模糊底仍是它而不是桌面。</summary>
+    public const int WmWindowPosChanged = 0x0047;
 
     [DllImport("user32.dll")]
     public static extern IntPtr GetWindow(IntPtr hWnd, int uCmd);

@@ -1,6 +1,8 @@
 using System;
+using System.Collections.Generic;
 using System.Windows;
 using System.Windows.Threading;
+using MirrorpondHUD.Cards;
 using MirrorpondHUD.Core;
 using MirrorpondHUD.Ui.Controls;
 
@@ -12,6 +14,10 @@ internal interface ITrayHost
     Settings Settings { get; }
     bool OverlayVisible { get; }
     void ToggleVisibility();
+
+    /// <summary>按卡片 Id 在叠层上找回一张卡；找不到时宿主自己记 Warn，不写盘。</summary>
+    void SummonCard(string cardId);
+
     void ShowSettings();
     void ToggleLock();
     void Exit();
@@ -42,6 +48,7 @@ internal sealed class TrayController : IDisposable
     {
         _tray = new TrayIcon();
         _tray.ToggleVisibility += _host.ToggleVisibility;
+        _tray.RecoverCardRequested += OnRecoverCardRequested;
         _tray.OpenSettings += _host.ShowSettings;
         _tray.ToggleLock += _host.ToggleLock;
         _tray.Exit += _host.Exit;
@@ -80,6 +87,9 @@ internal sealed class TrayController : IDisposable
         _tray.Update(_host.OverlayVisible, settings.Overlay.Locked,
                      settings.Hotkeys.ToggleOverlay, settings.Hotkeys.OpenSettings, settings.Hotkeys.ToggleLock);
 
+        // 每次 Update 都重建子菜单：卡片增删、改成常驻、补/清呼出热键后入口要跟着变。
+        _tray.UpdateRecoverCards(CollectRecoverCards(settings));
+
         // 运行期重新勾选托盘失败：不能只写 WARN，用户会以为图标已经打开。
         if (!settings.Behavior.TrayEnabled)
         {
@@ -99,6 +109,42 @@ internal sealed class TrayController : IDisposable
         {
             _unavailableNotified = false;
         }
+    }
+
+    /// <summary>
+    /// 托盘「找回卡片」候选：非常驻、非交互、没有呼出热键——这三类卡保存后默认不在叠层上，
+    /// 也没有任何键能把它叫回来，只能靠托盘或设置页「显示一次」。
+    /// </summary>
+    static List<TrayIcon.RecoverCard> CollectRecoverCards(Settings settings)
+    {
+        var cards = new List<TrayIcon.RecoverCard>();
+        if (settings?.Cards is null) return cards;
+
+        foreach (CardSettings card in settings.Cards)
+        {
+            if (card is null || card.Resident) continue;
+
+            ICardModule module = CardRegistry.Get(card.Kind);
+            if (module is not null && module.IsInteractive) continue;
+            if (!string.IsNullOrWhiteSpace(card.Hotkey)) continue;
+
+            string name = string.IsNullOrWhiteSpace(card.Name) ? module?.DisplayName : card.Name;
+            if (string.IsNullOrWhiteSpace(name)) name = "未命名卡片";
+            cards.Add(new TrayIcon.RecoverCard(card.Id, name));
+        }
+
+        return cards;
+    }
+
+    void OnRecoverCardRequested(string cardId)
+    {
+        if (_tray is null || !_tray.Visible)
+        {
+            Log.Warn($"托盘「找回卡片」被忽略：图标当前不在托盘区（卡片 Id={cardId}），请改用设置页「显示一次」");
+            return;
+        }
+
+        _host.SummonCard(cardId);
     }
 
     public void ShowStartupBalloon()

@@ -88,6 +88,9 @@ public sealed class OverlayController : IDisposable
         public bool OverlayVisible => _owner._overlayVisible;
 
         public void ToggleVisibility() => _owner.ToggleVisibility();
+
+        public void SummonCard(string cardId) => _owner.SummonCard(cardId);
+
         public void ShowSettings() => _owner.ShowSettings();
         public void ToggleLock() => _owner.ToggleLock();
         public void Exit() => _owner.Exit();
@@ -282,7 +285,7 @@ public sealed class OverlayController : IDisposable
         else if (intro)
             _intro.Begin();
 
-        Log.Info($"卡片已创建，数量={_cards.Count}，可见={_overlayVisible}，置顶={_settings.Overlay.Topmost}，锁定={_settings.Overlay.Locked}");
+        Log.Info($"卡片已创建，数量={_cards.Count}，可见={_overlayVisible}，显示模式={_settings.Overlay.DisplayMode}，锁定={_settings.Overlay.Locked}");
 
         _render.Start();
         Safe("叠层置顶调度", StartTopmostScheduler);
@@ -521,7 +524,7 @@ public sealed class OverlayController : IDisposable
         if (motion) slot.Window.AnimateShowMotion();
 
         slot.Window.UpdateClickThrough();
-        slot.Window.EnsureTopmost();
+        slot.Window.AssertDisplayModeZOrder();
 
         // 富内容要等卡片窗口真正显示、布局完成后再开始播放（视频子窗口要贴到正确位置）。
         if (slot.Rich is not null && slot.Content is not null)
@@ -694,7 +697,10 @@ public sealed class OverlayController : IDisposable
     {
         if (_disposed) return;
 
-        bool topmost = _settings.Overlay.Topmost;
+        bool topmost = string.Equals(Settings.NormalizeDisplayMode(_settings.Overlay.DisplayMode),
+                                    Settings.DisplayModeTopmost, StringComparison.Ordinal);
+        bool desktop = string.Equals(Settings.NormalizeDisplayMode(_settings.Overlay.DisplayMode),
+                                     Settings.DisplayModeDesktop, StringComparison.Ordinal);
 
         // 复制一份再遍历：遍历期间不会有卡片增删（同一 UI 线程），但显式快照更抗未来改动。
         CardSlot[] snapshot = _cards.ToArray();
@@ -704,6 +710,7 @@ public sealed class OverlayController : IDisposable
             if (window is null || !window.IsVisible) continue;
 
             if (topmost) window.RefreshTopmostIfNeeded();
+            else if (desktop) window.RefreshDesktopBottomIfNeeded();
 
             // 无论是否置顶都保留“降级后的玻璃自动重试”：桌面亚克力因瞬态黑屏失败后，
             // 冷却结束要靠这里重新尝试；正常状态该方法直接返回，不反复 Apply 材质。
@@ -867,6 +874,8 @@ public sealed class OverlayController : IDisposable
                                                  () => _settingsApplier.LastApplyWarning,
                                                  ApplyPreview,
                                                  () => _settingsApplier.PersistedSettings);
+            // J1-4：设置页「显示一次」走和托盘找回同一条链路，不保存、不写盘。
+            _settingsWindow.SummonCardHandler = SummonCard;
             _settingsWindow.BeginLayoutEdit = BeginLayoutEdit;
             // 2.52.0：设置窗可见期间给后台取样泵降载。挂在这里而不是 ShowSettings 末尾：
             // 窗口隐藏（关闭走的是隐藏而不是销毁）时也要能收到通知，否则泵会一直停在低频。
@@ -946,11 +955,11 @@ public sealed class OverlayController : IDisposable
             return;
         }
 
-        // 遮挡必须先看 Z 序，不能只看矩形相交。默认配置（Overlay.Topmost=true）下卡片窗口是
-        // topmost，而设置窗只是普通窗口 —— 设置窗其实在卡片下面，卡片浮在设置窗之上，用户看得见。
+        // 遮挡必须先看 Z 序，不能只看矩形相交。默认显示模式为置顶时卡片窗口是 topmost，
+        // 而设置窗只是普通窗口 —— 设置窗其实在卡片下面，卡片浮在设置窗之上，用户看得见。
         // 这时按矩形判"被完全遮住"会把一张明明在动的卡片冻住，比多画一帧严重得多
         // （报告 §7.3 也明确要求"不要冻结露在设置窗外的卡片"）。
-        // 只有设置窗确实压在所有可见卡片之上（仅桌面 / 关掉置顶）才启用遮挡冻结。
+        // 只有设置窗确实压在所有可见卡片之上（仅桌面 / 普通模式）才启用遮挡冻结。
         if (AnyCardAboveSettings(hwnd))
         {
             _occluderFailure.Success();
@@ -1156,6 +1165,61 @@ public sealed class OverlayController : IDisposable
 
     /// <summary>非常驻卡片的呼出 / 收起。</summary>
     void ToggleCard(CardSlot slot) => _settingsApplier.ToggleCard(slot);
+
+    /// <summary>
+    /// 找回一张没有呼出热键的卡片：确保叠层可见并把卡片标成 Summoned，复用普通渲染路径。
+    /// 只改运行期状态，不写盘、不改 Resident / Hotkey；Summoned 的既有语义是「这次显示期间
+    /// 要留在叠层上」，全局隐藏只隐藏窗口、不清标记，重新显示叠层时卡片会自己回来。
+    /// 返回 null 表示已呼出，否则是给用户看的原因（同时已经写过 Warn 日志）。
+    /// </summary>
+    internal string SummonCard(string cardId)
+    {
+        if (_disposed) return "程序正在退出，无法呼出卡片";
+
+        CardSlot slot = FindCard(cardId);
+        if (slot is null)
+        {
+            Log.Warn($"找回卡片失败：找不到卡片 Id={cardId}（可能已删除，或改动尚未保存并应用）");
+            return "找不到这张卡片：可能刚被删除，或改动尚未保存并应用。";
+        }
+
+        if (slot.Module is null)
+        {
+            Log.Warn($"找回卡片失败：卡片「{slot.Config.Name}」的模块没有加载");
+            return "这张卡片加载失败，无法显示（详情见日志）。";
+        }
+
+        if (slot.Module.IsInteractive)
+        {
+            Log.Warn($"找回卡片失败：卡片「{slot.Config.Name}」是交互卡片，没有固定的叠层位置");
+            return "交互卡片请用它自己的呼出热键，不能从找回入口呼出。";
+        }
+
+        if (!_overlayVisible)
+        {
+            // 先让叠层回到可见状态：常驻卡一起补位，跟手动显示叠层是同一个观感。
+            _overlayVisible = true;
+            RefreshVisibility();
+        }
+
+        if (!slot.Summoned || !slot.Shown)
+        {
+            slot.Summoned = true;
+            ShowCard(slot, _render.HasSnapshot ? _render.RenderCardText(slot) : _render.RenderPlaceholderText(slot),
+                     CardMotion.OverallMotion);
+            Log.Info($"卡片「{slot.Config.Name}」已从找回入口呼出");
+        }
+        else
+        {
+            // 已经在屏幕上：复核一次 Z 序，避免用户以为点了没反应。
+            slot.Window.AssertDisplayModeZOrder();
+            Log.Info($"卡片「{slot.Config.Name}」已在叠层上显示，无需重复呼出");
+        }
+
+        RenderNow();
+        _tray?.Update();
+        return null;
+    }
 
     public void Exit()
     {

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Windows;
 using MirrorpondHUD.Cards;
 using MirrorpondHUD.Core;
+using MirrorpondHUD.Ui.Controls;
 
 namespace MirrorpondHUD.Ui;
 
@@ -122,7 +123,7 @@ internal sealed class SettingsApplier
             // 会把旧序号当成新选择。
             MonitorDevice = source.MonitorDevice,
             Locked = source.Locked,
-            Topmost = source.Topmost,
+            DisplayMode = source.DisplayMode,
             CornerRadius = source.CornerRadius,
             Shadow = source.Shadow
         };
@@ -579,7 +580,7 @@ internal sealed class SettingsApplier
         if (slot.Summoned)
         {
             _host.ShowCard(slot, _render.RenderCardText(slot), true);
-            slot.Window.EnsureTopmost();
+            slot.Window.AssertDisplayModeZOrder();
         }
         else
         {

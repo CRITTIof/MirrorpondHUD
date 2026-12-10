@@ -1893,6 +1893,15 @@ internal static class SelfTest
                        && Settings.NormalizeCornerStyle("Round") == "Round"
                        && Settings.NormalizeCornerStyle("unknown") == "Round";
 
+            // J1-3：显示模式三态归一。旧配置没有 DisplayMode 时是空字符串，必须回落置顶，
+            // 否则 ApplyDisplayMode 的 switch 走不进任何分支，窗口 z-order 会停在上一次的状态。
+            defaultsOk = defaultsOk
+                       && Settings.NormalizeDisplayMode("desktop") == Settings.DisplayModeDesktop
+                       && Settings.NormalizeDisplayMode("Normal") == Settings.DisplayModeNormal
+                       && Settings.NormalizeDisplayMode("topmost") == Settings.DisplayModeTopmost
+                       && Settings.NormalizeDisplayMode("") == Settings.DisplayModeTopmost
+                       && Settings.NormalizeDisplayMode(defaults.Overlay.DisplayMode) == Settings.DisplayModeTopmost;
+
             var source = new Settings();
             var card = new CardSettings
             {
@@ -2009,6 +2018,17 @@ internal static class SelfTest
                        && v6Compat.Style.BlurRadius == 7
                        && v6Compat.Style.BlurFps == 20;
 
+        // J1-3：bool Topmost 改成三态 DisplayMode 后的精确迁移。
+        // 旧配置里的 false（仅桌面）不能被静默改成默认置顶，否则用户升级后 z-order 行为直接变了。
+        Settings legacyDesktop = SettingsLoader.Load(
+            "{\"SchemaVersion\":7,\"Overlay\":{\"Topmost\":false}}", out needsSave, out corrupted);
+        bool displayModeMigrationOk = !corrupted && needsSave
+                                   && legacyDesktop.Overlay.DisplayMode == Settings.DisplayModeDesktop;
+        Settings legacyTopmost = SettingsLoader.Load(
+            "{\"SchemaVersion\":7,\"Overlay\":{\"Topmost\":true}}", out needsSave, out corrupted);
+        displayModeMigrationOk = displayModeMigrationOk && !corrupted && needsSave
+                              && legacyTopmost.Overlay.DisplayMode == Settings.DisplayModeTopmost;
+
         // 未知 Kind（例如插件卸载）：保留原配置，不改写成默认卡。
         var unknownSettings = new Settings();
         unknownSettings.Cards.Add(new CardSettings
@@ -2026,7 +2046,7 @@ internal static class SelfTest
                           && unknownSettings.Cards[0].Extras.ContainsKey("plugin");
 
         return brokenOk && oldOk && unversionedOk && futureOk && overflowOk
-            && caseVersionOk && v6Ok && v6CompatOk && unknownKindOk;
+            && caseVersionOk && v6Ok && v6CompatOk && displayModeMigrationOk && unknownKindOk;
     }
 
     /// <summary>状态存储：原子写、损坏回退 .bak、拒绝路径穿越、删除；清理逻辑保持原 try/finally。</summary>
