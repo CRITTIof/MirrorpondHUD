@@ -32,6 +32,12 @@ public sealed class LyricsExtras
     /// <summary>2.48.1（P1-5）：没有时间轴时是否按每行 4 秒估算滚动；默认只静态显示。</summary>
     public bool EstimatePlainLines;
 
+    /// <summary>
+    /// E4：远端歌词（LRCLIB / B 站字幕）是否繁转简。默认开启保持原有观感；
+    /// 本地 LRC 是用户自己选的文件，无论开关都不转换。
+    /// </summary>
+    public bool SimplifyRemoteLyrics = true;
+
     /// <summary>B 站：手动 BV 号或完整视频 URL；空 = 不启用 B 站链路（自动匹配另开）。</summary>
     public string BiliBv = "";
 
@@ -167,6 +173,9 @@ public sealed class LyricsCard : RichCardModuleBase, ICardSettingsModule, ICardE
         CardToggle estimate = form.AddToggle("无时间轴时按 4 秒滚动", extras.EstimatePlainLines);
         form.AddDescription("关闭时整段歌词静态显示，不做假同步滚动。");
 
+        CardToggle simplify = form.AddToggle("远端歌词转为简体", extras.SimplifyRemoteLyrics);
+        form.AddDescription("只处理 LRCLIB 与 B 站字幕；本地 LRC 保持原文。");
+
         // ---------- B 站（可选） ----------
         form.AddDivider();
         TextBlock biliTitle = form.AddDescription("B 站（可选）");
@@ -231,6 +240,7 @@ public sealed class LyricsCard : RichCardModuleBase, ICardSettingsModule, ICardE
                 ? Math.Max(-30000, Math.Min(30000, ms)) : 0;
             extras.Particle = particle.IsChecked == true;
             extras.EstimatePlainLines = estimate.IsChecked == true;
+            extras.SimplifyRemoteLyrics = simplify.IsChecked == true;
             extras.BiliBv = (bv.Text ?? "").Trim();
             extras.BiliAutoMatch = auto.IsChecked == true;
             config.SetExtras(SettingsKey, extras);
@@ -244,6 +254,8 @@ public sealed class LyricsCard : RichCardModuleBase, ICardSettingsModule, ICardE
         particle.Unchecked += (s, e) => Commit();
         estimate.Checked += (s, e) => Commit();
         estimate.Unchecked += (s, e) => Commit();
+        simplify.Checked += (s, e) => Commit();
+        simplify.Unchecked += (s, e) => Commit();
         auto.Checked += (s, e) => Commit();
         auto.Unchecked += (s, e) => Commit();
         source.SelectionChanged += item => Commit();
@@ -378,14 +390,25 @@ public sealed class LyricsCard : RichCardModuleBase, ICardSettingsModule, ICardE
                      && colon.Count == 1 && enhanced.Count == 1 && enhanced[0].Text == "逐字"
                      && none.Count == 0 && noneWarning is not null;
         // 2.49.1：LRCLIB 的《虚拟》全篇是繁体，远端结果必须转成软件 UI 的简体。
-        bool scriptOk = ChineseText.ToSimplified("載著我飛呀飛呀飛 越過了意義")
-                        == "载着我飞呀飞呀飞 越过了意义";
+        // E4：开关关闭时必须原样返回，不能只测转换表却漏掉开关分支。
+        const string traditional = "載著我飛呀飛呀飛 越過了意義";
+        const string simplified = "载着我飞呀飞呀飞 越过了意义";
+        bool scriptOk = ChineseText.ToSimplified(traditional) == simplified
+                        && ChineseText.ToSimplifiedIf(true, traditional) == simplified
+                        && ChineseText.ToSimplifiedIf(false, traditional) == traditional;
+
+        // C19：SMTC 里的网页地址不能显示成歌名/状态，正常歌名（含 AC/DC）不能误杀。
+        bool captionOk = MediaCaption.CleanHeader("index.html#?lang=zh-cn&app_code=GzD1") == ""
+                         && MediaCaption.CleanHeader("AC/DC") == "AC/DC"
+                         && MediaCaption.SanitizeStatus("读取失败 index.html#?lang=zh-cn") == "读取失败";
+        // E4：新字段必须有默认值；旧 settings.json 缺键时靠初始化器保持“默认开启”。
+        bool simplifyDefault = new LyricsExtras().SimplifyRemoteLyrics;
 
         // 2.49.x：B 站 view/player/字幕/搜索全部用内嵌 JSON 断言，不依赖网络。
         string biliError = BilibiliClient.RunSelfTest();
 
-        if (!parserOk || gbk != "中文" || !scriptOk)
-            return "LRC 解析器细节、GB18030 回退或繁转简失败";
+        if (!parserOk || gbk != "中文" || !scriptOk || !captionOk || !simplifyDefault)
+            return "LRC 解析器细节、GB18030 回退、繁转简开关、C19 文案清洗或默认值失败";
         return biliError is null ? null : "B 站解析 / 匹配自检失败：" + biliError;
     }
 
@@ -474,6 +497,7 @@ internal sealed class LyricsView : Grid
     string _pendingArtist = "";
     string _biliHint = "";
     double _lastBiliDuration = -1;
+    DateTime _captionCleanLogUtc = DateTime.MinValue;
 
     public LyricsView(Settings settings, CardSettings config)
     {
@@ -656,8 +680,13 @@ internal sealed class LyricsView : Grid
                 GlobalSystemMediaTransportControlsSessionMediaProperties props =
                     await _session.TryGetMediaPropertiesAsync();
                 if (_disposed || !IsVisible) return;
-                string title = props?.Title ?? "";
-                string artist = props?.Artist ?? "";
+                // C19：先把网页 URL / 查询串挡在入口，既不显示成歌名，也不拿去搜歌词。
+                string rawTitle = props?.Title ?? "";
+                string rawArtist = props?.Artist ?? "";
+                string title = MediaCaption.CleanHeader(rawTitle);
+                string artist = MediaCaption.CleanHeader(rawArtist);
+                if (title.Length == 0 && rawTitle.Trim().Length > 0) NoteCaptionCleaned("媒体标题");
+                if (artist.Length == 0 && rawArtist.Trim().Length > 0) NoteCaptionCleaned("歌手名");
                 if (!string.Equals(title, _titleText, StringComparison.Ordinal)
                     || !string.Equals(artist, _artistText, StringComparison.Ordinal))
                 {
@@ -789,7 +818,12 @@ internal sealed class LyricsView : Grid
         _lineIndex = -2;
         _current.Visibility = Visibility.Visible;
         _biliHint = "";
-        if (string.IsNullOrWhiteSpace(title)) return;
+        if (string.IsNullOrWhiteSpace(title))
+        {
+            // C19：标题被清洗成空（网页 URL 冒充歌名）时给一句可读提示，不沿用上一首的状态。
+            SetStatus("无法识别歌曲信息", "");
+            return;
+        }
 
         _ = LoadLyricsAsync(key, title, artist, _lyricsGeneration);
     }
@@ -945,7 +979,11 @@ internal sealed class LyricsView : Grid
 
             if (subtitle.Ok && subtitle.Data.Count > 0)
             {
-                foreach (LyricLine line in subtitle.Data) line.Text = ChineseText.ToSimplified(line.Text);
+                // E4：B 站字幕同样属于远端结果，跟随卡片开关；关闭时保留字幕原文。
+                if (_extras.SimplifyRemoteLyrics)
+                {
+                    foreach (LyricLine line in subtitle.Data) line.Text = ChineseText.ToSimplified(line.Text);
+                }
                 double subtitleDuration = data.Duration > 0
                     ? data.Duration
                     : subtitle.Data[^1].Time + 4;
@@ -1163,7 +1201,7 @@ internal sealed class LyricsView : Grid
                 if (await TrySearchAsync(title, artist, generation, cts.Token)) return;
                 _loadAttempts = 0;
                 _failedKey = "";
-                SetStatus(WithBiliHint("LRCLIB 无歌词"), "");
+                SetStatus(WithBiliHint("未找到歌词 · 可尝试手动搜索"), "");
                 return;
             }
             if (status == 429)
@@ -1261,8 +1299,11 @@ internal sealed class LyricsView : Grid
                 SetStatus(warning ?? "歌词为空", "");
                 return;
             }
-            // LRCLIB 的中文歌词常是繁体：远端结果统一转简体，本地 LRC 不动。
-            foreach (LyricLine line in lines) line.Text = ChineseText.ToSimplified(line.Text);
+            // LRCLIB 的中文歌词常是繁体：远端结果统一转简体，本地 LRC 不动；E4 开关关闭时保留原文。
+            if (_extras.SimplifyRemoteLyrics)
+            {
+                foreach (LyricLine line in lines) line.Text = ChineseText.ToSimplified(line.Text);
+            }
             ApplyLines(lines, duration, label);
             return;
         }
@@ -1282,7 +1323,7 @@ internal sealed class LyricsView : Grid
                     estimated.Add(new LyricLine
                     {
                         Time = estimated.Count * 4.0,
-                        Text = ChineseText.ToSimplified(row.Trim())
+                        Text = ChineseText.ToSimplifiedIf(_extras.SimplifyRemoteLyrics, row.Trim())
                     });
                 }
                 ApplyLines(estimated, Math.Max(lrclibDuration, estimated.Count * 4.0),
@@ -1294,7 +1335,11 @@ internal sealed class LyricsView : Grid
                 foreach (string row in rows)
                 {
                     if (string.IsNullOrWhiteSpace(row)) continue;
-                    staticLines.Add(new LyricLine { Time = 0, Text = ChineseText.ToSimplified(row.Trim()) });
+                    staticLines.Add(new LyricLine
+                    {
+                        Time = 0,
+                        Text = ChineseText.ToSimplifiedIf(_extras.SimplifyRemoteLyrics, row.Trim())
+                    });
                     if (staticLines.Count >= 4) break;
                 }
                 ApplyLines(staticLines, 0, label + " 无时间轴 · 静态显示");
@@ -1302,7 +1347,7 @@ internal sealed class LyricsView : Grid
             return;
         }
 
-        SetStatus(WithBiliHint(label + " 无歌词"), "");
+        SetStatus(WithBiliHint("未找到歌词 · 可尝试手动搜索"), "");
     }
 
     /// <summary>B 站链路失败过（限流 / 未确认）时，把原因保留到 LRCLIB 的最终状态里。</summary>
@@ -1319,7 +1364,12 @@ internal sealed class LyricsView : Grid
         _lineIndex = -2;
         _particle.Reset();
         _current.Visibility = Visibility.Visible;
-        _status.Text = _sourceState.Describe(DateTime.UtcNow, TimeSpan.FromDays(1)) + " · " + status;
+        // C19：B 站字幕的 lan / lan_doc 来自远端 JSON，和普通状态一样过一遍清洗。
+        string statusText = MediaCaption.SanitizeStatus(status);
+        if (statusText.Length == 0) statusText = "歌词已加载";
+        if (!string.Equals(statusText, status, StringComparison.Ordinal))
+            NoteCaptionCleaned("状态文案");
+        _status.Text = CardSourceState.Combine(_sourceState.Describe(DateTime.UtcNow, TimeSpan.FromDays(1)), statusText);
     }
 
     void ScheduleRetry(string key, TimeSpan suggested)
