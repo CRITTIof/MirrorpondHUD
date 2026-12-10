@@ -14,6 +14,10 @@
 </p>
 
 <p align="center">
+  <b>简体中文</b> | <a href="README.en.md">English</a>
+</p>
+
+<p align="center">
   <img src="docs/assets/overlay.png" width="580" alt="卡片效果">
 </p>
 
@@ -100,13 +104,6 @@ publish.bat    :: 生成四个单文件包（x64 / ARM64 × 自带 / 依赖运�
 - AI 上下文只在内存，重启 / 隐藏即清空；回答为非流式。
 - 毛玻璃默认关闭，详见 [毛玻璃实现](docs/research/glass-implementations-毛玻璃实现取舍.md)。
 - 歌词粒子聚字与 SMTC 兜底时钟在部分播放器上无法感知 seek。
-
-## English
-
-MirrorpondHUD is a Windows 10/11 WPF desktop-card overlay: eight card types, live hardware stats, a terminal,
-media, synced lyrics, an Arknights profile and always-on-top stacking. Download the `*-requires-dotnet.zip`
-for your architecture and install the .NET 8 Desktop Runtime first. Build with `run.bat` / `publish.bat`.
-Docs: [docs/README.md](docs/README.md).
 
 ## License
 

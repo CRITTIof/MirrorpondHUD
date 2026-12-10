@@ -28,6 +28,9 @@ docs/glass-probe-*.png
 *_wpftmp.csproj
 publish-run.log
 
+# 用户写给 Agent 的 Prompt 不入库（A2/0.12）
+docs/Prompt.md
+
 # 审阅报告：正文与清单入库，临时工作稿仍忽略（X-13）
 docs/archive/reviews/.work/
 

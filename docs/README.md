@@ -14,7 +14,6 @@
 | `research/` | 可行性调研、性能基线、源码审计 |
 | `guides/` | 面向开发者的操作指南（插件、UiKit 控件） |
 | `planning/` | 计划（`plans/`）与方法规格（`specs/`） |
-| `changelog/` | 现行版本记录（每次提交追加） |
 | `archive/` | 历史归档：评审报告按 `reviews/<年份>/`，被取代或停更的文档直接放根下 |
 | `assets/` | 文档与 README 引用的截图 |
 | `themes/` | 内置主题源文件；`*.mptheme` 由构建内嵌，**文件名即主题 id，不要改名** |
@@ -74,6 +73,7 @@
 
 ## 计划与规格
 
+- [未规划大型项实施计划（2026-12-09）](planning/plans/2026-12-09-remaining-large-items-plan-未规划大型项实施计划.md)
 - [设置搜索与修改页计划（2026-11-29）](planning/plans/2026-11-29-settings-results-plan-设置搜索与修改页计划.md)
 - [体验与 Markdown 设计（2026-11-29）](planning/specs/2026-11-29-experience-markdown-design-体验与Markdown设计.md)
 - [体验与 Markdown 计划（2026-11-29）](planning/plans/2026-11-29-experience-markdown-plan-体验与Markdown计划.md)
@@ -86,10 +86,6 @@
 - [设置页控件模块化设计（2026-11-21）](planning/specs/2026-11-21-settings-control-modularization-design-设置页控件模块化设计.md)
 - [设置页控件套件实施计划（2026-11-21）](planning/plans/2026-11-21-settings-control-kit-plan-设置页控件套件实施计划.md)
 - [设置页分区模块阶段2计划（2026-11-22）](planning/plans/2026-11-22-settings-sections-stage2-plan-设置页分区模块阶段2计划.md)
-
-## 版本记录
-
-- [版本记录（现行，2.45.0 → ）](changelog/version-history-版本记录.md)
 
 ## 归档
 

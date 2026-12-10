@@ -75,11 +75,11 @@ tools\find-control.ps1 圆环 -Max 3     # 多个关键词 = 同时命中，全�
 3. 做成控件时同步更新速查表与 `docs/guides/dll-card-plugin-guide-DLL卡片插件指南.md`；
 4. 典型不要重复造：进度条、圆环、下拉、表单、对话框、Toast、列表、粒子层。
 
-设置页专有规则（2026-11-21 控件套件；棘轮 `tools/check-settings-controls.ps1`，基线 `tools/settings-control-baseline.txt`）：
+设置页专有规则（棘轮 `tools/check-settings-controls.ps1`，基线 `tools/settings-control-baseline.txt`）：
 
 5. 新增设置行用 `CardSettingsForm` 的 `Add*` 或 `Card*` 控件（`CardFormRow`/`CardToggle`/`CardColorPicker` 等），不手摆 `Grid`、不直接 `new CheckBox/ComboBox/Slider`；确需特殊控件时加 `// allow-settings-control: 原因` 注释并登记例外，该豁免只识别 `src/Ui/Settings/**/*.cs`。
 6. 新增公开 UiKit 类型必须在速查表登记（类型、`文件:行`、关键成员、状态）；设置控件还要在「设置页控件与 `Settings*` 样式 key」一节登记对应 key 与几何归属。
-7. 新增设置分区必须注册到 `SettingsSectionCatalog`（分区框架已落地，按 `SettingsSectionCatalog` 注册），不再往 `SettingsWindow.xaml` 添加裸 `<CheckBox`；棘轮基线只降不升。
+7. 新增设置分区必须注册到 `SettingsSectionCatalog`，不再往 `SettingsWindow.xaml` 添加裸 `<CheckBox`；棘轮基线只降不升。
 8. 颜色字段只用 `CardColorPicker`：不新增 `TextBox + Button Content="选择…"` 颜色行，也不在 `CardColorPicker` 之外调用 `HudColorPicker.Pick`；外观/几何口径见速查表 §4.1。
 
 完整表见 [`docs/guides/ui-control-catalog-UiKit控件速查表.md`](docs/guides/ui-control-catalog-UiKit控件速查表.md)；命令只给前 N 条命中，需要通读或查维护约定时再开原文。
@@ -141,8 +141,7 @@ tools\find-control.ps1 圆环 -Max 3     # 多个关键词 = 同时命中，全�
 | manifest / 插件 API | `docs/guides/dll-card-plugin-guide-DLL卡片插件指南.md` |
 | 主题字段/校验 | `docs/design/theme-system-主题系统.md` |
 | 设置/卡片架构 | `docs/architecture/cards-architecture-卡片架构.md`、`docs/architecture/runtime-card-extensions-运行时卡片扩展.md` |
-| 版本记录 | `docs/changelog/version-history-版本记录.md`（每次提交都追加；`docs/archive/version-history-2.4.1-2.44.2-版本记录归档.md` 已停更，不再新增） |
-| 大版本行为 | `docs/changelog/version-history-版本记录.md` + 主题/插件文档 |
+| 发布说明 | 由提交正文与 tag 生成，不再维护 version history 文档；大版本行为同时补主题/插件文档 |
 | 文档索引 | `docs/README.md`（新增、改名或归档文档时同步；文件名统一 `<英文标识>-<中文标题>.md`） |
 
 - 版本号唯一来源：`Directory.Build.props` 的 `<Version>`；9 个 manifest 由 `tools/write-manifests.ps1` 构建生成：卡片 `version` 独立维护（1.0.0 起），`appVersion` 由构建写入当前宿主版本，不要手改这两个字段。
@@ -150,6 +149,16 @@ tools\find-control.ps1 圆环 -Max 3     # 多个关键词 = 同时命中，全�
 ## 9. 提交纪律
 
 - 一次改动聚焦一个主题；提交说明引用评审编号（如 `P2 K-17`）。
+- 提交格式（日常可省略版本号；发布/合并提交带版本号）：
+  ```text
+  [type] [scope] [一句话描述]
+
+  1. 编号列表，写清改动与原因
+  2. 有评审编号/issue 时写在这里
+  ```
+- `type` 用英文枚举 `feat/fix/docs/refactor/perf/test/build/chore/revert`；`scope` 可省略；描述与正文用中文。
+- 破坏性变更在 footer 写 `BREAKING CHANGE: ...`。
+- 版本号唯一来源是 `Directory.Build.props`；卡片版本独立维护；manifest 的 `appVersion` 由 `write-manifests.ps1` 生成，不手改。
 - 提交前：`dotnet build -c Release` 0/0 → `--selftest --isolated` 0 → 涉及 UI 跑对应截图 → `dotnet format --verify-no-changes`。
 - 纯格式化提交单独提交并写入 `.git-blame-ignore-revs`。
 - 不顺手重排无关代码 / 大移动文件（P/Invoke 布局与反射字段名对位置敏感）。
@@ -158,7 +167,7 @@ tools\find-control.ps1 圆环 -Max 3     # 多个关键词 = 同时命中，全�
 ## 10. UI 风格
 
 - 设置项上下文关联：子选项只在对应开关下显示。
-- 设置项尽量不用括号；说明文字简洁。
+- 添加设置项时少写小字说明：能用标签、占位符或 ToolTip 表达的不加行内说明；只保留用户无法从界面推断、且会改变操作后果的一句，不复述控件名称，也不写实现细节。
 - 输入框占位文字与输入内容同字号、同位置。
 - 视觉规范：`samples/EndfieldDesign` + `docs/design/ui-endfield-终末地工业界面.md`（中性灰阶、信号黄、直角/切角/胶囊各有语义、角色色、层级靠字号字重与 3px 竖条）。
 - 所有系统级确认/错误提示用 `UiKit.HudDialog`，不要 `MessageBox.Show`。
@@ -169,7 +178,7 @@ tools\find-control.ps1 圆环 -Max 3     # 多个关键词 = 同时命中，全�
 
 ## 12. 仍有效的约定
 
-- 2.24.0 已清理 `GlassRuntimeState` 单源、Acrylic/Glass 双套模糊参数与旧 GlassMode 值；不得再引入旧字段/旧 mode。
+- 不得再引入已清理的 `GlassRuntimeState` 单源、Acrylic/Glass 双套模糊参数与旧 GlassMode 值。
 - “宿主提供的 Config 永远是新树”；Cards↔UiKit 渲染管线是长期约束，改前先读注释。
 
 ## 13. 并行作业
