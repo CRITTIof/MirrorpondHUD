@@ -246,6 +246,7 @@ internal static class SelfTest
         results.SettingsProbeOk = RunSettingsProbeChecks();
         results.SettingsExperienceOk = SettingsWindow.ProbeExperience();
         results.DialogAppearanceOk = RunDialogAppearanceChecks();
+        results.FreeLayoutOk = RunFreeLayoutChecks();
 
         // C-15：过去 24+ 个领域结果被压成 0/1，任何一个失败都只让退出码 +1；
         // 现在按领域累加，退出码等于失败领域数，并逐条输出 FAIL 行。
@@ -3024,6 +3025,82 @@ internal static class SelfTest
         }
     }
 
+    /// <summary>
+    /// C6.2–C6.4 自由布局模型：换算往返 / 吸附 / 间距 / 回收幂等 / 环境前置。
+    /// 纯函数用内存假屏断言，环境部分只要求「至少一台显示器且缩放可用」，
+    /// 不依赖真实多屏——混合 DPI 只能在真机截图里验收（设计 §11.3）。
+    /// </summary>
+    static bool RunFreeLayoutChecks()
+    {
+        try
+        {
+            var screen = new ScreenInfo
+            {
+                Index = 0,
+                DeviceName = "SELFTEST",
+                Primary = true,
+                Width = 1920,
+                Height = 1080,
+                WorkWidth = 1920,
+                WorkHeight = 1040,
+                ScaleX = 1.0,
+                ScaleY = 1.0
+            };
+
+            // 1) 物理 / DIP 往返（含负坐标，允许 1px 舍入误差）。
+            var placement = new CardPlacement { MonitorDevice = screen.DeviceName, X = -320, Y = 96 };
+            var (windowX, windowY) = FreeLayoutModel.BodyToWindow(placement, screen, 10, 10);
+            var (bodyX, bodyY) = FreeLayoutModel.WindowToBody(windowX, windowY, screen, 10, 10);
+            bool roundTripOk = Math.Abs(bodyX - placement.X) <= 1 && Math.Abs(bodyY - placement.Y) <= 1
+                               && FreeLayoutModel.BodyToWindow(placement, screen, 10, 10) == (windowX, windowY);
+
+            // 2) 网格吸附：算例 1 的本体 (70,90) 必须吸到 (72,96)，并夹住负坐标。
+            var metrics = FreeLayoutModel.GridMetrics.For(screen, Settings.GridDensityNormal, 320, 200);
+            var (k, i) = FreeLayoutModel.SnapToGrid(70, 90, metrics);
+            bool snapOk = metrics.Columns == 80
+                          && FreeLayoutModel.GridToPhysical(k, metrics.OriginX, metrics.Step) == 72
+                          && FreeLayoutModel.GridToPhysical(i, metrics.OriginY, metrics.Step) == 96
+                          && FreeLayoutModel.SnapToGrid(-500, -500, metrics) == (0, 0);
+
+            // 3) 最小间距：差 1 整格合法，差 23px 非法。
+            var others = new List<FreeLayoutModel.CardRect> { new("a", 0, 0, 320, 200) };
+            int step = (int)Math.Round(metrics.Step);
+            bool gapOk = FreeLayoutModel.CanPlace(0, 200 + step, 320, 200, others, "b", step)
+                         && !FreeLayoutModel.CanPlace(0, 200 + step - 1, 320, 200, others, "b", step);
+
+            // 4) 回收：屏外必回收；夹回工作区后必须稳定（幂等），否则每次应用都会重复回收。
+            bool offscreen = FreeLayoutModel.ShouldReclaim(2400, 300, 320, 200, screen, out _);
+            var (clampedX, clampedY) = FreeLayoutModel.ClampIntoWorkArea(2400, 300, 320, 200, screen, 0);
+            bool idempotent = !FreeLayoutModel.ShouldReclaim(clampedX, clampedY, 320, 200, screen, out _);
+            bool reclaimOk = offscreen && idempotent && clampedX == 1600 && clampedY == 300;
+
+            // 5) 环境：真实屏枚举必须至少一台且缩放可用（PerMonitorV2 下 ScaleX 缺省 1.0）。
+            IList<ScreenInfo> screens = ScreenGeometry.All;
+            bool screensOk = screens.Count > 0;
+            var names = new StringBuilder();
+            foreach (ScreenInfo real in screens)
+            {
+                if (!screensOk) break;
+                screensOk = real is not null && real.ScaleX > 0 && real.ScaleY > 0 && real.WorkWidth > 0;
+                if (names.Length > 0) names.Append(" | ");
+                names.Append($"{real?.DeviceName} {real?.WorkWidth}x{real?.WorkHeight}@{real?.ScaleX:0.##}");
+            }
+
+            bool ok = roundTripOk && snapOk && gapOk && reclaimOk && screensOk;
+            if (!ok)
+            {
+                Log.Warn($"自由布局模型自检失败详情：往返={roundTripOk} 吸附={snapOk} 间距={gapOk} 回收={reclaimOk} 比较={screensOk}");
+            }
+            Log.Info($"自由布局模型实测：屏={names}；吸附 step={metrics.Step:0.###} 列={metrics.Columns}；回收幂等={idempotent}");
+            return ok;
+        }
+        catch (Exception ex)
+        {
+            Log.Error("自由布局模型自检异常", ex);
+            return false;
+        }
+    }
+
     /// <summary>颜色 → #RRGGBB，用于自检断言失败时能直接和外观包里的十六进制对照。</summary>
     static string Hex(Color color) => $"#{color.R:X2}{color.G:X2}{color.B:X2}";
 
@@ -3073,6 +3150,8 @@ internal static class SelfTest
             ? "OK（--perf-settings 参数三态 / 立即模式识别 / 路径校验 / p50·p95·>20ms 统计与格式化；非 perf 模式零令牌）" : "FAIL");
         Fix(sb, "对话框外观", results.DialogAppearanceOk
             ? "OK（现代亮 白底/黑按钮 #1D1D1F、现代暗 黑底/灰按钮 #3A3A3C、终末地暗 #0A0C0D/#F2E900；owner=null 不再丢显式样式；窗口级优先；取不到才中性）" : "FAIL");
+        Fix(sb, "自由布局模型", results.FreeLayoutOk
+            ? "OK（物理/DIP 往返；网格吸附与夹取；1 整格间距；屏外回收幂等；工作区可见性；当前至少一台显示器）" : "FAIL");
     }
 
     /// <summary>RunUnitChecks 的领域结果。每个领域失败各自计数，退出码 = 失败领域数（C-15）。</summary>
@@ -3113,6 +3192,7 @@ internal static class SelfTest
         public bool SettingsProbeOk;
         public bool SettingsExperienceOk;
         public bool DialogAppearanceOk;
+        public bool FreeLayoutOk;
 
         /// <summary>报告文案用：领域名与结果一一对应，新增领域时只改这里一处。</summary>
         IEnumerable<KeyValuePair<string, bool>> Domains()
@@ -3152,6 +3232,7 @@ internal static class SelfTest
             yield return new KeyValuePair<string, bool>("设置窗探针", SettingsProbeOk);
             yield return new KeyValuePair<string, bool>("设置搜索与草稿撤销", SettingsExperienceOk);
             yield return new KeyValuePair<string, bool>("对话框外观", DialogAppearanceOk);
+            yield return new KeyValuePair<string, bool>("自由布局模型", FreeLayoutOk);
         }
 
         /// <summary>失败领域数；退出码直接用它。</summary>

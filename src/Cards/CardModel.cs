@@ -76,6 +76,10 @@ public static class CardModel
             if (settingsModule is not null) settingsModule.InitializeCard(card);
         }
 
+        // C6.2：placement 只在已存在时归一（清洗设备名 / 边缘条取值），缺失一律保持 null——
+        // 首次进入自由布局由 FreeLayoutHost 按当前窗口位置播种，绝不在这里凭空造位置。
+        foreach (CardSettings card in settings.Cards) Settings.NormalizePlacement(card);
+
         if (settings.Cards.Count == 0) settings.Cards = CreateDefaultCards();
 
         int interactive = CountInteractive(settings.Cards);

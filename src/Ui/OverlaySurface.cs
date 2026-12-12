@@ -61,6 +61,8 @@ public sealed class OverlaySurface : Border
     bool _edgeBar;
     /// <summary>边缘条位置（C5）：Left / Right / Top / Bottom。由 Manual 设置或布局解析出来，决定条的方向与角处理。</summary>
     string _barSide = Settings.EdgeBarSideLeft;
+    /// <summary>C6.3：自由布局按每张卡本体中心解析出的边缘条方向；null = 按对齐 / 设置自己解析。</summary>
+    string _resolvedEdgeBarSide;
     readonly Border _contourHost;
     readonly TextBlock _metaTop;
     readonly TextBlock _metaBottom;
@@ -361,6 +363,22 @@ public sealed class OverlaySurface : Border
             UpdateCardShape();
         }
         UpdateTextAlignment();
+    }
+
+    /// <summary>
+    /// C6.3：自由布局下由布局方按「本体中心到工作区四边距离」解析出边缘条方向后覆盖。
+    /// 传 null 清除覆盖，回到跟随对齐 / 设置的常规解析；非自由布局必须清除，否则会残留上一次的方向。
+    /// </summary>
+    public void SetResolvedEdgeBarSide(string side)
+    {
+        string normalized = string.IsNullOrEmpty(side) ? null : Settings.NormalizeEdgeBarSideFull(side);
+        if (string.Equals(_resolvedEdgeBarSide, normalized, StringComparison.Ordinal)) return;
+        _resolvedEdgeBarSide = normalized;
+        if (_lastSettings is not null)
+        {
+            ApplyEdgeBarSide();
+            UpdateCardShape();
+        }
     }
 
     /// <summary>最近一次布局协调器解析出的整叠对齐；卡片滑入“跟随对齐”用。</summary>
@@ -1079,7 +1097,7 @@ public sealed class OverlaySurface : Border
     void ApplyEdgeBarSide()
     {
         StyleSettings style = _lastSettings?.Style;
-        string side = ResolveEdgeBarSide(style);
+        string side = _resolvedEdgeBarSide ?? ResolveEdgeBarSide(style);
         _barSide = side;
         double thickness = Math.Max(1, Math.Min(10, style?.EdgeBarWidth ?? 3));
         bool vertical = string.Equals(side, Settings.EdgeBarSideLeft, StringComparison.Ordinal)

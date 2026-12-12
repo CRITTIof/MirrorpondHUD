@@ -26,6 +26,7 @@ internal sealed class BehaviorWindowSection : SettingsSectionBase, ISettingsAnch
     SettingsSectionContext _context;
     ComboBox _displayMode;
     ComboBox _monitor;
+    StackPanel _anchorRow;
     TextBox _xBox;
     TextBox _yBox;
     Slider _fixedWidthSlider;
@@ -116,6 +117,7 @@ internal sealed class BehaviorWindowSection : SettingsSectionBase, ISettingsAnch
         row.Children.Add(new TextBlock { Text = "Y", VerticalAlignment = VerticalAlignment.Center });
         row.Children.Add(_yBox);
         row.Children.Add(apply);
+        _anchorRow = row;
         return row;
     }
 
@@ -253,6 +255,15 @@ internal sealed class BehaviorWindowSection : SettingsSectionBase, ISettingsAnch
             _yBox.Text = settings.Overlay.Y.ToString("R", CultureInfo.CurrentCulture);
             _fixedWidthSlider.Value = settings.Style.FixedWidth;
             _fixedWidthValue.Text = settings.Style.FixedWidth.ToString("0", CultureInfo.InvariantCulture);
+
+            // 自由布局的位置由每张卡的 Placement 决定，叠层 X/Y/显示器不再有语义（设计 §6）：
+            // 整行置灰，值保留在树里不写回、不迁移，切回纵向 / 横向时原样可用。
+            bool free = Settings.IsFreeLayout(Settings.NormalizeLayoutMode(settings.Overlay.LayoutMode));
+            if (_anchorRow is not null)
+            {
+                _anchorRow.IsEnabled = !free;
+                _anchorRow.Opacity = free ? 0.5 : 1.0;
+            }
         }
         finally
         {
@@ -265,11 +276,15 @@ internal sealed class BehaviorWindowSection : SettingsSectionBase, ISettingsAnch
         Settings settings = _context?.Settings;
         if (settings?.Overlay is null || settings.Style is null || _xBox is null) return;
 
-        settings.Overlay.X = ParseDouble(_xBox.Text, settings.Overlay.X);
-        settings.Overlay.Y = ParseDouble(_yBox.Text, settings.Overlay.Y);
-        int monitor = Math.Max(0, _monitor.SelectedIndex);
-        settings.Overlay.Monitor = monitor;
-        settings.Overlay.MonitorDevice = ScreenGeometry.DeviceNameOf(monitor);
+        // 自由布局下锚点行是只读的：别把上一次遗留的 X/Y 文本写回设置树。
+        if (!Settings.IsFreeLayout(Settings.NormalizeLayoutMode(settings.Overlay.LayoutMode)))
+        {
+            settings.Overlay.X = ParseDouble(_xBox.Text, settings.Overlay.X);
+            settings.Overlay.Y = ParseDouble(_yBox.Text, settings.Overlay.Y);
+            int monitor = Math.Max(0, _monitor.SelectedIndex);
+            settings.Overlay.Monitor = monitor;
+            settings.Overlay.MonitorDevice = ScreenGeometry.DeviceNameOf(monitor);
+        }
 
         // 数字框可能还没失焦就被点了「保存」：这里补一次钳制与回填，别把半截输入丢掉。
         if (double.TryParse((_fixedWidthValue.Text ?? "").Trim(), NumberStyles.Float,

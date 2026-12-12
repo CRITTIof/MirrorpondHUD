@@ -35,7 +35,7 @@ public sealed class Settings
     public const string LayoutModeVertical = "Vertical";
     /// <summary>布局方式：卡片横向排成一条。</summary>
     public const string LayoutModeHorizontal = "Horizontal";
-    /// <summary>布局方式：每张卡各自定位（C6.1，尚未实现；布局协调器遇到它直接不排）。</summary>
+    /// <summary>布局方式：每张卡各自定位（C6.2 自由布局；位置存 <see cref="CardSettings.Placement"/>）。</summary>
     public const string LayoutModeFree = "Free";
 
     /// <summary>水平对齐：所有卡片左边缘共线。</summary>
@@ -58,10 +58,23 @@ public sealed class Settings
 
     /// <summary>边缘条位置：跟随布局（左侧条 / 上方条等自动解析）。</summary>
     public const string EdgeBarSideAuto = "Auto";
+    /// <summary>C6.3：自动（左右）——按卡片中心落在工作区左 / 右半边决定（自由布局逐卡解析）。</summary>
+    public const string EdgeBarSideAutoHorizontal = "auto-h";
+    /// <summary>C6.3：自动（上下）——按卡片中心落在工作区上 / 下半边决定（自由布局逐卡解析）。</summary>
+    public const string EdgeBarSideAutoVertical = "auto-v";
     public const string EdgeBarSideLeft = "Left";
     public const string EdgeBarSideRight = "Right";
     public const string EdgeBarSideTop = "Top";
     public const string EdgeBarSideBottom = "Bottom";
+
+    /// <summary>C6.2 网格密度：普通 = 80 列，稠密 = 160 列（列数只决定格宽，不写盘迁移位置）。</summary>
+    public const string GridDensityNormal = "normal";
+    public const string GridDensityDense = "dense";
+
+    /// <summary>C6.2 网格显示：关闭 / 全屏（编辑态始终整屏） / 跟随卡片（按本体外扩渐隐）。</summary>
+    public const string GridDisplayOff = "off";
+    public const string GridDisplayFull = "full";
+    public const string GridDisplayFollow = "follow";
 
 
     /// <summary>叠层锚点：所有卡片从坐标 (X, Y) 开始，按顺序向下堆叠。</summary>
@@ -142,10 +155,19 @@ public sealed class Settings
         Overlay.HorizontalAnchor = NormalizeHorizontalAnchor(Overlay.HorizontalAnchor);
         Overlay.VerticalAnchor = NormalizeVerticalAnchor(Overlay.VerticalAnchor);
         ApplyLayoutCombination(Overlay);
-        Style.EdgeBarSide = NormalizeEdgeBarSide(Style.EdgeBarSide);
+        // C6.2 自由布局：网格密度 / 显示只做归一；placement 缺失即「未播种」，这里绝不创建。
+        Overlay.GridDensity = NormalizeGridDensity(Overlay.GridDensity);
+        Overlay.GridDisplay = NormalizeGridDisplay(Overlay.GridDisplay);
+        // 保留 auto-h / auto-v：它们在非自由布局下只在显示层降级成 Auto，不写回、不迁移。
+        Style.EdgeBarSide = NormalizeEdgeBarSideFull(Style.EdgeBarSide);
 
         // C23：每卡覆盖值在加载路径上夹取，手改 JSON 写坏时不会把卡片撑到屏幕外。
-        for (int i = 0; i < Cards.Count; i++) NormalizeCardGeometry(Cards[i]);
+        // C6.2：placement 只在已存在时归一，缺失保持 null（未播种）。
+        for (int i = 0; i < Cards.Count; i++)
+        {
+            NormalizeCardGeometry(Cards[i]);
+            NormalizePlacement(Cards[i]);
+        }
 
         Data.KeyHistoryCount = (int)Clamp(Data.KeyHistoryCount, 1, 64);
         Data.MaxKeyChars = (int)Clamp(Data.MaxKeyChars, 4, 200);
@@ -424,7 +446,10 @@ public sealed class Settings
     // 收窄告警每进程只记一次：Normalize 在每次保存 / 每次预览草稿上都会跑，逐次记录会刷爆日志。
     static bool _verticalAnchorNarrowed;
 
-    /// <summary>边缘条位置归一：Auto / Left / Right / Top / Bottom，未知值回落 Auto（跟随布局解析）。</summary>
+    /// <summary>
+    /// 边缘条位置归一的旧口径：Auto / Left / Right / Top / Bottom，auto-h / auto-v 一律折成 Auto。
+    /// 给「非自由布局只认四档 + Auto」的渲染 / 设置页旧路径用，不保留逐卡自动语义。
+    /// </summary>
     public static string NormalizeEdgeBarSide(string value)
     {
         switch ((value ?? "").Trim().ToLowerInvariant())
@@ -441,6 +466,103 @@ public sealed class Settings
                 return EdgeBarSideAuto;
         }
     }
+
+    /// <summary>
+    /// C6.3 全量口径：在旧六档之外保留 auto-h / auto-v。落盘字段与自由布局逐卡解析都走这里，
+    /// 非自由布局只在显示层降级（<see cref="NormalizeEdgeBarSide"/>），不写回用户选择。
+    /// </summary>
+    public static string NormalizeEdgeBarSideFull(string value)
+    {
+        string raw = (value ?? "").Trim().ToLowerInvariant();
+        if (raw is "auto-h" or "autoh" or "auto-horizontal") return EdgeBarSideAutoHorizontal;
+        if (raw is "auto-v" or "autov" or "auto-vertical") return EdgeBarSideAutoVertical;
+        return NormalizeEdgeBarSide(value);
+    }
+
+    /// <summary>设置页显示文案：自由布局下 Auto 显示「自动（左右）」；auto-h / auto-v 各自有文案。</summary>
+    public static string DescribeEdgeBarSide(string configured, string layoutMode)
+    {
+        string side = NormalizeEdgeBarSideFull(configured);
+        switch (side)
+        {
+            case EdgeBarSideAutoHorizontal:
+                return "自动（左右）";
+            case EdgeBarSideAutoVertical:
+                return "自动（上下）";
+            case EdgeBarSideLeft:
+                return "左";
+            case EdgeBarSideRight:
+                return "右";
+            case EdgeBarSideTop:
+                return "上";
+            case EdgeBarSideBottom:
+                return "下";
+            default:
+                return string.Equals(NormalizeLayoutMode(layoutMode), LayoutModeFree, StringComparison.OrdinalIgnoreCase)
+                    ? "自动（左右）"
+                    : "跟随布局";
+        }
+    }
+
+    /// <summary>
+    /// C6.3 自由布局逐卡边缘条解析（设计 §3.4）：逐卡显式方向 &gt; 全局方向 &gt; 自动判据。
+    /// 自动判据在卡片中心与工作区两条边等距时取左 / 上，保证同位置结果确定。
+    /// </summary>
+    public static string ResolveFreeEdgeBarSide(string configured, string placementSide, double cardCenterX,
+        double cardCenterY, double workLeft, double workTop, double workWidth, double workHeight)
+    {
+        string perCard = NormalizeEdgeBarSideFull(placementSide);
+        if (!string.Equals(perCard, EdgeBarSideAuto, StringComparison.OrdinalIgnoreCase)) return perCard;
+
+        string global = NormalizeEdgeBarSideFull(configured);
+        if (string.Equals(global, EdgeBarSideAutoVertical, StringComparison.OrdinalIgnoreCase))
+            return cardCenterY - workTop <= workTop + workHeight - cardCenterY ? EdgeBarSideTop : EdgeBarSideBottom;
+        if (!string.Equals(global, EdgeBarSideAuto, StringComparison.OrdinalIgnoreCase)
+            && !string.Equals(global, EdgeBarSideAutoHorizontal, StringComparison.OrdinalIgnoreCase))
+            return global;
+
+        return cardCenterX - workLeft <= workLeft + workWidth - cardCenterX ? EdgeBarSideLeft : EdgeBarSideRight;
+    }
+
+    /// <summary>C6.2 网格密度归一：normal / dense，未知值回落 normal（80 列）。</summary>
+    public static string NormalizeGridDensity(string value) =>
+        string.Equals((value ?? "").Trim(), GridDensityDense, StringComparison.OrdinalIgnoreCase)
+            ? GridDensityDense
+            : GridDensityNormal;
+
+    /// <summary>C6.2 网格显示归一：off / full / follow，未知值回落 follow（默认跟随卡片）。</summary>
+    public static string NormalizeGridDisplay(string value)
+    {
+        switch ((value ?? "").Trim().ToLowerInvariant())
+        {
+            case "off":
+            case "none":
+            case "hidden":
+                return GridDisplayOff;
+            case "full":
+            case "always":
+            case "screen":
+                return GridDisplayFull;
+            default:
+                return GridDisplayFollow;
+        }
+    }
+
+    /// <summary>
+    /// C6.2：placement 归一（不创建）。只清洗已存在的记录——边缘条全量口径、显示器设备名去空白；
+    /// X / Y / Z 允许负值与任意值（负坐标是合法的跨屏位置），不做夹取，避免把用户摆好的位置挪走。
+    /// </summary>
+    public static void NormalizePlacement(CardSettings card)
+    {
+        CardPlacement placement = card?.Placement;
+        if (placement is null) return;
+        placement.MonitorDevice = (placement.MonitorDevice ?? "").Trim();
+        placement.EdgeBarSide = NormalizeEdgeBarSideFull(placement.EdgeBarSide);
+    }
+
+    /// <summary>C6.2：布局方式是否为自由布局（大小写不敏感，等价于 NormalizeLayoutMode 的结果比较）。</summary>
+    public static bool IsFreeLayout(string layoutMode) =>
+        string.Equals(NormalizeLayoutMode(layoutMode), LayoutModeFree, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// 边缘条位置解析（C5）：手选值直接生效；Auto 时跟随布局已解算好的结果——
@@ -947,6 +1069,17 @@ public sealed class OverlaySettings
 
     /// <summary>垂直对齐：Top / Middle / Bottom / Auto（自动上下）。纵向布局只用 Top / Middle。</summary>
     public string VerticalAnchor = Settings.VAnchorTop;
+
+    /// <summary>
+    /// C6.2 网格密度：<see cref="Settings.GridDensityNormal"/>（80 列）/ <see cref="Settings.GridDensityDense"/>（160 列）。
+    /// 只影响编辑态网格与落位吸附步长，切换不迁移任何卡片位置。
+    /// </summary>
+    public string GridDensity = Settings.GridDensityNormal;
+
+    /// <summary>
+    /// C6.2 网格显示：关闭 / 全屏 / 跟随卡片。只在「位置编辑」期间可见；默认跟随卡片（设计 O6）。
+    /// </summary>
+    public string GridDisplay = Settings.GridDisplayFollow;
 }
 
 public sealed class StyleSettings
@@ -1305,6 +1438,13 @@ public sealed class BehaviorSettings
     /// <summary>减少动效：关闭卡片呼出 / 消失 / 补位动画（无障碍 / 远程桌面偏好）。</summary>
     public bool ReduceMotion = false;
 
+    /// <summary>
+    /// 设置窗自己的动效：导航滑块、切页位移、分区展开、状态行淡入、换肤起伏、关窗淡出（C15）。
+    /// 默认 true = 与迁移前一致；「减少动效」与动效档位「无」仍一票否决，
+    /// 这个开关只用来单独静音设置窗，不碰桌面叠层。
+    /// </summary>
+    public bool SettingsPageMotion = true;
+
     /// <summary>数据卡片进度条与圆环数值变化时平滑过渡；减少动效与 Off 档优先关闭。</summary>
     public bool DataMeterMotion = true;
     public int DataMeterDurationMs = 220;
@@ -1410,6 +1550,38 @@ public sealed class CardActionHotkey
 {
     public string Action = "";
     public string Hotkey = "";
+}
+
+/// <summary>
+/// C6.2 自由布局里的一张卡片位置（设计 §2）。位置是**虚拟桌面物理像素**、卡片本体（不含投影留白）
+/// 左上角，允许负值；尺寸不在这里（仍归 CardSettings.WidthOverride / HeightOverride 的 DIP）。
+///
+/// 为什么是 sealed class 而不是 struct：Json 只反射字段，引用类型的 null 才能表达「从未播种」；
+/// struct 的默认值会被当成 (0,0) 合法位置，首帧把卡片全甩到主屏左上角。
+/// </summary>
+public sealed class CardPlacement
+{
+    /// <summary>上次解析出的显示器设备名（派生缓存，用于跨屏 / 热插拔后先按设备名找屏）。</summary>
+    public string MonitorDevice = "";
+
+    /// <summary>卡片本体左上角 X（虚拟桌面物理像素）。</summary>
+    public int X;
+
+    /// <summary>卡片本体左上角 Y（虚拟桌面物理像素）。</summary>
+    public int Y;
+
+    /// <summary>
+    /// 逐卡边缘条方向（auto-h / auto-v / Auto / Left / Right / Top / Bottom）。
+    /// 空串 = 跟随全局 Style.EdgeBarSide；C6.3 只做数据与解析，当前不提供逐卡 UI（O1）。
+    /// </summary>
+    public string EdgeBarSide = "";
+
+    /// <summary>Z 序：只用于自由布局内的显示排序，当前不提供 UI（O7）。</summary>
+    public int Z;
+
+    public CardPlacement()
+    {
+    }
 }
 
 /// <summary>卡片配置（宿主通用模型；插件卡片同样使用）。</summary>

@@ -253,11 +253,7 @@ internal sealed class AppearanceBackgroundSection : SettingsSectionBase
         // 行只在边缘条开启时出现（关掉边缘条就没有方向可言）。
         _edgeSide = SettingsSectionControls.HostCombo(120);
         _edgeSide.HorizontalAlignment = HorizontalAlignment.Left;
-        _edgeSide.Items.Add(SettingsSectionControls.HostItem("跟随布局", Settings.EdgeBarSideAuto));
-        _edgeSide.Items.Add(SettingsSectionControls.HostItem("左", Settings.EdgeBarSideLeft));
-        _edgeSide.Items.Add(SettingsSectionControls.HostItem("右", Settings.EdgeBarSideRight));
-        _edgeSide.Items.Add(SettingsSectionControls.HostItem("上", Settings.EdgeBarSideTop));
-        _edgeSide.Items.Add(SettingsSectionControls.HostItem("下", Settings.EdgeBarSideBottom));
+        RebuildEdgeSideItems(context.Settings?.Overlay);
         _edgeSide.SelectionChanged += (sender, e) => WriteEdgeSide();
         _edgeSideRow = form.AddRow("方向", _edgeSide);
         _edgeSideRow.Margin = new Thickness(0, 0, 0, 10);
@@ -373,10 +369,44 @@ internal sealed class AppearanceBackgroundSection : SettingsSectionBase
         WriteStyle(style => style.EdgeBarWipe = _edgeWipe.IsChecked == true, true);
     }
 
+    /// <summary>
+    /// 方向选项随布局方式重建（设计 D11）：自由布局下没有整齐的「左/右/上/下边条」语义，
+    /// 多加「自动（左右）/ 自动（上下）」两档，由卡片中心到工作区四边的距离逐卡决定；
+    /// 非自由布局只列五档，两个自动值保留在字段里但不显示、也不写回。
+    /// </summary>
+    void RebuildEdgeSideItems(OverlaySettings overlay)
+    {
+        if (_edgeSide is null) return;
+        bool free = Settings.IsFreeLayout(Settings.NormalizeLayoutMode(overlay?.LayoutMode));
+        bool wasSyncing = _syncing;
+        _syncing = true;
+        try
+        {
+            _edgeSide.Items.Clear();
+            if (free)
+            {
+                _edgeSide.Items.Add(SettingsSectionControls.HostItem("自动（左右）", Settings.EdgeBarSideAutoHorizontal));
+                _edgeSide.Items.Add(SettingsSectionControls.HostItem("自动（上下）", Settings.EdgeBarSideAutoVertical));
+            }
+            else
+            {
+                _edgeSide.Items.Add(SettingsSectionControls.HostItem("跟随布局", Settings.EdgeBarSideAuto));
+            }
+            _edgeSide.Items.Add(SettingsSectionControls.HostItem("左", Settings.EdgeBarSideLeft));
+            _edgeSide.Items.Add(SettingsSectionControls.HostItem("右", Settings.EdgeBarSideRight));
+            _edgeSide.Items.Add(SettingsSectionControls.HostItem("上", Settings.EdgeBarSideTop));
+            _edgeSide.Items.Add(SettingsSectionControls.HostItem("下", Settings.EdgeBarSideBottom));
+        }
+        finally
+        {
+            _syncing = wasSyncing;
+        }
+    }
+
     void WriteEdgeSide()
     {
         if (_syncing) return;
-        string side = Settings.NormalizeEdgeBarSide((_edgeSide?.SelectedItem as ComboBoxItem)?.Tag as string);
+        string side = Settings.NormalizeEdgeBarSideFull((_edgeSide?.SelectedItem as ComboBoxItem)?.Tag as string);
         WriteStyle(style => style.EdgeBarSide = side, true);
     }
 
@@ -451,7 +481,15 @@ internal sealed class AppearanceBackgroundSection : SettingsSectionBase
 
     void OnPageVisibilityChanged(object sender, EventArgs e) => ApplyCornerState();
 
-    static int EdgeSideIndex(string side) => side switch
+    static int EdgeSideIndex(string side, bool free) => free ? side switch
+    {
+        Settings.EdgeBarSideLeft => 2,
+        Settings.EdgeBarSideRight => 3,
+        Settings.EdgeBarSideTop => 4,
+        Settings.EdgeBarSideBottom => 5,
+        string value when string.Equals(value, Settings.EdgeBarSideAutoVertical, StringComparison.Ordinal) => 1,
+        _ => 0
+    } : side switch
     {
         Settings.EdgeBarSideLeft => 1,
         Settings.EdgeBarSideRight => 2,
@@ -483,7 +521,9 @@ internal sealed class AppearanceBackgroundSection : SettingsSectionBase
             _edgeWidth.SetValue(style.EdgeBarWidth);
             _edgeColor.Value = style.EdgeBarColor ?? "";
             _edgeWipe.IsChecked = style.EdgeBarWipe;
-            _edgeSide.SelectedIndex = EdgeSideIndex(Settings.NormalizeEdgeBarSide(style.EdgeBarSide));
+            bool freeEdge = Settings.IsFreeLayout(Settings.NormalizeLayoutMode(overlay?.LayoutMode));
+            RebuildEdgeSideItems(overlay);
+            _edgeSide.SelectedIndex = EdgeSideIndex(Settings.NormalizeEdgeBarSideFull(style.EdgeBarSide), freeEdge);
             // 关闭 / 标准 / 柔和：总开关关掉时一律显示「关闭」，否则看投影样式。
             _projection.SelectedIndex = overlay?.Shadow != true
                 ? 0 : style.Endfield?.Shadow == true ? 2 : 1;

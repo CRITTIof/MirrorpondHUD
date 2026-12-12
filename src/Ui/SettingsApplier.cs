@@ -71,6 +71,11 @@ internal sealed class SettingsApplier
 
     /// <summary>本次拖动是否已经因工作区限制被夹过（只记一条 Debug，避免每帧刷日志）。</summary>
     bool _dragLimitedLogged;
+    /// <summary>C6.2 拖动性能采样：只统计自由布局的布局回调耗时（门槛 p95 ≤ 4ms）。</summary>
+    readonly FreeLayoutModel.DragPerfSampler _dragCallbackSampler = new();
+    readonly FreeLayoutModel.DragPerfSampler _dragIntervalSampler = new();
+    readonly System.Diagnostics.Stopwatch _dragCallbackWatch = new();
+    readonly System.Diagnostics.Stopwatch _dragFrameWatch = new();
 
     /// <summary>
     /// S-06：本次 Apply 中“设置已生效但附属动作失败”的原因（目前是开机自启写注册表）。
@@ -131,7 +136,10 @@ internal sealed class SettingsApplier
             LayoutMode = source.LayoutMode,
             HorizontalAnchor = source.HorizontalAnchor,
             VerticalAnchor = source.VerticalAnchor,
-            UseGlobalGeometry = source.UseGlobalGeometry
+            UseGlobalGeometry = source.UseGlobalGeometry,
+            // C6.2：网格密度 / 显示模式也是布局状态，副本漏拷会让预览回落到默认值。
+            GridDensity = source.GridDensity,
+            GridDisplay = source.GridDisplay
         };
     }
 
@@ -197,6 +205,10 @@ internal sealed class SettingsApplier
                 slot.Window.ResizeEnabled = !settings.Overlay.UseGlobalGeometry;
                 slot.Window.ApplyCardSize();
             }
+
+            // 编辑态里改网格密度 / 显示方式（或主题色）立即重建网格层；非编辑态只记签名，
+            // 下次 BeginEdit 会按最新设置重建，不产生窗口。
+            _layout.GridLayer.Refresh(settings);
         }
         catch (Exception ex)
         {
@@ -230,6 +242,18 @@ internal sealed class SettingsApplier
             _host.RebuildHotkeys();
             // 与正式应用的运行树一同推进；写盘失败仍保留这次正式应用，供重试保存。
             _persistedSettings = settings;
+
+            // C6.2：换屏 / 改分辨率 / 改网格密度后重放自由布局，并把跑到屏幕外的卡片回收一次；
+            // 位置改动与本次应用共用同一回 SaveSettings，不额外多写一次盘。
+            if (Settings.IsFreeLayout(settings.Overlay.LayoutMode))
+            {
+                // 回收只改 placement，不摆窗；必须在回收之后再 ApplyAll 一次，
+                // 否则这一轮画面仍停在回收前的位置，要等下一次布局才动（Lead 复核 C6.4）。
+                int reclaimed = _layout.FreeLayout.ReclaimPlacements(settings);
+                _layout.FreeLayout.ApplyAll(settings, false);
+                if (reclaimed > 0)
+                    Log.Info($"自由布局回收完成（{reclaimed} 张），已按回收后的位置重新摆放并随本次应用统一落盘");
+            }
 
             // 内存里的设置已经生效；落盘失败时必须如实告诉窗口，不能谎报成功（P0-2）。
             bool saved = SaveSettings();
@@ -353,6 +377,9 @@ internal sealed class SettingsApplier
         _dragLastDy = 0;
         _dragLimitedLogged = false;
         _dragStartPhys.Clear();
+        _dragCallbackSampler.Reset();
+        _dragIntervalSampler.Reset();
+        _dragFrameWatch.Restart();
 
         foreach (CardSlot card in _host.Cards)
         {
@@ -387,21 +414,41 @@ internal sealed class SettingsApplier
         _dragLastDx = dx;
         _dragLastDy = dy;
 
+        // 设计 §9 的 4ms 门槛量的是「布局回调」本身，不含两个鼠标事件之间的等待；
+        // 帧间隔另采一份，4K 合成受 WPF 分层窗口限制，不能拿它冒充回调耗时。
+        _dragCallbackWatch.Restart();
+
         if (!_dragStartPhys.TryGetValue(slot, out (int X, int Y) draggedStart)) return;
         if (!slot.Window.TryGetDragTarget(out int rawX, out int rawY)) return;
 
         (int targetX, int targetY) = ClampDragTarget(slot, rawX, rawY);
 
-        // 被拖窗口此时已被 OverlayWindow 摆到 raw 位置；这里按夹取后的绝对位置
-        // 把整叠（含被拖卡片）重新摆一次。不能用增量累加：被工作区挡住时
-        // 增量与实际位移不一致，其余卡片会越跟越偏。
-        foreach (CardSlot card in _host.Cards)
+        if (Settings.IsFreeLayout(_host.Settings.Overlay?.LayoutMode))
         {
-            if (!card.Shown || card.Window is null) continue;
-            if (!_dragStartPhys.TryGetValue(card, out (int X, int Y) origin)) continue;
-            card.Window.MoveToPhysical(origin.X + (targetX - draggedStart.X),
-                                       origin.Y + (targetY - draggedStart.Y));
+            // C6.2：自由布局里每张卡各自为政——被拖的这张跟手，其余卡片绝不能被刚性带走。
+            slot.Window.MoveToPhysical(targetX, targetY);
+            // 网格层只更新遮罩 / 高亮，不重建几何；候选交点非法时用 danger 描边。
+            _layout.GridLayer.TrackDrag(slot, _host.Settings);
         }
+        else
+        {
+            // 被拖窗口此时已被 OverlayWindow 摆到 raw 位置；这里按夹取后的绝对位置
+            // 把整叠（含被拖卡片）重新摆一次。不能用增量累加：被工作区挡住时
+            // 增量与实际位移不一致，其余卡片会越跟越偏。
+            foreach (CardSlot card in _host.Cards)
+            {
+                if (!card.Shown || card.Window is null) continue;
+                if (!_dragStartPhys.TryGetValue(card, out (int X, int Y) origin)) continue;
+                card.Window.MoveToPhysical(origin.X + (targetX - draggedStart.X),
+                                           origin.Y + (targetY - draggedStart.Y));
+            }
+        }
+
+        _dragCallbackWatch.Stop();
+        _dragCallbackSampler.Add(_dragCallbackWatch.Elapsed.TotalMilliseconds);
+        _dragFrameWatch.Stop();
+        _dragIntervalSampler.Add(_dragFrameWatch.Elapsed.TotalMilliseconds);
+        _dragFrameWatch.Restart();
     }
 
     /// <summary>
@@ -415,6 +462,33 @@ internal sealed class SettingsApplier
         ScreenInfo screen = ScreenGeometry.Get(slot.Window.DetectMonitorAt(physicalX, physicalY));
         if (screen is null || screen.WorkWidth < 40 || screen.WorkHeight < 40)
             return (physicalX, physicalY);
+
+        // C6.2：自由布局只约束被拖的这一张——本体必须完整留在工作区内（不吸附；
+        // 吸附发生在松手的 CommitFreePlacement，否则拖动过程中会来回“粘”格点）。
+        if (Settings.IsFreeLayout(_host.Settings.Overlay?.LayoutMode))
+        {
+            OverlaySurface surface = slot.Window.Surface;
+            double marginX = surface?.Margin.Left ?? 0;
+            double marginY = surface?.Margin.Top ?? 0;
+            (int bodyX, int bodyY) = FreeLayoutModel.WindowToBody(physicalX, physicalY, screen, marginX, marginY);
+            (double widthDip, double heightDip) = FreeLayoutHost.CardSizeDip(slot, _host.Settings);
+            FreeLayoutModel.ResolvedCard resolved = FreeLayoutModel.ResolveCardScreen(
+                new CardPlacement { X = bodyX, Y = bodyY, MonitorDevice = screen.DeviceName ?? "" },
+                widthDip, heightDip);
+            ScreenInfo target = resolved.Screen ?? screen;
+            (int clampedX, int clampedY) = FreeLayoutModel.ClampIntoWorkArea(bodyX, bodyY,
+                resolved.BodyWidth, resolved.BodyHeight, target, 0);
+            (int windowX, int windowY) = FreeLayoutModel.BodyToWindow(
+                new CardPlacement { X = clampedX, Y = clampedY }, target, marginX, marginY);
+            if (windowX == physicalX && windowY == physicalY) return (physicalX, physicalY);
+
+            if (!_dragLimitedLogged)
+            {
+                _dragLimitedLogged = true;
+                Log.Debug($"自由布局拖动已限在工作区内: ({physicalX},{physicalY})→({windowX},{windowY}) 屏={target.DeviceName}");
+            }
+            return (windowX, windowY);
+        }
 
         double scaleX = screen.ScaleX > 0.1 ? screen.ScaleX : 1.0;
         double scaleY = screen.ScaleY > 0.1 ? screen.ScaleY : 1.0;
@@ -502,6 +576,31 @@ internal sealed class SettingsApplier
         if (slot.Window is not null && slot.Window.ConsumeResize(out double resizeWidth, out double resizeHeight))
         {
             CommitCardResize(slot, resizeWidth, resizeHeight, persist);
+            return;
+        }
+
+        // C6.2：自由布局松手——吸附 / 推出到最近空位 / 兜底，写回 placement 后统一重放与落盘。
+        // 不走下面的锚点反算：那张卡的位置就是它自己，不存在“整叠锚点”。
+        if (Settings.IsFreeLayout(settings.Overlay?.LayoutMode))
+        {
+            ScreenInfo freeScreen = ScreenGeometry.Get(monitor);
+            if (freeScreen is null || slot.Window is null)
+            {
+                Log.Warn("自由布局落位失败：目标显示器不可用，卡片停在松手位置（未记录）");
+                _layout.EndDrag(slot, null);
+                return;
+            }
+
+            _layout.FreeLayout.CommitFreePlacement(slot, settings);
+            _layout.GridLayer.ClearDrag(settings);
+            _layout.EndDrag(slot, null);
+            if (persist) SaveSettings();
+
+            _host.SyncSettingsWindowAnchor(settings.Overlay.X, settings.Overlay.Y, settings.Overlay.Monitor);
+            LogFreeDragPerformance(freeScreen);
+            CardPlacement placement = slot.Config?.Placement;
+            Log.Info($"自由布局落位：卡片={slot.Config?.Name} 本体=({placement?.X},{placement?.Y}) "
+                     + $"显示器={placement?.MonitorDevice}");
             return;
         }
 
@@ -612,6 +711,27 @@ internal sealed class SettingsApplier
         _host.SyncSettingsWindowAnchor(settings.Overlay.X, settings.Overlay.Y, settings.Overlay.Monitor);
 
         Log.Info($"叠层移动，锚点={settings.Overlay.X},{settings.Overlay.Y} 显示器={monitor}");
+    }
+
+    /// <summary>
+    /// C6.2：把一次自由布局拖动的回调耗时打出来。p95 超过 4ms 说明布局回调已经开始影响手感，
+    /// 如实 Warn（不造假、不截断），供 REPORT 与后续优化定位；没有采样帧时静默返回。
+    /// </summary>
+    void LogFreeDragPerformance(ScreenInfo screen)
+    {
+        _dragFrameWatch.Stop();
+        int frames = _dragCallbackSampler.FrameCount;
+        if (frames <= 0) return;
+
+        (double p50, double p95, double max) = _dragCallbackSampler.Summarize();
+        (double f50, double f95, double fmax) = _dragIntervalSampler.Summarize();
+        string detail = $"自由布局拖动性能：帧={frames} 回调 p50={p50:0.00}ms p95={p95:0.00}ms max={max:0.00}ms；"
+                        + $"帧间隔 p50={f50:0.00}ms p95={f95:0.00}ms max={fmax:0.00}ms "
+                        + $"（门槛 4ms，屏={screen.WorkWidth}x{screen.WorkHeight}@{screen.ScaleX:P0}）";
+        if (p95 > 4.0) Log.Warn(detail);
+        else Log.Info(detail);
+        _dragCallbackSampler.Reset();
+        _dragIntervalSampler.Reset();
     }
 
     /// <summary>写设置文件并如实记录失败；调用方（设置窗 / 卡片宿主）按返回值提示（P0-2）。</summary>

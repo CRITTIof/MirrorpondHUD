@@ -26,6 +26,12 @@ internal sealed class AppearanceLayoutSection : SettingsSectionBase
     ComboBox _mode;
     ComboBox _hAnchor;
     ComboBox _vAnchor;
+    ComboBox _gridDensity;
+    ComboBox _gridDisplay;
+    CardFormRow _hAnchorRow;
+    CardFormRow _vAnchorRow;
+    CardFormRow _gridDensityRow;
+    CardFormRow _gridDisplayRow;
 
     /// <summary>正在程序化套值（Reload / 重建选项）：此时选中变化不是用户操作，不写树、不标脏。</summary>
     bool _syncing;
@@ -66,13 +72,32 @@ internal sealed class AppearanceLayoutSection : SettingsSectionBase
         _hAnchor.Items.Add(SettingsSectionControls.HostItem("右对齐", Settings.HAnchorRight));
         _hAnchor.Items.Add(SettingsSectionControls.HostItem("自动（左右）", Settings.HAnchorAuto));
         _hAnchor.SelectionChanged += (sender, e) => WriteHorizontal();
-        AddRow(form, "水平对齐", _hAnchor, "边缘条方向跟随对齐。");
+        _hAnchorRow = AddRow(form, "水平对齐", _hAnchor, "边缘条方向跟随对齐。");
 
         _vAnchor = SettingsSectionControls.HostCombo(220);
         _vAnchor.HorizontalAlignment = HorizontalAlignment.Left;
         _vAnchor.ToolTip = "纵向排列：顶对齐或纵向居中；横向排列：整行在屏幕上的上 / 中 / 下位置";
         _vAnchor.SelectionChanged += (sender, e) => WriteVertical();
-        AddRow(form, "垂直对齐", _vAnchor);
+        _vAnchorRow = AddRow(form, "垂直对齐", _vAnchor);
+
+        // C6.2：自由布局的网格。只影响编辑时的视觉辅助与松手吸附粒度，
+        // 切换密度不迁移任何 placement（设计 D10），所以这里只是两个普通字段。
+        _gridDensity = SettingsSectionControls.HostCombo(220);
+        _gridDensity.HorizontalAlignment = HorizontalAlignment.Left;
+        _gridDensity.ToolTip = "普通：每屏 80 列；稠密：每屏 160 列。只改吸附粒度，不移动已放置的卡片";
+        _gridDensity.Items.Add(SettingsSectionControls.HostItem("普通", Settings.GridDensityNormal));
+        _gridDensity.Items.Add(SettingsSectionControls.HostItem("稠密", Settings.GridDensityDense));
+        _gridDensity.SelectionChanged += (sender, e) => WriteGridDensity();
+        _gridDensityRow = AddRow(form, "网格密度", _gridDensity);
+
+        _gridDisplay = SettingsSectionControls.HostCombo(220);
+        _gridDisplay.HorizontalAlignment = HorizontalAlignment.Left;
+        _gridDisplay.ToolTip = "布局编辑时网格线的显示范围：跟随卡片只显示拖动卡片附近，全屏显示整块工作区";
+        _gridDisplay.Items.Add(SettingsSectionControls.HostItem("关闭", Settings.GridDisplayOff));
+        _gridDisplay.Items.Add(SettingsSectionControls.HostItem("全屏", Settings.GridDisplayFull));
+        _gridDisplay.Items.Add(SettingsSectionControls.HostItem("跟随卡片", Settings.GridDisplayFollow));
+        _gridDisplay.SelectionChanged += (sender, e) => WriteGridDisplay();
+        _gridDisplayRow = AddRow(form, "网格显示", _gridDisplay);
 
         // C23：一个全局开关。关闭后外观页的字号 / 宽度只作为新增卡片的默认值，
         // 逐卡覆盖才生效；拖动卡片右 / 下边缘改尺寸也只在关闭时可提交。
@@ -88,10 +113,11 @@ internal sealed class AppearanceLayoutSection : SettingsSectionBase
         return form;
     }
 
-    static void AddRow(CardSettingsForm form, string label, FrameworkElement content, string hint = null)
+    static CardFormRow AddRow(CardSettingsForm form, string label, FrameworkElement content, string hint = null)
     {
         CardFormRow row = form.AddRow(label, content, hint);
         row.Margin = new Thickness(0, 0, 0, 16);
+        return row;
     }
 
     // ==================== 写回 ====================
@@ -128,6 +154,29 @@ internal sealed class AppearanceLayoutSection : SettingsSectionBase
         if (overlay is null) return;
 
         overlay.VerticalAnchor = Settings.NormalizeVerticalAnchor(Tag(_vAnchor));
+        _context.Changed?.Invoke();
+    }
+
+    /// <summary>网格密度：只改吸附粒度，placement 一个字节都不写（设计 D10）。</summary>
+    void WriteGridDensity()
+    {
+        if (_syncing) return;
+
+        OverlaySettings overlay = _context?.Settings?.Overlay;
+        if (overlay is null) return;
+
+        overlay.GridDensity = Settings.NormalizeGridDensity(Tag(_gridDensity));
+        _context.Changed?.Invoke();
+    }
+
+    void WriteGridDisplay()
+    {
+        if (_syncing) return;
+
+        OverlaySettings overlay = _context?.Settings?.Overlay;
+        if (overlay is null) return;
+
+        overlay.GridDisplay = Settings.NormalizeGridDisplay(Tag(_gridDisplay));
         _context.Changed?.Invoke();
     }
 
@@ -188,7 +237,10 @@ internal sealed class AppearanceLayoutSection : SettingsSectionBase
         }
     }
 
-    /// <summary>自由布局下两轴都不参与排列，下拉置灰；切回纵向 / 横向时恢复。</summary>
+    /// <summary>
+    /// 自由布局下两轴都不参与排列：直接收起对齐行（留着置灰的下拉只会让人以为还能调），
+    /// 同时显示网格两行——它们只在自由布局下有意义。切回纵向 / 横向时恢复。
+    /// </summary>
     void SyncEnabled()
     {
         bool free = string.Equals(Settings.NormalizeLayoutMode(Tag(_mode)), Settings.LayoutModeFree, StringComparison.Ordinal);
@@ -202,6 +254,10 @@ internal sealed class AppearanceLayoutSection : SettingsSectionBase
             _vAnchor.IsEnabled = !free;
             _vAnchor.Opacity = free ? 0.5 : 1.0;
         }
+        if (_hAnchorRow is not null) _hAnchorRow.Visibility = free ? Visibility.Collapsed : Visibility.Visible;
+        if (_vAnchorRow is not null) _vAnchorRow.Visibility = free ? Visibility.Collapsed : Visibility.Visible;
+        if (_gridDensityRow is not null) _gridDensityRow.Visibility = free ? Visibility.Visible : Visibility.Collapsed;
+        if (_gridDisplayRow is not null) _gridDisplayRow.Visibility = free ? Visibility.Visible : Visibility.Collapsed;
     }
 
     public override void Reload(Settings settings)
@@ -217,6 +273,11 @@ internal sealed class AppearanceLayoutSection : SettingsSectionBase
             _mode.SelectedIndex = mode == Settings.LayoutModeHorizontal ? 1
                 : mode == Settings.LayoutModeFree ? 2 : 0;
             _hAnchor.SelectedIndex = AnchorIndex(Settings.NormalizeHorizontalAnchor(overlay.HorizontalAnchor));
+            _gridDensity.SelectedIndex = string.Equals(Settings.NormalizeGridDensity(overlay.GridDensity),
+                Settings.GridDensityDense, StringComparison.Ordinal) ? 1 : 0;
+            string display = Settings.NormalizeGridDisplay(overlay.GridDisplay);
+            _gridDisplay.SelectedIndex = display == Settings.GridDisplayOff ? 0
+                : display == Settings.GridDisplayFull ? 1 : 2;
             if (_useGlobal is not null) _useGlobal.IsChecked = overlay.UseGlobalGeometry;
         }
         finally

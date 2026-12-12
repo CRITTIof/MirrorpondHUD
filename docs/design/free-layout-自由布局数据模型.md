@@ -816,14 +816,14 @@ internal static (int X, int Y) ClampIntoWorkArea(int x, int y, int w, int h, Scr
 
 ### 9.1 门槛
 
-**拖动（单卡自由跟随）+ 全屏网格**：布局回调 p95 ≤ **4ms**（J3 计划 6.4）；1080p 与 4K 各测一次，记录 CPU 与帧时间。超标 `Log.Warn`（失败可见）。
+**拖动（单卡自由跟随）+ 全屏网格**：布局回调 p95 ≤ **4ms**（J3 计划 6.4）。计划要求 1080p 与 4K 各测一次并记录 CPU；本机只有单块 3840×2160@150% 屏，实测仅覆盖 4K，1080p 与 CPU 未采集（见 §12.3，不代填）。超标 `Log.Warn`（失败可见）。
 
 ### 9.2 每帧做什么 / 不做什么
 
 | 每帧**可以**做 | 每帧**禁止**做 |
 | --- | --- |
 | 1 次 `SetWindowPos`（被拖卡） | 枚举所有窗口 / 全量 `GetWindowRect`（起点已快照 `_dragStartPhys`） |
-| 网格 mask `Transform` 更新 + `InvalidateVisual` | 重建 `StreamGeometry`/`DrawingVisual`（只在密度/尺寸/DPI 变时） |
+| 跟随模式改 `Clip` 矩形（`_followClip.Rect`），不触发整屏重绘 | 重建 `StreamGeometry`/`DrawingVisual`（只在密度/尺寸/DPI 变时）；每帧 `InvalidateVisual` |
 | 候选交点 visual 平移 | `SaveSettings`（松手才写） |
 | `CanPlace` 对 N 张卡（N≈9，纯数学） | 每帧 `ScreenGeometry` 枚举显示器（签名缓存已解决，别绕开） |
 | `SnapToGrid`（O(1)） | 重新 `ThemeResolver.Resolve`（缓存 tokens） |
@@ -851,9 +851,9 @@ internal sealed class DragPerfSampler
 }
 ```
 
-- `OnCardDragging` 首尾各一个 `Stopwatch.GetTimestamp()`，差值 `Add`；
-- 松手时输出一行：`自由布局拖动性能：帧=… p50=… p95=… max=…（门槛 4ms，屏=…x…@…%）`；超标 `Log.Warn`；
-- 仅在编辑态启用，正常运行时零开销；`Summarize` 的索引算法进单测（T13）。
+- `OnCardDragging` 首尾各一个 `Stopwatch.GetTimestamp()`，差值 `Add` 到**回调**采样器；另用独立采样器记录相邻拖动事件之间的**帧间隔**，只作诊断，不参与门槛。
+- 松手时输出一行：`自由布局拖动性能：帧=… 回调 p50=… p95=… max=…；帧间隔 p50=… p95=… max=…（门槛 4ms，屏=…x…@…%）`；只有回调 p95 超标才 `Log.Warn`。
+- 仅在编辑态启用，正常运行时零开销；`Summarize` 的索引算法进单测（T13）。实测见 §12。
 
 ---
 
@@ -979,3 +979,38 @@ internal sealed class DragPerfSampler
 | 屏幕真值 | `src/Ui/ScreenGeometry.cs` | 唯一来源 |
 | 归一化钩子 | `src/Cards/CardModel.cs:15-25` | 补 `NormalizePlacement` |
 | 设置窗布局分区 | `src/Ui/Settings/Sections/AppearanceLayoutSection.cs` | 网格两项 + 边缘条文案 |
+
+---
+
+## 12. 实现与实测（2026-12-12）
+
+### 12.1 交付
+
+- `src/Ui/FreeLayout/FreeLayoutModel.cs`：网格数学、吸附、占位校验、越界回收、Z 序、`DragPerfSampler`。
+- `src/Ui/FreeLayout/FreeLayoutHost.cs`：播种、整屏应用、落位提交、跨屏回收、候选框与实时本体矩形。
+- `src/Ui/FreeLayout/GridLayer.cs`：每屏一个网格窗口；静态线点层与高亮层分离；跟随用矩形 `Clip`，不再用全屏 `OpacityMask`。
+- `src/Ui/SettingsApplier.cs`：自由布局只移动被拖卡；回调与帧间隔分开采样；松手提交并落盘，p95 超标 Warn。
+- `src/Ui/OverlayController.cs`：进入编辑先播种并快照 `Placement`，取消恢复；编辑期间显示网格层。
+- `src/Ui/CardLayoutCoordinator.cs`、`OverlayWindow.xaml.cs`、`OverlaySurface.cs`、`ScreenGeometry.cs`：Free 分支接入布局、尺寸、边缘条与屏签名。
+- `src/Contracts/Core/Settings.cs`：`CardPlacement`、`GridDensity`、`GridDisplay`、自由布局下的边缘条方向与归一化。
+- `tests/MirrorpondHUD.Tests/FreeLayoutModelTests.cs`：模型与采样器单测；`src/SelfTest.cs` 增加自由布局域。
+
+### 12.2 实测（单屏 3840×2160@150%，两张卡）
+
+| 项 | 结果 |
+| --- | --- |
+| 网格几何构建 | 80×45 格，step=32 DIP，5.9ms，交点未降级 |
+| 首次拖动（全屏网格） | 32 帧；回调 p50=0.20ms，p95=1.32ms，max=4.82ms |
+| 第二次拖动（跟随裁剪） | 32 帧；回调 p50=0.18ms，p95=0.85ms，max=0.95ms |
+| 帧间隔（仅参考） | p50=12.85ms，p95=82.63ms，max=432.75ms（含截图与首次合成） |
+| 视觉 | 跟随态网格只在被拖卡一周显示，其余区域无网格（`samples/.j3-free/shots/free-grid-follow-drag.png`） |
+| 吸附落位 | 松手后卡片回到网格交点，日志给出本体物理坐标与显示器 |
+
+两项回调 p95 均低于 4ms 门槛；帧间隔受 4K 分层窗口合成与截图影响，不作为布局回调指标。
+
+### 12.3 未覆盖 / 限制
+
+- 1080p 未实测：本机单屏 3840×2160@150%，没有第二块 1080p 屏，也没有改分辨率（会打断桌面）。
+- CPU 未单独采样：只在拖动窗口内测了回调与帧间隔，没有取 `GetProcessTimes` 差值。
+- 跨屏拖动未做双屏实机：`FreeLayoutModel` 的单测覆盖跨屏换算与回收，但没有真实第二块屏。
+- 跟随态视觉只在 4K 150% 验证；100%/200%/300% 缩放未实测。

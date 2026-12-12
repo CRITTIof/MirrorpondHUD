@@ -440,6 +440,27 @@ public partial class OverlayWindow : Window
         _windowPosFailure.Failure($"SetWindowPos(x={x}, y={y}) err={Marshal.GetLastWin32Error()}");
     }
 
+    /// <summary>
+    /// C6.2 Z 序：只抬窗口本身（不改位置 / 尺寸 / 激活状态）。默认全 0 的 Z 不会触发，
+    /// 只有用户手工改过 placement.Z 才逐窗调用。
+    /// </summary>
+    internal void RaiseToTop()
+    {
+        if (!_handleReady || _closed) return;
+        IntPtr hwnd = new WindowInteropHelper(this).Handle;
+        if (hwnd == IntPtr.Zero) return;
+        if (Native.SetWindowPos(hwnd, IntPtr.Zero, 0, 0, 0, 0,
+                                Native.SwpNoMove | Native.SwpNoSize | Native.SwpNoActivate))
+        {
+            _windowPosFailure.Success();
+            return;
+        }
+        _windowPosFailure.Failure($"Z 序 SetWindowPos 失败 err={Marshal.GetLastWin32Error()}");
+    }
+
+    /// <summary>C6.3：把自由布局解析出的逐卡边缘条方向交给表面；null = 清除覆盖。</summary>
+    internal void SetResolvedEdgeBarSide(string side) => Surface.SetResolvedEdgeBarSide(side);
+
     /// <summary>当前窗口左上角的物理像素坐标；句柄未就绪时返回 false。</summary>
     public bool TryGetPhysicalPosition(out int x, out int y)
     {
@@ -1572,20 +1593,12 @@ public partial class OverlayWindow : Window
     void SnapLayoutTarget()
     {
         if (!_layoutEditing) return;
-        if (LayoutSnap is not null)
-        {
-            Point target = LayoutSnap(_dragTargetPhysX, _dragTargetPhysY);
-            _dragTargetPhysX = (int)Math.Round(target.X);
-            _dragTargetPhysY = (int)Math.Round(target.Y);
-            return;
-        }
-        ScreenInfo screen = ScreenGeometry.ForPoint(_dragTargetPhysX, _dragTargetPhysY);
-        if (screen is null) return;
-        Point snapped = LayoutEditGeometry.Snap(new Point((_dragTargetPhysX - screen.WorkLeft) / screen.ScaleX,
-            (_dragTargetPhysY - screen.WorkTop) / screen.ScaleY), new Size(ActualWidth, ActualHeight),
-            new Size(screen.WorkWidth / screen.ScaleX, screen.WorkHeight / screen.ScaleY));
-        _dragTargetPhysX = screen.WorkLeft + (int)Math.Round(snapped.X * screen.ScaleX);
-        _dragTargetPhysY = screen.WorkTop + (int)Math.Round(snapped.Y * screen.ScaleY);
+        // 编辑态没有吸附回调 = 自由布局：拖动必须自由跟随光标，网格吸附只在松手时做
+        // （设计 §8.6）。旧实现会回落到整叠吸附几何，卡片一拖就被拉回网格/边缘。
+        if (LayoutSnap is null) return;
+        Point target = LayoutSnap(_dragTargetPhysX, _dragTargetPhysY);
+        _dragTargetPhysX = (int)Math.Round(target.X);
+        _dragTargetPhysY = (int)Math.Round(target.Y);
     }
 
     void FinishDrag()

@@ -18,6 +18,9 @@ internal sealed class LayoutEditController : IDisposable
     string _guideDevice;
 
     internal LayoutEditController(StyleSettings style, ScreenInfo screen, Action<bool> finish, Action returnToSettings = null)
+        : this(style, screen, false, finish, returnToSettings) { }
+
+    internal LayoutEditController(StyleSettings style, ScreenInfo screen, bool freeLayout, Action<bool> finish, Action returnToSettings = null)
     {
         _finish = finish;
         _returnToSettings = returnToSettings;
@@ -26,8 +29,9 @@ internal sealed class LayoutEditController : IDisposable
         var foreground = new SolidColorBrush(tokens.Accent);
         var background = new SolidColorBrush(ThemeResolver.WithAlpha(tokens.Panel, 1));
         var panel = new StackPanel { Margin = new Thickness(16) };
-        panel.Children.Add(new TextBlock { Text = "布局编辑 · 拖动卡片边框或角手柄移动整叠", Foreground = foreground, FontSize = style.FontSize, Margin = new Thickness(0, 0, 0, 10) });
-        panel.Children.Add(new TextBlock { Text = "横纵各 5 条对齐线 · 边缘与中心吸附 · Esc 取消", Foreground = new SolidColorBrush(tokens.Muted), FontSize = style.FontSize, Margin = new Thickness(0, 0, 0, 12) });
+        // 自由布局是逐卡拖动 + 网格吸附（设计 O8），没有「整叠」与 5 条对齐线语义。
+        panel.Children.Add(new TextBlock { Text = freeLayout ? "布局编辑 · 拖动卡片放置自由位置" : "布局编辑 · 拖动卡片边框或角手柄移动整叠", Foreground = foreground, FontSize = style.FontSize, Margin = new Thickness(0, 0, 0, 10) });
+        panel.Children.Add(new TextBlock { Text = freeLayout ? "松手吸附网格 · 至少保留 1 格间距 · Esc 取消" : "横纵各 5 条对齐线 · 边缘与中心吸附 · Esc 取消", Foreground = new SolidColorBrush(tokens.Muted), FontSize = style.FontSize, Margin = new Thickness(0, 0, 0, 12) });
         var buttons = new StackPanel { Orientation = Orientation.Horizontal };
         var confirm = new Button { Content = "确认保存", Padding = new Thickness(16, 6, 16, 6), IsDefault = true };
         var cancel = new Button { Content = "取消", Padding = new Thickness(16, 6, 16, 6), Margin = new Thickness(10, 0, 0, 0), IsCancel = true };
@@ -39,6 +43,7 @@ internal sealed class LayoutEditController : IDisposable
         _tools = new Window { Title = "布局编辑", Content = panel, Background = background, Foreground = foreground, FontSize = style.FontSize, FontFamily = new FontFamily(style.FontFamily), SizeToContent = SizeToContent.WidthAndHeight, ResizeMode = ResizeMode.NoResize, WindowStyle = WindowStyle.ToolWindow, Topmost = true, ShowInTaskbar = false, WindowStartupLocation = WindowStartupLocation.CenterScreen };
         _tools.PreviewKeyDown += (s, e) => { if (e.Key == Key.Escape) { e.Handled = true; FinishFromUser(false); } };
         _tools.Closed += (s, e) => FinishFromUser(false);
+        if (freeLayout) return;
         _guides = new Window { WindowStyle = WindowStyle.None, AllowsTransparency = true, Background = Brushes.Transparent, ShowActivated = false, ShowInTaskbar = false, Topmost = true, ResizeMode = ResizeMode.NoResize, IsHitTestVisible = false, Width = screen.WorkWidth / screen.ScaleX, Height = screen.WorkHeight / screen.ScaleY, Content = new LayoutGuides(tokens.Accent) };
         _guides.SourceInitialized += (s, e) =>
         {
@@ -50,8 +55,8 @@ internal sealed class LayoutEditController : IDisposable
         };
     }
 
-    internal void Show() { _guides.Show(); _tools.Show(); }
-    internal bool IsVisible => !_finished && _tools.IsVisible && _guides.IsVisible;
+    internal void Show() { _guides?.Show(); _tools.Show(); }
+    internal bool IsVisible => !_finished && _tools.IsVisible && (_guides?.IsVisible ?? true);
     internal void FinishFromButton(bool save)
     {
         var panel = (StackPanel)_tools.Content;
@@ -60,7 +65,7 @@ internal sealed class LayoutEditController : IDisposable
     }
     internal void MoveGuides(ScreenInfo screen)
     {
-        if (_finished || screen is null || string.Equals(_guideDevice, screen.DeviceName, StringComparison.Ordinal)) return;
+        if (_finished || _guides is null || screen is null || string.Equals(_guideDevice, screen.DeviceName, StringComparison.Ordinal)) return;
         _guideDevice = screen.DeviceName;
         _guides.Width = screen.WorkWidth / screen.ScaleX;
         _guides.Height = screen.WorkHeight / screen.ScaleY;
@@ -83,7 +88,7 @@ internal sealed class LayoutEditController : IDisposable
         _finished = true;
         try
         {
-            SafeRelease.Run(_guides.Close, "布局参考线窗口");
+            if (_guides is not null) SafeRelease.Run(_guides.Close, "布局参考线窗口");
             if (_tools.IsVisible) SafeRelease.Run(_tools.Close, "布局编辑工具窗");
         }
         finally { _finish(save); }

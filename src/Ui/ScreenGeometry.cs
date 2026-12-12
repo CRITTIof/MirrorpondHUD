@@ -201,7 +201,8 @@ internal static class ScreenGeometry
         return _screens[index];
     }
 
-    static ScreenInfo Primary()
+    /// <summary>C6.2：主屏（自由布局播种 / 回收回退用）。可见性放宽到 internal，语义不变。</summary>
+    internal static ScreenInfo Primary()
     {
         foreach (ScreenInfo screen in _screens)
         {
@@ -251,6 +252,41 @@ internal static class ScreenGeometry
     {
         ScreenInfo screen = ForPoint(x, y);
         return screen is null ? 0 : screen.Index;
+    }
+
+    /// <summary>
+    /// C6.2 自由布局回收目标：按工作区矩形距离取最近的一台（拔屏后把卡片拉回仍然存在的屏幕）。
+    /// 点落在某台工作区内时直接返回它；否则按「到工作区矩形的最近距离」比较，距离相同取枚举序靠前者，
+    /// 保证同一坐标每次结果一致。复用已缓存枚举，不改变 ForPoint / IndexForPoint 的既有行为。
+    /// </summary>
+    public static ScreenInfo NearestWorkArea(int x, int y)
+    {
+        Ensure();
+        if (_screens.Count == 0) return null;
+
+        foreach (ScreenInfo screen in _screens)
+        {
+            if (x >= screen.WorkLeft && x < screen.WorkLeft + screen.WorkWidth
+                && y >= screen.WorkTop && y < screen.WorkTop + screen.WorkHeight)
+                return screen;
+        }
+
+        ScreenInfo best = _screens[0];
+        long bestDistance = long.MaxValue;
+        foreach (ScreenInfo screen in _screens)
+        {
+            long dx = x < screen.WorkLeft ? screen.WorkLeft - x
+                : x >= screen.WorkLeft + screen.WorkWidth ? x - (screen.WorkLeft + screen.WorkWidth) : 0;
+            long dy = y < screen.WorkTop ? screen.WorkTop - y
+                : y >= screen.WorkTop + screen.WorkHeight ? y - (screen.WorkTop + screen.WorkHeight) : 0;
+            long distance = dx * dx + dy * dy;
+            if (distance < bestDistance)
+            {
+                bestDistance = distance;
+                best = screen;
+            }
+        }
+        return best;
     }
 
     static void Ensure()

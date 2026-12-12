@@ -1076,50 +1076,110 @@ public sealed class OverlayController : IDisposable
     {
         if (_disposed) return false;
         _layoutEditor?.Dispose();
+        bool free = Settings.IsFreeLayout(_settings.Overlay.LayoutMode);
         double x = _settings.Overlay.X;
         double y = _settings.Overlay.Y;
         int monitor = _settings.Overlay.Monitor;
         string device = _settings.Overlay.MonitorDevice;
         ScreenInfo screen = ScreenGeometry.Get(monitor, device);
         if (screen is null) { Log.Warn("无法编辑位置：没有可用显示器"); return false; }
+
+        // 自由布局的事务边界是 CardSettings.Placement（设计 D12）：进入时先播种，再逐卡快照；
+        // 取消必须把每一张卡的本体坐标都还原，不能只回滚 Overlay.X/Y。
+        Dictionary<CardSettings, CardPlacement> snapshot = null;
+        if (free)
+        {
+            _layout.FreeLayout.SeedFreeLayout(_settings);
+            snapshot = SnapshotPlacements();
+        }
+
         try
         {
-            _layoutEditor = new LayoutEditController(_settings.Style, screen, save =>
+            _layoutEditor = new LayoutEditController(_settings.Style, screen, free, save =>
             {
-                Log.Info($"位置编辑结束：保存={save}");
+                Log.Info($"位置编辑结束：保存={save}，自由布局={free}");
                 _layoutEditor = null;
                 foreach (CardSlot slot in _cards)
                 {
                     slot.Window.SetLayoutEditing(false);
                     slot.Window.LayoutSnap = null;
                 }
+                _layout.GridLayer.EndEdit();
                 if (!save)
                 {
                     _settings.Overlay.X = x;
                     _settings.Overlay.Y = y;
                     _settings.Overlay.Monitor = monitor;
                     _settings.Overlay.MonitorDevice = device;
+                    if (free) RestorePlacements(snapshot);
                 }
                 _layout.EndDrag(null, null);
+                if (free) _layout.FreeLayout.ApplyAll(_settings, false);
                 _settingsWindow?.SyncAnchor(_settings.Overlay.X, _settings.Overlay.Y, _settings.Overlay.Monitor);
                 if (save && !SaveSettings())
                     HudDialog.ShowWarning(_settingsWindow, "布局保存失败", ConfigStore.LastSaveError ?? "请稍后重试。");
             }, ShowSettings);
             foreach (CardSlot slot in _cards)
             {
-                slot.Window.LayoutSnap = (physicalX, physicalY) => SnapEditingStack(slot, physicalX, physicalY);
+                // 自由布局没有「整叠」概念：不挂吸附回调，拖动自由跟随，松手在 OnCardMoved 吸附。
+                slot.Window.LayoutSnap = free
+                    ? null
+                    : (physicalX, physicalY) => SnapEditingStack(slot, physicalX, physicalY);
                 slot.Window.SetLayoutEditing(true);
             }
+            if (free)
+            {
+                _layout.FreeLayout.ApplyAll(_settings, false);
+                _layout.GridLayer.BeginEdit(_settings);
+            }
             _layoutEditor.Show();
-            Log.Info("位置编辑窗口已打开");
+            Log.Info(free ? "自由布局编辑已打开（拖动单卡，松手吸附网格）" : "位置编辑窗口已打开");
             return true;
         }
         catch (Exception ex)
         {
             _layoutEditor?.Dispose();
+            _layout.GridLayer.EndEdit();
             Log.Error("打开布局编辑失败", ex);
             HudDialog.ShowWarning(_settingsWindow, "布局编辑", ex.Message);
             return false;
+        }
+    }
+
+    Dictionary<CardSettings, CardPlacement> SnapshotPlacements()
+    {
+        var snapshot = new Dictionary<CardSettings, CardPlacement>();
+        foreach (CardSlot slot in _cards)
+        {
+            CardSettings config = slot?.Config;
+            if (config is null) continue;
+            CardPlacement source = config.Placement;
+            snapshot[config] = source is null ? null : new CardPlacement
+            {
+                MonitorDevice = source.MonitorDevice ?? "",
+                X = source.X,
+                Y = source.Y,
+                EdgeBarSide = source.EdgeBarSide ?? "",
+                Z = source.Z
+            };
+        }
+        return snapshot;
+    }
+
+    void RestorePlacements(Dictionary<CardSettings, CardPlacement> snapshot)
+    {
+        if (snapshot is null) return;
+        foreach (KeyValuePair<CardSettings, CardPlacement> pair in snapshot)
+        {
+            CardSettings config = pair.Key;
+            CardPlacement saved = pair.Value;
+            if (saved is null) { config.Placement = null; continue; }
+            CardPlacement target = config.Placement ?? (config.Placement = new CardPlacement());
+            target.MonitorDevice = saved.MonitorDevice;
+            target.X = saved.X;
+            target.Y = saved.Y;
+            target.EdgeBarSide = saved.EdgeBarSide;
+            target.Z = saved.Z;
         }
     }
 

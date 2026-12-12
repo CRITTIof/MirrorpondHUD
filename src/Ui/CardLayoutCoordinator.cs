@@ -68,6 +68,20 @@ internal sealed class CardLayoutCoordinator
     /// <summary>横向整行仍然塞不进工作区（横向不换行、不滚动，只能告警）。</summary>
     readonly LogThrottle _rowWidthLog = new("横向排列超出工作区", 30000);
 
+    /// <summary>C6.2 自由布局：播种 / 应用 / 落位 / 回收 / Z 序都交给它，本类只做分发。</summary>
+    readonly FreeLayoutHost _freeHost;
+
+    /// <summary>自由布局运行时（供 OverlayController 触发播种 / 回收）。</summary>
+    internal FreeLayoutHost FreeLayout => _freeHost;
+
+    /// <summary>C6.2 网格层：每屏一窗，只在布局编辑态显示。依赖 <see cref="_freeHost"/> 的统一尺寸/矩形口径，必须在构造里晚于它创建。</summary>
+    readonly GridLayerHost _gridLayer;
+
+    internal GridLayerHost GridLayer => _gridLayer;
+
+    /// <summary>宿主关闭时收掉网格窗口（隐藏态窗口不会自己退出）。</summary>
+    internal void ShutdownGridLayer() => _gridLayer.Dispose();
+
     public CardLayoutCoordinator(IList<CardSlot> cards, Func<Settings> settings,
                                  Func<bool> disposed, Dispatcher dispatcher)
     {
@@ -75,6 +89,8 @@ internal sealed class CardLayoutCoordinator
         _settings = settings ?? throw new ArgumentNullException(nameof(settings));
         _disposed = disposed ?? (() => false);
         _dispatcher = dispatcher ?? Dispatcher.CurrentDispatcher;
+        _freeHost = new FreeLayoutHost(this, _settings, _cards);
+        _gridLayer = new GridLayerHost(_freeHost);
     }
 
     /// <summary>窗口尺寸变化 / 模块请求布局时合并到下一次 Render 优先级执行。</summary>
@@ -167,9 +183,21 @@ internal sealed class CardLayoutCoordinator
         OverlaySettings overlay = settings.Overlay;
 
         string layoutMode = Settings.NormalizeLayoutMode(overlay.LayoutMode);
-        // C6.1：自由布局由每张卡自己的位置接管，这里留挂载点直接不排，
-        // 已写好的 X/Y 保持不动（切回纵/横时还会按锚点重排）。
-        if (string.Equals(layoutMode, Settings.LayoutModeFree, StringComparison.Ordinal)) return;
+        bool free = string.Equals(layoutMode, Settings.LayoutModeFree, StringComparison.Ordinal);
+        bool wasFree = string.Equals(_lastLayoutMode, Settings.LayoutModeFree, StringComparison.Ordinal);
+        if (wasFree && !free) Log.Info($"布局切换：自由→{DescribeMode(layoutMode)}，保留 {CountPlacements()} 张卡片的自由位置");
+
+        // C6.2：自由布局由每张卡自己的 placement 接管。首次进入先按当前窗口位置播种（不吸附 / 不夹取 /
+        // 不落盘，视觉零位移），之后每次布局只按 placement 重放；切走时不清空位置（设计 D6）。
+        if (free)
+        {
+            _freeHost.SeedFreeLayout(settings);
+            _freeHost.ApplyAll(settings, animate);
+            if (!wasFree && _lastLayoutMode is not null)
+                Log.Info($"布局切换：{DescribeMode(_lastLayoutMode)}→自由，按记录位置恢复 {CountPlacements()} 张卡片");
+            _lastLayoutMode = layoutMode;
+            return;
+        }
 
         bool horizontal = string.Equals(layoutMode, Settings.LayoutModeHorizontal, StringComparison.Ordinal);
         string hAnchorSetting = Settings.NormalizeHorizontalAnchor(overlay.HorizontalAnchor);
@@ -494,6 +522,8 @@ internal sealed class CardLayoutCoordinator
         // “跟随卡片对齐”的文字与边缘条方向需要知道布局最终选了哪一边；由布局统一告知，
         // 避免每张卡按自己的中心各猜一个方向。
         slot.Window.SetResolvedCardAlignment(resolvedAlign);
+        // C6.3：非自由布局一律清掉逐卡边缘条覆盖，回到「跟随对齐 / 设置」的常规解析。
+        slot.Window.SetResolvedEdgeBarSide(null);
         slot.Window.ApplyPosition(animate && !ReferenceEquals(slot, appearing));
     }
 
@@ -502,6 +532,23 @@ internal sealed class CardLayoutCoordinator
     /// 三处各自算一套 clamp 是「卡片拖到屏幕下部松手被吸回」的根因。
     /// 纯计算，不碰窗口 / 设置，自检可直接断言。
     /// </summary>
+    static string DescribeMode(string layoutMode) => layoutMode switch
+    {
+        Settings.LayoutModeHorizontal => "横向",
+        Settings.LayoutModeVertical => "纵向",
+        _ => "自由"
+    };
+
+    int CountPlacements()
+    {
+        int count = 0;
+        foreach (CardSlot slot in _cards)
+        {
+            if (slot?.Config?.Placement is not null) count++;
+        }
+        return count;
+    }
+
     internal struct StackPlan
     {
         /// <summary>间距压缩比例（1 = 原始间距；整叠放不下时按比例收掉空隙）。</summary>
@@ -847,6 +894,67 @@ internal sealed class CardLayoutCoordinator
             spacings.Add(slot.Config is null ? 0.0 : slot.Config.Spacing);
         }
         return PlanStack(anchorY, workHeight, heights.ToArray(), spacings.ToArray(), vAnchor);
+    }
+
+    /// <summary>
+    /// 推算一张卡片在纵 / 横向布局下「本该在」的 DIP 位置，只给自由布局首次播种用——
+    /// 隐藏卡片没有有效窗口，不能靠 GetWindowRect。公式与 <see cref="SimulateStack"/> 同源但无副作用，
+    /// 不写缓存、不动窗口，偏差只会影响播种的初始摆放，后续都以 placement 为准。
+    /// </summary>
+    internal Point PreviewPositionOf(CardSlot slot, Settings settings)
+    {
+        settings ??= _settings();
+        OverlaySettings overlay = settings.Overlay;
+        ScreenInfo screen = ScreenGeometry.Get(overlay.Monitor, overlay.MonitorDevice) ?? ScreenGeometry.Primary();
+        double scaleX = FreeLayoutModel.ScaleOf(screen?.ScaleX ?? 1.0);
+        double scaleY = FreeLayoutModel.ScaleOf(screen?.ScaleY ?? 1.0);
+        double workWidth = screen is null ? 0 : screen.WorkWidth / scaleX;
+        double workHeight = screen is null ? 0 : screen.WorkHeight / scaleY;
+        bool hasWorkWidth = workWidth > 1.0;
+        bool hasWorkArea = workHeight > 1.0;
+
+        var shown = new List<CardSlot>();
+        var widths = new List<double>();
+        var heights = new List<double>();
+        var spacings = new List<double>();
+        foreach (CardSlot card in _cards)
+        {
+            if (!card.Shown) continue;
+            shown.Add(card);
+            widths.Add(card.Window?.CardWidth ?? 0);
+            heights.Add(card.BodyHeight > 0 ? card.BodyHeight : card.Window?.CardHeight ?? 0);
+            spacings.Add(card.Config is null ? 0.0 : card.Config.Spacing);
+        }
+        if (!shown.Contains(slot)) return new Point(overlay.X, overlay.Y);
+
+        double stackWidth = 0;
+        foreach (double width in widths) stackWidth = Math.Max(stackWidth, width);
+        string hResolved = ResolveHorizontalAnchor(settings, stackWidth);
+        string vResolved = ResolveVerticalAnchor(settings, 0.0);
+        if (!string.Equals(vResolved, Settings.VAnchorMiddle, StringComparison.Ordinal))
+            vResolved = Settings.VAnchorTop;
+
+        StackPlan plan = PlanStack(overlay.Y, workHeight, heights.ToArray(), spacings.ToArray(), vResolved);
+        int index = shown.IndexOf(slot);
+        double y = plan.StartY + plan.Tops[index];
+        if (plan.HasWorkArea) y = ClampCardY(y, heights[index], plan.WorkHeight);
+
+        double baseX;
+        if (string.Equals(hResolved, Settings.HAnchorRight, StringComparison.Ordinal))
+            baseX = Math.Max(0.0, overlay.X + stackWidth - stackWidth);
+        else if (string.Equals(hResolved, Settings.HAnchorCenter, StringComparison.Ordinal))
+            baseX = hasWorkWidth
+                ? Math.Clamp((workWidth - stackWidth) / 2.0, 0.0, Math.Max(0.0, workWidth - stackWidth))
+                : overlay.X;
+        else
+            baseX = overlay.X;
+
+        double crossOffset = string.Equals(hResolved, Settings.HAnchorCenter, StringComparison.Ordinal)
+            ? Math.Max(0.0, (stackWidth - widths[index]) / 2.0)
+            : string.Equals(hResolved, Settings.HAnchorRight, StringComparison.Ordinal)
+                ? Math.Max(0.0, stackWidth - widths[index])
+                : 0.0;
+        return new Point(baseX + crossOffset, y);
     }
 
     /// <summary>当前可见卡片的横向几何（横向拖动限制 / 松手换算用）。</summary>
