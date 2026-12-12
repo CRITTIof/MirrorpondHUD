@@ -687,6 +687,33 @@ public static class Screenshots
                 grid.Children.Add(cell);
             }
 
+            // 第 5 格（整宽）：添加卡片弹窗。用真实 CardRegistry.Modules 渲染，
+            // 这样说明文案、已存在数量与交互卡禁用都是用户真正会看到的样子；
+            // 演示用既有卡片由 CardModel.Create 生成，与运行期建卡同一条路径。
+            var demoExisting = new List<CardSettings>();
+            foreach (string kind in new[] { "media", "media", "command" })
+            {
+                ICardModule demo = null;
+                foreach (ICardModule module in CardRegistry.Modules)
+                {
+                    if (string.Equals(module.Kind, kind, StringComparison.OrdinalIgnoreCase)) { demo = module; break; }
+                }
+                if (demo is null) continue;
+                CardSettings demoCard = CardModel.Create(demo, demoExisting);
+                if (demoCard is not null) demoExisting.Add(demoCard);
+            }
+
+            var addCardPanel = new AddCardDialogPanel(CardRegistry.Modules, demoExisting, style, dark)
+            {
+                HorizontalAlignment = HorizontalAlignment.Center
+            };
+            grid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(16) });
+            grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            Grid.SetColumn(addCardPanel, 0);
+            Grid.SetColumnSpan(addCardPanel, 3);
+            Grid.SetRow(addCardPanel, 4);
+            grid.Children.Add(addCardPanel);
+
             var stage = new Grid
             {
                 Width = grid.Width + 48,

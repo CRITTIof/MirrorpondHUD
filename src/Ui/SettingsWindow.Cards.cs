@@ -171,63 +171,66 @@ public partial class SettingsWindow
 
     void AddCardClick(object sender, RoutedEventArgs e)
     {
-        var menu = new ContextMenu();
-        HudMenuStyle.Apply(menu, _settingsDark);
+        if (_working is null) return;
 
-        foreach (ICardModule module in CardRegistry.Modules)
-        {
-            var header = new StackPanel { Orientation = Orientation.Horizontal };
-            header.Children.Add(new TextBlock
-            {
-                Text = module.Icon,
-                FontFamily = (FontFamily)FindResource("LucideFont"),
-                FontSize = 15,
-                Foreground = (Brush)FindResource("Accent"),
-                VerticalAlignment = VerticalAlignment.Center
-            });
-            header.Children.Add(new TextBlock
-            {
-                Text = module.DisplayName,
-                Margin = new Thickness(9, 0, 0, 0),
-                VerticalAlignment = VerticalAlignment.Center
-            });
+        // 2.51 起改成模态弹窗（C9）：菜单只能一次点一种，插件一多既难找也没地方写用途。
+        // 弹窗只回“勾了哪些模块”，建卡仍走下面的 AddCards，设置契约不变。
+        IReadOnlyList<ICardModule> picked = AddCardDialog.Pick(
+            this, CardRegistry.Modules, _working.Cards, SettingsEditorTheme.Create(), _settingsDark);
 
-            var item = new MenuItem { Header = header, Tag = module };
-            if (module.IsInteractive && CardModel.CountInteractive(_working.Cards) > 0)
-            {
-                item.IsEnabled = false;
-                item.ToolTip = "只能有一张交互卡片（键盘独占）";
-            }
-            item.Click += (s, a) => AddCard((ICardModule)((MenuItem)s).Tag);
-            menu.Items.Add(item);
-        }
-
-        menu.PlacementTarget = AddCardButton;
-        menu.Placement = PlacementMode.Bottom;
-        menu.IsOpen = true;
+        if (picked.Count > 0) AddCards(picked);
     }
 
-    void AddCard(ICardModule module)
+    /// <summary>
+    /// 批量建卡：弹窗允许多选，这里只做一次 MarkDirty / 重建列表 / 状态行，
+    /// 避免 N 张卡触发 N 次整表重建，也让状态提示只有一条（不会互相覆盖）。
+    /// 交互卡（键盘独占）仍按原规则只留一张，剩余的在状态行如实说明被跳过。
+    /// </summary>
+    void AddCards(IReadOnlyList<ICardModule> modules)
     {
-        if (module is null) return;
+        if (_working is null) return;
 
-        if (module.IsInteractive && CardModel.CountInteractive(_working.Cards) > 0)
+        var added = new List<CardSettings>();
+        int skippedInteractive = 0;
+
+        foreach (ICardModule module in modules)
         {
-            StatusText.Text = "只能有一张交互卡片（键盘独占）：先删掉现有的命令行卡。";
+            if (module is null) continue;
+
+            if (module.IsInteractive && CardModel.CountInteractive(_working.Cards) > 0)
+            {
+                skippedInteractive++;
+                continue;
+            }
+
+            CardSettings card = CardModel.Create(module, _working.Cards);
+            if (card is null) continue;
+
+            _working.Cards.Add(card);
+            _expanded[card.Id] = true;
+            added.Add(card);
+        }
+
+        if (added.Count == 0)
+        {
+            StatusText.Text = skippedInteractive > 0
+                ? "只能有一张交互卡片（键盘独占）：先删掉现有的命令行卡。"
+                : "没有可添加的卡片";
             return;
         }
 
-        CardSettings card = CardModel.Create(module, _working.Cards);
-        if (card is null) return;
-
-        _working.Cards.Add(card);
+        // 新卡都落在第一页，并直接展开：加完就能改名字，符合原来的单击添加体验。
         Tabs.SelectedIndex = 0;
-        _expanded[card.Id] = true;
-        MarkDirty();
-
         SearchBox.Text = "";
+        MarkDirty();
         RebuildCardList();
-        StatusText.Text = $"已添加卡片「{card.Name}」，保存并应用后生效";
+
+        string names = string.Join("、", added.Select(c => $"「{c.Name}」"));
+        StatusText.Text = skippedInteractive > 0
+            ? $"已添加 {names}；另有 {skippedInteractive} 张交互卡被跳过（只能有一张）"
+            : added.Count == 1
+                ? $"已添加卡片{names}，保存并应用后生效"
+                : $"已添加 {added.Count} 张卡片：{names}；保存并应用后生效";
 
         Dispatcher.BeginInvoke(new Action(() =>
         {
