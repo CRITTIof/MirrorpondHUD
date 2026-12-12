@@ -429,7 +429,6 @@ internal sealed class HudDialogPanel : Grid
 
         var titleBlock = new TextBlock
         {
-            Text = title ?? "",
             FontFamily = theme.Font,
             FontSize = 14,
             FontWeight = FontWeights.SemiBold,
@@ -439,6 +438,7 @@ internal sealed class HudDialogPanel : Grid
             VerticalAlignment = VerticalAlignment.Center,
             Margin = new Thickness(0, 0, 8, 0)
         };
+        HudTypography.Apply(titleBlock, title);
         Grid.SetColumn(titleBlock, 1);
         header.Children.Add(titleBlock);
 
@@ -506,7 +506,6 @@ internal sealed class HudDialogPanel : Grid
 
         var text = new TextBlock
         {
-            Text = message ?? "",
             FontFamily = theme.Font,
             FontSize = 12.5,
             Foreground = CardPalette.Brush(theme.Text),
@@ -515,6 +514,7 @@ internal sealed class HudDialogPanel : Grid
             TextWrapping = TextWrapping.Wrap,
             VerticalAlignment = VerticalAlignment.Top
         };
+        HudTypography.Apply(text, message);
         Grid.SetColumn(text, 1);
         body.Children.Add(text);
         return body;
@@ -530,7 +530,6 @@ internal sealed class HudDialogPanel : Grid
 
         var hint = new TextBlock
         {
-            Text = HintOf(buttons),
             FontFamily = theme.Font,
             FontSize = 11,
             Foreground = CardPalette.Brush(theme.Secondary),
@@ -538,6 +537,7 @@ internal sealed class HudDialogPanel : Grid
             TextTrimming = TextTrimming.CharacterEllipsis,
             Margin = new Thickness(0, 0, 12, 0)
         };
+        HudTypography.Apply(hint, HintOf(buttons));
         footer.Children.Add(hint);
 
         var row = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };

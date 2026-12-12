@@ -27,6 +27,7 @@ public interface ICardFormControl
 public sealed class CardSlider : Grid, ICardFormControl
 {
     readonly TextBlock _label;
+    string _labelValue = "";
     readonly TextBlock _valueText;
     readonly Slider _slider;
 
@@ -85,7 +86,8 @@ public sealed class CardSlider : Grid, ICardFormControl
 
     public string Label
     {
-        get => _label.Text ?? ""; set => _label.Text = value ?? "";
+        get => _labelValue;
+        set { _labelValue = value ?? ""; HudTypography.Apply(_label, _labelValue); }
     }
 
     public double Minimum
@@ -255,6 +257,7 @@ public sealed class CardToggle : CheckBox, ICardFormControl
 public sealed class CardSelect : Grid, ICardFormControl
 {
     readonly TextBlock _label;
+    string _labelValue = "";
     readonly ComboBox _combo;
     bool _updating;
 
@@ -291,8 +294,13 @@ public sealed class CardSelect : Grid, ICardFormControl
 
     public string Label
     {
-        get => _label.Text ?? "";
-        set { _label.Text = value ?? ""; _label.Visibility = string.IsNullOrEmpty(value) ? Visibility.Collapsed : Visibility.Visible; }
+        get => _labelValue;
+        set
+        {
+            _labelValue = value ?? "";
+            HudTypography.Apply(_label, _labelValue);
+            _label.Visibility = string.IsNullOrEmpty(_labelValue) ? Visibility.Collapsed : Visibility.Visible;
+        }
     }
 
     public IEnumerable<string> ItemsSource
@@ -448,6 +456,7 @@ public sealed class CardSelect : Grid, ICardFormControl
 public sealed class CardNumberInput : Grid, ICardFormControl
 {
     readonly TextBlock _label;
+    string _labelValue = "";
     readonly CardTextBox _box;
 
     StyleSettings _style;
@@ -490,8 +499,13 @@ public sealed class CardNumberInput : Grid, ICardFormControl
 
     public string Label
     {
-        get => _label.Text ?? "";
-        set { _label.Text = value ?? ""; _label.Visibility = string.IsNullOrEmpty(value) ? Visibility.Collapsed : Visibility.Visible; }
+        get => _labelValue;
+        set
+        {
+            _labelValue = value ?? "";
+            HudTypography.Apply(_label, _labelValue);
+            _label.Visibility = string.IsNullOrEmpty(_labelValue) ? Visibility.Collapsed : Visibility.Visible;
+        }
     }
 
     public double Minimum { get; set; }
@@ -566,6 +580,7 @@ public sealed class CardColorPicker : Grid, ICardFormControl
     const double FixedLabelWidth = 76;
 
     readonly TextBlock _label;
+    string _labelValue = "";
     readonly Border _preview;
     readonly CardTextBox _box;
     readonly Button _picker;
@@ -657,10 +672,11 @@ public sealed class CardColorPicker : Grid, ICardFormControl
 
     public string Label
     {
-        get => _label.Text ?? "";
+        get => _labelValue;
         set
         {
-            _label.Text = value ?? "";
+            _labelValue = value ?? "";
+            HudTypography.Apply(_label, _labelValue);
             ApplyLayout();
         }
     }
@@ -1086,6 +1102,7 @@ public sealed class CardColorPicker : Grid, ICardFormControl
 public sealed class CardSegmentedControl : Grid, ICardFormControl
 {
     readonly TextBlock _label;
+    string _labelValue = "";
     readonly StackPanel _items;
     readonly List<CardButton> _buttons = new();
     readonly List<string> _values = new();
@@ -1114,8 +1131,13 @@ public sealed class CardSegmentedControl : Grid, ICardFormControl
 
     public string Label
     {
-        get => _label.Text ?? "";
-        set { _label.Text = value ?? ""; _label.Visibility = string.IsNullOrEmpty(value) ? Visibility.Collapsed : Visibility.Visible; }
+        get => _labelValue;
+        set
+        {
+            _labelValue = value ?? "";
+            HudTypography.Apply(_label, _labelValue);
+            _label.Visibility = string.IsNullOrEmpty(_labelValue) ? Visibility.Collapsed : Visibility.Visible;
+        }
     }
 
     public IList<string> Items => _values.AsReadOnly();
@@ -1211,6 +1233,7 @@ public sealed class CardSegmentedControl : Grid, ICardFormControl
 public sealed class CardFormRow : Grid, ICardFormControl
 {
     readonly TextBlock _label;
+    string _labelValue = "";
     readonly TextBlock _hintText;
     readonly FrameworkElement _content;
 
@@ -1266,7 +1289,8 @@ public sealed class CardFormRow : Grid, ICardFormControl
 
     public string Label
     {
-        get => _label.Text ?? ""; set => _label.Text = value ?? "";
+        get => _labelValue;
+        set { _labelValue = value ?? ""; HudTypography.Apply(_label, _labelValue); }
     }
 
     /// <summary>行内提示文案。档位 <see cref="SettingsFormProfile.ShowInlineHint"/> 为 false 时只保存不显示。</summary>
@@ -1276,7 +1300,7 @@ public sealed class CardFormRow : Grid, ICardFormControl
         set
         {
             _hint = value ?? "";
-            _hintText.Text = _hint;
+            HudTypography.Apply(_hintText, _hint);
             RefreshHintVisibility();
         }
     }
@@ -1437,10 +1461,10 @@ public sealed class CardSettingsForm : StackPanel, ICardFormControl
     {
         var block = new TextBlock
         {
-            Text = text ?? "",
             TextWrapping = TextWrapping.Wrap,
             Margin = new Thickness(0, 0, 0, 8)
         };
+        HudTypography.Apply(block, text);
         // 说明文字与行内提示共用 SettingsFormHint：宿主设置页里两者是同一档说明文字；
         // 卡片档位的本地值（ApplyStyle）仍会盖住样式，9 张内置卡的视觉不变。
         CardFormRow.TryInstallStyleKey(block, SettingsControlStyles.FormHint);

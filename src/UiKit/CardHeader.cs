@@ -17,6 +17,8 @@ public sealed class CardHeader : Grid
     readonly TextBlock _title;
     readonly TextBlock _badge;
     readonly CutCornerBorder _badgeHost;
+    string _titleValue = "";
+    string _codeValue = "";
     string _badgeValue = "";
 
     public CardHeader(string title = null)
@@ -32,11 +34,11 @@ public sealed class CardHeader : Grid
         };
         _title = new TextBlock
         {
-            Text = title ?? "",
             FontWeight = FontWeights.SemiBold,
             VerticalAlignment = VerticalAlignment.Center,
             TextTrimming = TextTrimming.CharacterEllipsis
         };
+        Title = title;
         _badge = new TextBlock
         {
             Margin = new Thickness(8, 0, 0, 0),
@@ -76,17 +78,20 @@ public sealed class CardHeader : Grid
 
     public string Title
     {
-        get => _title.Text ?? ""; set => _title.Text = value ?? "";
+        get => _titleValue;
+        set { _titleValue = value ?? ""; HudTypography.Apply(_title, _titleValue); }
     }
 
     /// <summary>M6 的面包屑前缀，例如 “// 03 / ”；空 = 不显示。</summary>
     public string Code
     {
-        get => _code.Text ?? "";
+        get => _codeValue;
         set
         {
-            _code.Text = value ?? "";
-            _code.Visibility = string.IsNullOrEmpty(_code.Text) ? Visibility.Collapsed : Visibility.Visible;
+            // 面包屑是代码语义（// 03 /），保持直立等宽，不参与拉丁斜体。
+            _codeValue = value ?? "";
+            HudTypography.Apply(_code, _codeValue, upright: true);
+            _code.Visibility = string.IsNullOrEmpty(_codeValue) ? Visibility.Collapsed : Visibility.Visible;
         }
     }
 
@@ -103,9 +108,9 @@ public sealed class CardHeader : Grid
 
     void UpdateBadgeText()
     {
-        _badge.Text = _badgeValue;
-        _badge.Visibility = string.IsNullOrEmpty(_badge.Text) ? Visibility.Collapsed : Visibility.Visible;
-        _badgeHost.Visibility = string.IsNullOrEmpty(_badge.Text) ? Visibility.Collapsed : Visibility.Visible;
+        HudTypography.Apply(_badge, _badgeValue);
+        _badge.Visibility = string.IsNullOrEmpty(_badgeValue) ? Visibility.Collapsed : Visibility.Visible;
+        _badgeHost.Visibility = string.IsNullOrEmpty(_badgeValue) ? Visibility.Collapsed : Visibility.Visible;
     }
 
     public void ApplyStyle(StyleSettings style, double cornerRadius)

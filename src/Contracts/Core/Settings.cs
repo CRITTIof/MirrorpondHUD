@@ -59,12 +59,16 @@ public sealed class Settings
         Style.LineHeight = ClampLogged("Style.LineHeight", Style.LineHeight, 0, 120);
         Style.Markdown ??= new MarkdownStyleSettings();
         Style.Markdown.Normalize();
-        // 2.45.6：默认改为思源黑体（Noto Sans SC，OFL）。旧默认值“微软雅黑”必须迁移，
-        // 否则老配置会继续用有版权风险的字体；用户显式选择的其它字体保留。
+        // C7：默认字体改为 Maple Mono NF CN（等宽 + 中文，OFL）。两代旧默认值都要迁移：
+        // 微软雅黑（有版权风险）与思源黑体（C7 之前的默认）。用户显式选择的其它字体保留；
+        // 思源仍随包分发，但只在 Maple 资源加载失败时由 HudFont 当回退用，不再作为默认值。
         string font = Style.FontFamily?.Trim();
         bool legacyDefault = string.Equals(font, "Microsoft YaHei UI", StringComparison.OrdinalIgnoreCase)
-                             || string.Equals(font, "微软雅黑", StringComparison.OrdinalIgnoreCase);
-        Style.FontFamily = string.IsNullOrWhiteSpace(font) || legacyDefault ? "Noto Sans SC" : font;
+                             || string.Equals(font, "微软雅黑", StringComparison.OrdinalIgnoreCase)
+                             || string.Equals(font, "Noto Sans SC", StringComparison.OrdinalIgnoreCase)
+                             || string.Equals(font, "思源黑体", StringComparison.OrdinalIgnoreCase)
+                             || string.Equals(font, "Source Han Sans SC", StringComparison.OrdinalIgnoreCase);
+        Style.FontFamily = string.IsNullOrWhiteSpace(font) || legacyDefault ? "Maple Mono NF CN" : font;
         Style.OutlineThickness = ClampLogged("Style.OutlineThickness", Style.OutlineThickness, 0.2, 10);
         Style.FixedWidth = ClampLogged("Style.FixedWidth", Style.FixedWidth, 0, 4000);
         Style.ImageOpacity = ClampLogged("Style.ImageOpacity", Style.ImageOpacity, 0, 1);
@@ -692,7 +696,7 @@ public sealed class StyleSettings
 {
     /// <summary>Markdown 独立排版，不改变命令行原始输出与其它卡片的文字。</summary>
     public MarkdownStyleSettings Markdown = new();
-    public string FontFamily = "Noto Sans SC";
+    public string FontFamily = "Maple Mono NF CN";
     public double FontSize = 15;
     public bool Bold = false;
     /// <summary>文字颜色（7 位 #RRGGBB），默认白色；粒子聚字颜色跟随它。</summary>

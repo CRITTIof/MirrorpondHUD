@@ -23,4 +23,21 @@
 - 许可证：SIL Open Font License 1.1
 - 许可证文本：`assets/keycaps/OFL.txt`
 
-Lucide 与 ReiconFont 的字体文件只作为应用资源分发；修改 / 再分发时请保留对应许可证。
+## Maple Mono NF CN
+
+- 用途：默认界面字体（正文、设置页、卡片主文本）；混合排版的英文斜体由随包的 Italic 文件提供
+- 文件：`assets/fonts/MapleMono-NF-CN-Regular.ttf`、`assets/fonts/MapleMono-NF-CN-Italic.ttf`
+- 版本：7.900
+- 来源：https://github.com/subframe7536/maple-font
+- 许可证：SIL Open Font License 1.1
+- 许可证文本：`assets/fonts/OFL.txt`
+
+## Noto Sans SC
+
+- 用途：默认字体加载失败时的回退字体（不再作为默认值）
+- 文件：`assets/fonts/NotoSansSC-VF.ttf`
+- 来源：https://github.com/notofonts/noto-cjk
+- 许可证：SIL Open Font License 1.1
+- 许可证文本：`assets/fonts/OFL.txt`
+
+Lucide、ReiconFont、Maple Mono NF CN 与 Noto Sans SC 的字体文件只作为应用资源分发；修改 / 再分发时请保留对应许可证。

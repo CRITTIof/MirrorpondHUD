@@ -716,6 +716,8 @@ public sealed class TextCanvas : FrameworkElement
         public double Width;
         public RunKind Kind;
         public string Source;
+        /// <summary>拉丁字母 run：真斜体字形（Maple Mono NF CN Italic）；中文 / 数字 / 标点恒为 false。</summary>
+        public bool Italic;
         /// <summary>相对统一基线的额外垂直偏移：图标 / 键帽按「墨迹中心」对齐正文，而不是按字体基线。</summary>
         public double OffsetY;
     }
@@ -854,7 +856,7 @@ public sealed class TextCanvas : FrameworkElement
     /// <summary>正文数字的墨迹中心相对基线的偏移。</summary>
     double _refInkCenter;
 
-    TextRun CreateRun(string text, RunKind kind)
+    TextRun CreateRun(string text, RunKind kind, bool italic = false)
     {
         PerformanceProbe.TextRun();
         bool icon = kind == RunKind.Icon;
@@ -873,7 +875,7 @@ public sealed class TextCanvas : FrameworkElement
             text ?? "",
             CultureInfo.CurrentUICulture,
             FlowDirection.LeftToRight,
-            new Typeface(family, FontStyles.Normal, weight, FontStretches.Normal),
+            new Typeface(family, italic ? FontStyles.Italic : FontStyles.Normal, weight, FontStretches.Normal),
             size,
             _foreground ?? Brushes.White,
             null,
@@ -888,7 +890,8 @@ public sealed class TextCanvas : FrameworkElement
             Text = ft,
             Width = ft.WidthIncludingTrailingWhitespace,
             Kind = kind,
-            Source = text ?? ""
+            Source = text ?? "",
+            Italic = italic
         };
 
         if (kind == RunKind.Keycap || kind == RunKind.Icon)
@@ -983,12 +986,29 @@ public sealed class TextCanvas : FrameworkElement
                 : kind;
             if (i == line.Length || next != kind)
             {
-                result.Add(CreateRun(line.Substring(start, i - start), kind));
+                AppendRun(result, line.Substring(start, i - start), kind);
                 start = i;
                 kind = next;
             }
         }
         return result;
+    }
+
+    /// <summary>
+    /// 追加一个 run；正文 run 再按文字体系细分成“拉丁斜体 / 其余直立”。
+    /// 数字、标点、空格与中文都直立；键帽、图标、等宽数字 run 不参与拆分。
+    /// 斜体由文本本身推导，所以排版缓存的键（文本）不变，不需要为斜体新增缓存维度。
+    /// </summary>
+    void AppendRun(TextLine line, string text, RunKind kind)
+    {
+        if (kind != RunKind.Text)
+        {
+            line.Add(CreateRun(text, kind));
+            return;
+        }
+
+        foreach (var part in HudTypography.Split(text))
+            line.Add(CreateRun(part.Text, RunKind.Text, part.Italic));
     }
 
     /// <summary>T-8：这个位置上的字符是否属于前一个文本元素（不能作为 run 的起点）。</summary>
@@ -1300,8 +1320,8 @@ public sealed class TextCanvas : FrameworkElement
 
                 // 与 DrawRunWithHidden 同样的推进方式：横向范围用"前缀宽度差"估算，
                 // 误差由 <see cref="ParticleSamplePadding"/> 兜住。
-                double left = offset == 0 ? 0 : CreateRun(run.Source.Substring(0, offset), run.Kind).Width;
-                double right = CreateRun(run.Source.Substring(0, offset + length), run.Kind).Width;
+                double left = offset == 0 ? 0 : CreateRun(run.Source.Substring(0, offset), run.Kind, run.Italic).Width;
+                double right = CreateRun(run.Source.Substring(0, offset + length), run.Kind, run.Italic).Width;
                 if (right < left) right = left;
                 // 垂直方向直接用整行行盒：图标 / 描边 / 不同字体的下降部都包在里面。
                 rects.Add(new Rect(x + left, y, right - left, lineHeight));
@@ -1462,7 +1482,7 @@ public sealed class TextCanvas : FrameworkElement
     {
         if (length <= 0) return x;
 
-        TextRun piece = CreateRun(source.Substring(start, length), run.Kind);
+        TextRun piece = CreateRun(source.Substring(start, length), run.Kind, run.Italic);
         if (visible)
         {
             // 键帽 / 图标拆分后要按自己的墨迹中心重新对齐，沿用原 run 的 OffsetY 会上下偏。

@@ -70,3 +70,7 @@ samples/EndfieldCardStackWeb.zip
 # 本地代理备份与第三方网页调研快照，不随项目分发
 /AGENTS.md.backup.*
 /cp2077/
+
+# 仓库资产：嵌入字体随应用分发（samples/ 只留本地原件，仍整体忽略）
+!assets/fonts/
+!assets/fonts/*.ttf

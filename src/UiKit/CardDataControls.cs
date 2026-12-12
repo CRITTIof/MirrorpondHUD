@@ -48,6 +48,7 @@ public enum CardMetricTrend
 public sealed class CardBadge : Border, ICardFormControl
 {
     readonly TextBlock _text;
+    string _textValue = "";
     StyleSettings _style;
     CardBadgeTone _tone = CardBadgeTone.Neutral;
     // K-24：保存原始圆角。Tone setter 不能用已计算的 CornerRadius.TopLeft 回灌，
@@ -62,11 +63,11 @@ public sealed class CardBadge : Border, ICardFormControl
         VerticalAlignment = VerticalAlignment.Center;
         _text = new TextBlock
         {
-            Text = text ?? "",
             TextTrimming = TextTrimming.CharacterEllipsis,
             TextWrapping = TextWrapping.NoWrap,
             VerticalAlignment = VerticalAlignment.Center
         };
+        Text = text;
         Child = _text;
         _tone = tone;
         ApplyStyle(null, 4);
@@ -76,12 +77,13 @@ public sealed class CardBadge : Border, ICardFormControl
 
     public string Text
     {
-        get => _text.Text ?? "";
+        get => _textValue;
         set
         {
-            _text.Text = value ?? "";
+            _textValue = value ?? "";
+            HudTypography.Apply(_text, _textValue);
             var handler = TextChanged;
-            if (handler is not null) handler(_text.Text);
+            if (handler is not null) handler(_textValue);
         }
     }
 
@@ -97,7 +99,7 @@ public sealed class CardBadge : Border, ICardFormControl
 
     public void ApplyStyle(StyleSettings style, double cornerRadius)
     {
-        AutomationProperties.SetName(this, $"徽标 {_text.Text}");
+        AutomationProperties.SetName(this, $"徽标 {_textValue}");
         _style = style ?? new StyleSettings();
         _corner = cornerRadius;
         ThemeTokens tokens = ThemeResolver.Resolve(_style);
@@ -119,6 +121,7 @@ public sealed class CardTag : Border, ICardFormControl
 {
     readonly StackPanel _row;
     readonly TextBlock _text;
+    string _textValue = "";
     readonly TextBlock _remove;
     StyleSettings _style;
     CardBadgeTone _tone = CardBadgeTone.Neutral;
@@ -133,11 +136,11 @@ public sealed class CardTag : Border, ICardFormControl
         VerticalAlignment = VerticalAlignment.Center;
         _text = new TextBlock
         {
-            Text = text ?? "",
             TextTrimming = TextTrimming.CharacterEllipsis,
             TextWrapping = TextWrapping.NoWrap,
             VerticalAlignment = VerticalAlignment.Center
         };
+        Text = text;
         _remove = new TextBlock
         {
             Text = "×",
@@ -164,7 +167,12 @@ public sealed class CardTag : Border, ICardFormControl
 
     public string Text
     {
-        get => _text.Text ?? ""; set => _text.Text = value ?? "";
+        get => _textValue;
+        set
+        {
+            _textValue = value ?? "";
+            HudTypography.Apply(_text, _textValue);
+        }
     }
 
     public CardBadgeTone Tone
@@ -187,7 +195,7 @@ public sealed class CardTag : Border, ICardFormControl
 
     public void ApplyStyle(StyleSettings style, double cornerRadius)
     {
-        AutomationProperties.SetName(this, $"标签 {_text.Text}");
+        AutomationProperties.SetName(this, $"标签 {_textValue}");
         _style = style ?? new StyleSettings();
         _corner = cornerRadius;
         ThemeTokens tokens = ThemeResolver.Resolve(_style);
@@ -224,6 +232,11 @@ public sealed class CardMetricTile : Border, ICardFormControl
     double _cornerRadius = 8;
     CardBadgeTone _tone = CardBadgeTone.Accent;
     CardMetricTrend _trend = CardMetricTrend.None;
+    string _titleValue = "";
+    string _valueText = "";
+    string _unitValue = "";
+    string _captionValue = "";
+    string _deltaValue = "";
 
     public CardMetricTile(string title = null, string value = "0")
     {
@@ -232,12 +245,14 @@ public sealed class CardMetricTile : Border, ICardFormControl
         MinWidth = 96;
 
         _icon = new TextBlock { Margin = new Thickness(0, 0, 5, 0), VerticalAlignment = VerticalAlignment.Center };
-        _title = new TextBlock { Text = title ?? "", VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
+        _title = new TextBlock { VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
+        Title = title;
         var titleRow = new StackPanel { Orientation = Orientation.Horizontal };
         titleRow.Children.Add(_icon);
         titleRow.Children.Add(_title);
 
-        _value = new TextBlock { Text = value ?? "0", VerticalAlignment = VerticalAlignment.Bottom };
+        _value = new TextBlock { VerticalAlignment = VerticalAlignment.Bottom };
+        Value = value ?? "0";
         _unit = new TextBlock { Margin = new Thickness(4, 0, 0, 1), VerticalAlignment = VerticalAlignment.Bottom };
         var valueRow = new StackPanel { Orientation = Orientation.Horizontal };
         valueRow.Children.Add(_value);
@@ -260,29 +275,34 @@ public sealed class CardMetricTile : Border, ICardFormControl
 
     public string Title
     {
-        get => _title.Text ?? ""; set => _title.Text = value ?? "";
+        get => _titleValue;
+        set { _titleValue = value ?? ""; HudTypography.Apply(_title, _titleValue); }
     }
 
     public string Value
     {
-        get => _value.Text ?? ""; set => _value.Text = value ?? "";
+        get => _valueText;
+        set { _valueText = value ?? ""; HudTypography.Apply(_value, _valueText); }
     }
 
     public string Unit
     {
-        get => _unit.Text ?? ""; set => _unit.Text = value ?? "";
+        get => _unitValue;
+        set { _unitValue = value ?? ""; HudTypography.Apply(_unit, _unitValue); }
     }
 
     public string Caption
     {
-        get => _caption.Text ?? ""; set => _caption.Text = value ?? "";
+        get => _captionValue;
+        set { _captionValue = value ?? ""; HudTypography.Apply(_caption, _captionValue); }
     }
 
     public string Delta
     {
-        get => _delta.Text ?? "";
+        get => _deltaValue;
         // K-23：Delta 赋值后必须重算趋势标记，否则 SetValue 每帧刷新会把 ▲/▼ 吃掉。
-        set { _delta.Text = value ?? ""; UpdateTrend(); }
+        // 排版接入后文本在 Inlines 里，不能再用 _delta.Text 读回来，所以用字段保存原文。
+        set { _deltaValue = value ?? ""; UpdateTrend(); }
     }
 
     public string Icon
@@ -369,7 +389,9 @@ public sealed class CardMetricTile : Border, ICardFormControl
             case CardMetricTrend.Flat: marker = "■ "; color = tokens.Muted; break;
             default: marker = ""; color = tokens.Muted; break;
         }
-        _delta.Text = marker + (_delta.Text ?? "").TrimStart('▲', '▼', '■', ' ');
+        _deltaValue = marker + _deltaValue.TrimStart('▲', '▼', '■', ' ');
+        // 趋势标记是符号，数字与单位仍按脚本规则直立，不整块转斜体。
+        HudTypography.Apply(_delta, _deltaValue);
         _delta.Foreground = CardPalette.Brush(color);
         _delta.Tag = foreground;
     }
@@ -985,13 +1007,13 @@ public sealed class CardTable : Grid, ICardFormControl
 
         _emptyText = new TextBlock
         {
-            Text = _emptyTextValue,
             TextAlignment = TextAlignment.Center,
             TextWrapping = TextWrapping.Wrap,
             HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center,
             Margin = new Thickness(16, 12, 16, 12)
         };
+        HudTypography.Apply(_emptyText, _emptyTextValue);
         _emptyHost = new Border { Child = _emptyText, IsHitTestVisible = false, Visibility = Visibility.Collapsed };
         SetRow(_emptyHost, 1);
         Children.Add(_emptyHost);
@@ -1069,7 +1091,7 @@ public sealed class CardTable : Grid, ICardFormControl
         set
         {
             _emptyTextValue = value ?? "";
-            _emptyText.Text = _emptyTextValue;
+            HudTypography.Apply(_emptyText, _emptyTextValue);
         }
     }
 
@@ -1237,7 +1259,6 @@ public sealed class CardTable : Grid, ICardFormControl
 
             var text = new TextBlock
             {
-                Text = label,
                 TextTrimming = TextTrimming.CharacterEllipsis,
                 TextWrapping = TextWrapping.NoWrap,
                 VerticalAlignment = VerticalAlignment.Center,
@@ -1246,6 +1267,7 @@ public sealed class CardTable : Grid, ICardFormControl
                 FontSize = Math.Max(9, (_style is null ? 13 : _style.FontSize) - 2),
                 Foreground = CardPalette.Brush(_tokens.Muted)
             };
+            HudTypography.Apply(text, label);
             var host = new Border
             {
                 Child = text,
@@ -1287,7 +1309,7 @@ public sealed class CardTable : Grid, ICardFormControl
     {
         int count = _view is null ? 0 : _view.Count;
         _emptyHost.Visibility = count == 0 ? Visibility.Visible : Visibility.Collapsed;
-        if (_view is not null && count == 0) _emptyText.Text = _emptyTextValue;
+        if (_view is not null && count == 0) HudTypography.Apply(_emptyText, _emptyTextValue);
     }
 
     void RaiseActivated()
@@ -1324,7 +1346,6 @@ public sealed class CardTable : Grid, ICardFormControl
                 grid.ColumnDefinitions.Add(new ColumnDefinition { Width = table.ColumnWidth(i) });
                 var cell = new TextBlock
                 {
-                    Text = table.CellText(item, i),
                     TextTrimming = TextTrimming.CharacterEllipsis,
                     TextWrapping = TextWrapping.NoWrap,
                     VerticalAlignment = VerticalAlignment.Center,
@@ -1334,6 +1355,7 @@ public sealed class CardTable : Grid, ICardFormControl
                             ? HorizontalAlignment.Right
                             : HorizontalAlignment.Left
                 };
+                HudTypography.Apply(cell, table.CellText(item, i));
                 Grid.SetColumn(cell, i);
                 grid.Children.Add(cell);
             }
