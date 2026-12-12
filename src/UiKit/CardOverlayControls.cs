@@ -622,6 +622,14 @@ public class CardPopover : Popup
 
     void FadeIn()
     {
+        // C15：减少动效 / 动效档位=无 / 截图静音时直接落终态，别再"淡入"。
+        if (!UiKitMotion.Play)
+        {
+            StopFade();
+            _border.Opacity = 1;
+            return;
+        }
+
         _border.Opacity = 0;
         var fade = new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(120))
         {
@@ -1203,6 +1211,14 @@ public sealed class CardToast : Border
         if (_closed || _dismissing) return;
 
         _dismissing = true;
+        if (!UiKitMotion.Play)
+        {
+            // 同样一句话：不能关掉的动效不是"可关"，是漏开关。
+            _dismissing = false;
+            Cleanup();
+            return;
+        }
+
         var fade = new DoubleAnimation(1, 0, TimeSpan.FromMilliseconds(160))
         {
             EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseIn }

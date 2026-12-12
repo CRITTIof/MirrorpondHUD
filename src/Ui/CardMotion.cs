@@ -21,6 +21,7 @@ internal static class CardMotion
     static bool _overallMotion = true;
     static string _slide = "None";
     static bool _edgeWipe;
+    static bool _settingsPageMotion = true;
 
     /// <summary>
     /// 截图 / --selftest 等离屏模式会关闭；正常运行时由设置里的「减少动效」控制。
@@ -48,6 +49,22 @@ internal static class CardMotion
 
     /// <summary>2.48.2：边缘条专属的擦入出场；必须同时开着边缘条与卡片动效。</summary>
     public static bool EdgeWipeEnabled => Enabled && _edgeWipe;
+
+    /// <summary>
+    /// 设置窗动效是否可用（C15）：额外受「设置窗动效」开关约束，
+    /// 但「减少动效 / 动效档位=无」依然一票否决——无障碍偏好优先于任何局部开关。
+    /// </summary>
+    public static bool SettingsPageMotion => ResolveSettingsPageMotion(_settingsPageMotion, _profile, !_userEnabled, _captureDisabled);
+
+    /// <summary>
+    /// 设置窗动效的纯判定：设置窗开关 + 减少动效 + 动效档位 + 截图静音。
+    /// 抽成纯函数是为了让自检 / 单测能直接验口径——<see cref="Enabled"/> 在
+    /// <c>--selftest</c> 下恒被截图静音，拿它无法区分「用户关了」和「离屏静音」。
+    /// 设置窗与卡片共用这一条判断，不再各自解释一遍空档位。
+    /// </summary>
+    public static bool ResolveSettingsPageMotion(bool settingsPageMotion, string profile, bool reduceMotion, bool captureSuppressed)
+        => settingsPageMotion && !reduceMotion && !captureSuppressed
+           && Settings.NormalizeMotionProfile(profile) != "Off";
 
     public static int EdgeWipeDurationMs
     {
@@ -149,12 +166,18 @@ internal static class CardMotion
     public static void ApplySettings(Settings settings)
     {
         MirrorpondHUD.Ui.Controls.CliCaretLayer.MotionAllowed = () => Enabled;
+        // C15：UiKit 里新增的动效（按钮换色 / 弹窗入场 / 进度条过渡）共用同一条闸门，
+        // 仍然是「减少动效 / 档位=无 / 截图静音」一票否决，不新增设置项之外的旁路。
+        MirrorpondHUD.Ui.Controls.UiKitMotion.Allowed = () => Enabled;
         _userEnabled = settings is null || !settings.Behavior.ReduceMotion;
         _profile = settings is null ? "Current" : Settings.NormalizeMotionProfile(settings.Style.MotionProfile);
         _loopMotion = settings is not null && settings.Style.LoopEffect != "None";
         _overallMotion = settings is null || settings.Behavior.OverallMotion;
         _slide = settings is null ? "None" : Settings.NormalizeCardSlide(settings.Behavior.CardSlide);
         _edgeWipe = settings is not null && settings.Style.EdgeBar && settings.Style.EdgeBarWipe;
+        // 只存用户开关原值；减少动效 / 空档位 / 截图静音由 ResolveSettingsPageMotion 统一否决。
+        _settingsPageMotion = settings is null || settings.Behavior.SettingsPageMotion;
+        SettingsMotion.SyncSettingsPageMotion(_settingsPageMotion);
     }
 
     /// <summary>三档 ease-out；Cut 用线性，接近工业界面的“直接切入”。</summary>

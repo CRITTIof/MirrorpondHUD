@@ -6,6 +6,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Markup;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using MirrorpondHUD.Core;
 
 namespace MirrorpondHUD.Ui.Controls;
@@ -317,9 +318,43 @@ internal sealed class HudDialogWindow : Window
         _panel.DragRequested = DragByTitle;
         Content = _panel;
 
-        Loaded += (s, e) => _panel.FocusPrimary();
+        Loaded += (s, e) =>
+        {
+            PlayEntrance();
+            _panel.FocusPrimary();
+        };
         PreviewKeyDown += OnPreviewKeyDown;
         Closing += OnClosing;
+    }
+
+    /// <summary>
+    /// 弹窗入场：120ms 淡入 + 6px 上浮（C1/M2，见 docs/design/motion-audit-动效盘点.md §5）。
+    /// 只动面板的 Opacity 与 RenderTransform：不缩放窗口、不改 SizeToContent，也不做整窗透明，
+    /// 避免每帧重合成带透明层的整扇窗（P2-02 已为此删除设置窗整窗淡入）。
+    /// 退场仍是瞬时：弹窗挡路，关闭不该让用户等一段动画。
+    /// </summary>
+    void PlayEntrance()
+    {
+        if (!UiKitMotion.Play) return;
+
+        var offset = new TranslateTransform(0, UiKitMotion.RevealOffset);
+        _panel.RenderTransform = offset;
+        // 先把基础值写到终态，再用 FillBehavior=Stop 的动画从起点走来，结束时自动落回终态。
+        _panel.Opacity = 1;
+        offset.Y = 0;
+
+        _panel.BeginAnimation(UIElement.OpacityProperty,
+            new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(UiKitMotion.RevealMs))
+            {
+                EasingFunction = UiKitMotion.Ease,
+                FillBehavior = FillBehavior.Stop
+            });
+        offset.BeginAnimation(TranslateTransform.YProperty,
+            new DoubleAnimation(UiKitMotion.RevealOffset, 0, TimeSpan.FromMilliseconds(UiKitMotion.RevealMs))
+            {
+                EasingFunction = UiKitMotion.Ease,
+                FillBehavior = FillBehavior.Stop
+            });
     }
 
     /// <summary>

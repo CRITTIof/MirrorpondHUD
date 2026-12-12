@@ -276,6 +276,15 @@ public sealed class CardStatus : Grid, IDisposable
 
     void OnSpinTick(object sender, EventArgs e)
     {
+        // C15：转圈是独立动效，减少动效 / 档位=无 时必须能停下来——
+        // 停下来也仍有文字说明在忙，不靠动效传达状态（设计 §15.5）。
+        if (!UiKitMotion.Play)
+        {
+            StopTimer();
+            _icon.Text = Spin[0];
+            return;
+        }
+
         _frame = (_frame + 1) % Spin.Length;
         _icon.Text = Spin[_frame];
     }
@@ -284,6 +293,13 @@ public sealed class CardStatus : Grid, IDisposable
     void ResumeSpinIfNeeded()
     {
         if (_disposed || !_busy || !IsVisible) return;
+        if (!UiKitMotion.Play)
+        {
+            // 不允许动效时不建这份 11Hz 的 UI 定时器负担。
+            _icon.Text = Spin[0];
+            return;
+        }
+
         DispatcherTimer timer = _timer;
         if (timer is not null && !timer.IsEnabled) timer.Start();
     }

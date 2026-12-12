@@ -3,6 +3,7 @@ using System.Reflection;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using MirrorpondHUD.Core;
 
 namespace MirrorpondHUD.Ui.Controls;
@@ -94,6 +95,18 @@ internal static class CardMeterShapeParser
 /// </summary>
 public sealed class CardProgressBar : Grid
 {
+    /// <summary>
+    /// 正在显示的进度（0–1）：<see cref="Value"/> 是目标值，这里是动画当前值。
+    /// 动画由 WPF 的动画时钟推进——不建 DispatcherTimer，也不在 UI 线程写逐帧循环
+    /// （AGENTS §6.3 / motion-audit §6）。
+    /// 必须是可动画的普通依赖属性：RegisterReadOnly 注册出来的属性带
+    /// IsAnimationProhibited，BeginAnimation 会直接抛 ArgumentException（自检踩过）。
+    /// 对外只暴露 getter，写入仍由本类独占。
+    /// </summary>
+    public static readonly DependencyProperty DisplayValueProperty = DependencyProperty.Register(
+        "DisplayValue", typeof(double), typeof(CardProgressBar),
+        new FrameworkPropertyMetadata(0.0, OnDisplayValueChanged));
+
     readonly CardSegmentBar _segment;
     readonly Grid _legacy;
     readonly Border _track;
@@ -145,8 +158,7 @@ public sealed class CardProgressBar : Grid
             double next = Math.Max(0, Math.Min(1, value));
             if (Math.Abs(_value - next) < 1e-9) return;
             _value = next;
-            _segment.Value = next;
-            UpdateFillWidth();
+            AnimateTo(next);
         }
     }
 
@@ -299,5 +311,47 @@ public sealed class CardProgressBar : Grid
         _fill.CornerRadius = new CornerRadius(radius);
     }
 
-    void UpdateFillWidth() => _fill.Width = Math.Max(0, _track.ActualWidth * _value);
+    /// <summary>动画当前值（0–1）。DP 可动画，对外只暴露 getter。</summary>
+    double DisplayValue => (double)GetValue(DisplayValueProperty);
+
+    /// <summary>
+    /// 把显示值推到 <paramref name="target"/>：允许动效时 200ms 过渡，否则直接落值。
+    /// 未加载 / 不可见（卡片折叠、离屏、降载）一律直接落值——那些帧本来就不会被人看到，
+    /// 启动动画只会在恢复可见时补播一段"迟到的进度"。
+    /// </summary>
+    void AnimateTo(double target)
+    {
+        bool animate = UiKitMotion.Play && IsLoaded && IsVisible && ActualWidth > 0;
+        if (!animate)
+        {
+            BeginAnimation(DisplayValueProperty, null);
+            SetValue(DisplayValueProperty, target);
+            return;
+        }
+
+        double from = DisplayValue;
+        SetValue(DisplayValueProperty, target);
+        if (Math.Abs(from - target) < 1e-9) return;
+
+        BeginAnimation(DisplayValueProperty,
+            new DoubleAnimation(from, target, TimeSpan.FromMilliseconds(UiKitMotion.MeterMs))
+            {
+                EasingFunction = UiKitMotion.Ease,
+                FillBehavior = FillBehavior.Stop
+            });
+    }
+
+    static void OnDisplayValueChanged(DependencyObject d, DependencyPropertyChangedEventArgs e) =>
+        ((CardProgressBar)d).ApplyDisplay((double)e.NewValue);
+
+    /// <summary>把显示值落到两种形态的元素上（分段条 / 连续条共用一份进度）。</summary>
+    void ApplyDisplay(double value)
+    {
+        _segment.Value = value;
+        UpdateFillWidth(value);
+    }
+
+    void UpdateFillWidth() => UpdateFillWidth(DisplayValue);
+
+    void UpdateFillWidth(double value) => _fill.Width = Math.Max(0, _track.ActualWidth * value);
 }

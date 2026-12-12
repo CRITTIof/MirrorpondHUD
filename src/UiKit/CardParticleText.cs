@@ -191,6 +191,17 @@ public sealed class CardParticleText : FrameworkElement
         Log.Debug($"粒子聚字本轮结束: {reason}（淡出 {FadeMs:0}ms）");
         Settled?.Invoke();
 
+        // C15：动效被关掉时不做淡出，直接收尾，避免留下一个"关不掉的余韵"。
+        if (!UiKitMotion.Play)
+        {
+            _fading = false;
+            _playing = false;
+            Visibility = Visibility.Hidden;
+            BeginAnimation(OpacityProperty, null);
+            Opacity = 1;
+            return;
+        }
+
         var fade = new DoubleAnimation(Opacity, 0, TimeSpan.FromMilliseconds(FadeMs))
         {
             FillBehavior = FillBehavior.Stop

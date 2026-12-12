@@ -73,6 +73,12 @@ internal static class SettingsMotion
     static bool _reduceMotion;
 
     /// <summary>
+    /// 「设置窗动效」开关（C15）：只静音设置窗，不影响卡片。
+    /// 默认 true；「减少动效」与动效档位「无」在 <see cref="CardMotion.SettingsPageMotion"/> 里已经否决。
+    /// </summary>
+    static bool _settingsPageMotion = true;
+
+    /// <summary>
     /// 退场动画的作废令牌：淡出途中窗口被重新打开（Show）时，
     /// 旧的 Completed 回调必须放弃隐藏，否则刚打开的窗口会立刻被藏掉。
     /// </summary>
@@ -81,9 +87,18 @@ internal static class SettingsMotion
     /// <summary>设置树里的「减少动效」变化时同步一次（LoadUi / 应用设置后调用）。</summary>
     public static void SyncReduceMotion(bool reduce) => _reduceMotion = reduce;
 
-    /// <summary>动效是否可用：截图 / 减少动效 / 系统动画开关，任意一项关闭即直接到终态。</summary>
+    /// <summary>设置树里的「设置窗动效」变化时同步一次（动效分区重算 / 应用设置后调用）。</summary>
+    public static void SyncSettingsPageMotion(bool enabled) => _settingsPageMotion = enabled;
+
+    /// <summary>
+    /// 动效是否可用：截图 / 减少动效 / 设置窗动效 / 系统动画开关，任意一项关闭即直接到终态。
+    /// 设置窗自己不再判断动效档位：分区把「档位=无」折进 <see cref="SyncSettingsPageMotion"/> 的入参，
+    /// 保证「设置窗看到的开关状态」与「实际是否播放」是同一条判定。
+    /// </summary>
     public static bool Enabled =>
-        !CardMotion.SuppressedForCapture && !_reduceMotion && SystemParameters.ClientAreaAnimation;
+        SystemParameters.ClientAreaAnimation
+        && CardMotion.ResolveSettingsPageMotion(_settingsPageMotion, CardMotion.Profile,
+            _reduceMotion, CardMotion.SuppressedForCapture);
 
     static QuadraticEase CreateEase()
     {

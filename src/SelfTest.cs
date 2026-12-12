@@ -572,6 +572,20 @@ internal static class SelfTest
                     && Settings.NormalizeCardSlide("follow") == "Follow"
                     && Settings.NormalizeCardSlide("跟随对齐") == "Follow"
                     && CardMotion.SlideDirection == "Right";
+
+            // C15 / J3-W1a：设置窗动效有独立开关。判定抽成纯函数，四类否决各自可证：
+            // 用户关、减少动效、档位「无」、离屏静音。--selftest 自己也被截图静音，所以
+            // 这里不读 CardMotion.Enabled，直接验纯判定的口径。
+            bool pageMotionOk = CardMotion.ResolveSettingsPageMotion(true, "Current", false, false)
+                             && CardMotion.ResolveSettingsPageMotion(true, "Cut", false, false)
+                             && !CardMotion.ResolveSettingsPageMotion(false, "Current", false, false)
+                             && !CardMotion.ResolveSettingsPageMotion(true, "Current", true, false)
+                             && !CardMotion.ResolveSettingsPageMotion(true, "Off", false, false)
+                             && !CardMotion.ResolveSettingsPageMotion(true, "Current", false, true);
+            var pageMotionOff = new Settings();
+            pageMotionOff.Behavior.SettingsPageMotion = false;
+            CardMotion.ApplySettings(pageMotionOff);
+            motionOk = motionOk && pageMotionOk && !CardMotion.SettingsPageMotion;
             CardMotion.ApplySettings(new Settings());
 
             // 2.41.0：主题预览底色非法值回落到默认深蓝，不能把整份设置带坏。

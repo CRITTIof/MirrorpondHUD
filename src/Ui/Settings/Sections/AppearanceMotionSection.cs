@@ -46,6 +46,7 @@ internal sealed class AppearanceMotionSection : SettingsSectionBase, ISettingsSe
     CardToggle _intro;
     CardFormRow _introRow;
     CardToggle _reduceMotion;
+    CardToggle _settingsPageMotion;
     CardToggle _overallMotion;
     ComboBox _cardSlide;
 
@@ -134,6 +135,14 @@ internal sealed class AppearanceMotionSection : SettingsSectionBase, ISettingsSe
         _reduceMotion.Checked += (sender, e) => ReduceMotionChanged();
         _reduceMotion.Unchecked += (sender, e) => ReduceMotionChanged();
         SettingsSectionControls.AddWholeRow(form, _reduceMotion, new Thickness(0, 0, 0, 8));
+
+        // C15：设置窗自己的动效（导航滑块 / 切页位移 / 分区展开 / 状态行淡入 / 换肤起伏 / 关窗淡出）
+        // 原来只能靠「减少动效」连卡片一起关。这里给它一条独立开关，默认开 = 与迁移前一致。
+        _settingsPageMotion = SettingsSectionControls.HostToggle("设置窗动效");
+        _settingsPageMotion.ToolTip = "只影响这个设置窗口；卡片的呼出与数值动效由「减少动效」和「动效档位」决定";
+        _settingsPageMotion.Checked += (sender, e) => SettingsPageMotionChanged();
+        _settingsPageMotion.Unchecked += (sender, e) => SettingsPageMotionChanged();
+        SettingsSectionControls.AddWholeRow(form, _settingsPageMotion, new Thickness(0, 0, 0, 8));
 
         _overallMotion = SettingsSectionControls.HostToggle("显示和隐藏全部时播放整体动效");
         _overallMotion.Checked += (sender, e) => WriteBehaviorFlags();
@@ -508,6 +517,18 @@ internal sealed class AppearanceMotionSection : SettingsSectionBase, ISettingsSe
         ApplyMotionState();
     }
 
+    void SettingsPageMotionChanged()
+    {
+        if (_syncing) return;
+        BehaviorSettings behavior = _context?.Settings?.Behavior;
+        if (behavior is null) return;
+
+        behavior.SettingsPageMotion = _settingsPageMotion?.IsChecked == true;
+        // 走 AppearanceChanged 与其它外观项一致；实际静音由 ApplyMotionState 现算一次同步给 SettingsMotion。
+        _context.AppearanceChanged?.Invoke();
+        ApplyMotionState();
+    }
+
     void ReduceMotionChanged()
     {
         if (_syncing) return;
@@ -727,6 +748,16 @@ internal sealed class AppearanceMotionSection : SettingsSectionBase, ISettingsSe
         _cardSlide.IsEnabled = motionUsable;
         _textEffect.IsEnabled = motionUsable;
 
+        // 设置窗动效：与卡片动效同一套否决条件（减少动效 / 档位=无），再叠自己的开关。
+        // 现算一次同步给 SettingsMotion，保证「开关灰掉的时机」和「真的不播」是同一个判断。
+        if (_settingsPageMotion is not null)
+        {
+            _settingsPageMotion.IsEnabled = motionUsable;
+            // 只同步用户原值：减少动效 / 空档位由 SettingsMotion 的纯判定统一否决，
+            // 免得「灰掉的时机」和「真的不播」各写一份判断后慢慢分叉。
+            SettingsMotion.SyncSettingsPageMotion(_settingsPageMotion.IsChecked == true);
+        }
+
         ApplyTextEffectState();
         ApplyLoopState();
     }
@@ -779,6 +810,7 @@ internal sealed class AppearanceMotionSection : SettingsSectionBase, ISettingsSe
             SetNumberRow(_dataDurationNumber, behavior.DataMeterDurationMs);
             _intro.IsChecked = behavior.IntroEnabled;
             _reduceMotion.IsChecked = behavior.ReduceMotion;
+            _settingsPageMotion.IsChecked = behavior.SettingsPageMotion;
             _overallMotion.IsChecked = behavior.OverallMotion;
             _cardSlide.SelectedIndex = CardSlideIndex(behavior.CardSlide);
             _textEffect.SelectedIndex = TextEffectIndex(style.TextEffect);

@@ -5,6 +5,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Markup;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using MirrorpondHUD.Core;
 
 namespace MirrorpondHUD.Ui.Controls;
@@ -34,6 +35,14 @@ public enum CardButtonTone
 public class CardButton : Button
 {
     const double ModernRadius = 4;
+
+    /// <summary>
+    /// 实心底形的活画刷：悬停 / 按下只改它的 Color（140ms 过渡，见 <see cref="UiKitMotion"/>），
+    /// WPF 据此重合成一块区域，不需要每帧重画几何、也不需要 Storyboard。
+    /// 只用于新模板（<see cref="_modern"/>）；旧模板的颜色由模板触发器负责，保持 2.34 观感。
+    /// </summary>
+    readonly SolidColorBrush _liveFill = new();
+    bool _liveFillReady;
 
     public CardButton(string text, CardButtonTone tone)
     {
@@ -178,6 +187,9 @@ public class CardButton : Button
         Background = CardPalette.Brush(_baseFill);
         BorderBrush = Brushes.Transparent;
         BorderThickness = new Thickness(0);
+
+        // 换肤 / 改选中态：颜色本身变了，直接落值，不从旧色播一段过渡（否则像在“错误地动画换肤”）。
+        SyncFill(animate: false);
     }
 
     /// <summary>2.34 旧观感：透明 / 淡色底 + 1px 描边，主 / 危险只染描边与文字。</summary>
@@ -247,8 +259,7 @@ public class CardButton : Button
             {
                 bool cut = _cut && (_active || Tone == CardButtonTone.Primary);
                 Geometry shape = BuildShape(new Rect(0, 0, w, h), cut);
-                Color fill = IsPressed ? _pressFill : IsMouseOver ? _hoverFill : _baseFill;
-                dc.DrawGeometry(CardPalette.Brush(fill), null, shape);
+                dc.DrawGeometry(_liveFill, null, shape);
 
                 if (IsKeyboardFocused)
                 {
@@ -309,25 +320,57 @@ public class CardButton : Button
     protected override void OnMouseEnter(MouseEventArgs e)
     {
         base.OnMouseEnter(e);
-        InvalidateVisual();
+        SyncFill(animate: true);
     }
 
     protected override void OnMouseLeave(MouseEventArgs e)
     {
         base.OnMouseLeave(e);
-        InvalidateVisual();
+        SyncFill(animate: true);
     }
 
     protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e)
     {
         base.OnMouseLeftButtonDown(e);
-        InvalidateVisual();
+        // 按下优先于悬停，且只要 1 帧的“加深”也要看得见：同样走 140ms，从悬停色接上。
+        SyncFill(animate: true);
     }
 
     protected override void OnMouseLeftButtonUp(MouseButtonEventArgs e)
     {
         base.OnMouseLeftButtonUp(e);
-        InvalidateVisual();
+        SyncFill(animate: true);
+    }
+
+    /// <summary>
+    /// 把底层画刷推到当前状态色。允许动效时从「当前看得见的颜色」过渡到目标色，
+    /// 这样快速移入移出不会跳帧；不允许（减少动效 / Off 档 / 截图）时直接落值。
+    /// </summary>
+    void SyncFill(bool animate)
+    {
+        if (!_modern) return;
+
+        Color target = IsPressed ? _pressFill : IsMouseOver ? _hoverFill : _baseFill;
+        if (!animate || !_liveFillReady || !UiKitMotion.Play)
+        {
+            _liveFill.BeginAnimation(SolidColorBrush.ColorProperty, null);
+            _liveFill.Color = target;
+            _liveFillReady = true;
+            InvalidateVisual();
+            return;
+        }
+
+        Color from = _liveFill.Color;
+        // 先写基础值：FillBehavior=Stop 的动画结束后会自动落回这里，不会停在中间帧。
+        _liveFill.Color = target;
+        if (from == target) return;
+
+        _liveFill.BeginAnimation(SolidColorBrush.ColorProperty,
+            new ColorAnimation(from, target, TimeSpan.FromMilliseconds(UiKitMotion.FastMs))
+            {
+                EasingFunction = UiKitMotion.Ease,
+                FillBehavior = FillBehavior.Stop
+            });
     }
 
     protected override void OnGotKeyboardFocus(KeyboardFocusChangedEventArgs e)

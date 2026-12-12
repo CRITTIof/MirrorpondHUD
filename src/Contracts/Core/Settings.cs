@@ -1437,6 +1437,12 @@ public sealed class CardSettings
     /// <summary>C23 每卡可见高度覆盖（DIP，不含投影留白）；0 = 未覆盖。仅在关闭全局设定时生效。</summary>
     public double HeightOverride = 0;
 
+    /// <summary>
+    /// C6.2 自由布局位置；null = 尚未播种（首次进入自由布局时按当前窗口位置记录）。
+    /// 与布局方式解耦：切到纵向 / 横向时保留不清空，切回自由布局按记录位置重放（设计 D6）。
+    /// </summary>
+    public CardPlacement Placement = null;
+
     /// <summary>内容模板；空 = 使用卡片自带的默认内容。</summary>
     public string Content = "";
 
