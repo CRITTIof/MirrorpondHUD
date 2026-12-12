@@ -215,6 +215,18 @@ public static class ConfigStore
             if (localizedBackupFailed) brokenBackupFailed = true;
         }
 
+        // 外观包启动重放（外观包三层 Schema §5.4）：AppearanceId 指向内置包时把视觉字段写回包快照。
+        // 位置必须在 Normalize 之后（重放值本身要参与钳制）、落盘闸门之前（否则每次启动重复重放，
+        // 日志里会一直刷同一条 Info）。只读（更高版本）与未来版本不重放，避免在内存里改一份不许保存的树。
+        try
+        {
+            if (!LastLoadReadOnly && !future && AppearanceStartup.Reapply(settings).Count > 0) migrated = true;
+        }
+        catch (Exception ex)
+        {
+            Log.Warn($"外观包启动重放失败，本次按原样加载: {ex.Message}");
+        }
+
         // 损坏恢复后立刻落盘，避免每次启动重复处理。
         // 从 .bak 恢复时不要再把损坏的主文件复制回 .bak。
         // 但「损坏现场备份失败」时必须中止：没有备份就不允许用默认值覆盖原文件（P1-2）。

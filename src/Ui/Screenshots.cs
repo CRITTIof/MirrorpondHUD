@@ -647,7 +647,11 @@ public static class Screenshots
             // 外部提示固定中性黑白；内部样张读取当前设置页外观包与明暗。
             bool dark = !light;
             SettingsTheme.Apply(dark);
-            SettingsAppearanceRuntime.Apply(SettingsAppearanceCatalog.Find(ConfigStore.Load().Behavior.SettingsAppearanceId), dark, null);
+            // §5.4：截图必须拍到「用户重启后看到的」外观，所以和启动链走同一步重放；
+            // 少了它，手改过的字段会让样张与真实弹窗不一致（截图是验收基线）。
+            Settings settings = ConfigStore.Load();
+            AppearanceStartup.Reapply(settings);
+            SettingsAppearanceRuntime.Apply(SettingsAppearanceCatalog.Find(settings.Behavior.SettingsAppearanceId), dark, null);
             StyleSettings style = SettingsEditorTheme.Create();
 
             var column = new StackPanel { Width = HudDialog.DefaultWidth };
@@ -771,7 +775,9 @@ public static class Screenshots
         try
         {
             SettingsTheme.Apply(true);
-            SettingsAppearanceRuntime.Apply(SettingsAppearanceCatalog.Find(ConfigStore.Load().Behavior.SettingsAppearanceId), true, null);
+            Settings settings = ConfigStore.Load();
+            AppearanceStartup.Reapply(settings);
+            SettingsAppearanceRuntime.Apply(SettingsAppearanceCatalog.Find(settings.Behavior.SettingsAppearanceId), true, null);
             var row = new StackPanel { Orientation = Orientation.Horizontal };
             row.Children.Add(PickerSample("暗色 · 设置窗内", true, "#2F6FEB"));
             row.Children.Add(PickerSample("明亮 · 设置窗外", false, "#B7A400"));

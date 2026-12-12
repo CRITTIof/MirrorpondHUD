@@ -1,0 +1,74 @@
+{
+  "schema": 1,
+  "name": "现代",
+  "author": "MirrorpondHUD",
+  "description": "现代包主题层：白底近黑字、Apple 连续曲率（22）、网格底纹 0.35；无信号色、无分段进度、无铭牌编号。",
+  "appearance": {
+    "colors": {
+      "foreground": "#1D1D1F",
+      "background": "#FFFFFF",
+      "backgroundOpacity": 0.72,
+      "accent": "#1D1D1F",
+      "danger": "#D70015",
+      "success": "#34C759",
+      "warning": "#FF9500",
+      "muted": "#8C1D1D1F",
+      "border": "#1A1D1D1F",
+      "panel": "#0A1D1D1F",
+      "scrollbar": "#2E1D1D1F",
+      "scrollbarHot": "#521D1D1F"
+    },
+    "typography": {
+      "fontFamily": "Maple Mono NF CN",
+      "fontSize": 15,
+      "bold": false,
+      "iconScale": 1.1,
+      "lineHeight": 0,
+      "textAlign": "Left"
+    },
+    "shape": {
+      "cornerRadius": 22,
+      "padding": 16,
+      "shadow": true,
+      "progressShape": "Round",
+      "ringShape": "Round"
+    },
+    "outline": {
+      "enabled": false,
+      "color": "#000000",
+      "thickness": 1.2
+    },
+    "cliPanel": {
+      "maxWidth": 460,
+      "maxHeight": 420,
+      "entryMaxHeight": 140,
+      "maxEntries": 12
+    },
+    "industrial": {
+      "monoReadouts": false,
+      "decoration": "Grid",
+      "decorationDensity": 0.35,
+      "contourLevels": 12,
+      "contourEvening": 0.72,
+      "contourRelief": 1,
+      "contourSmooth": 2,
+      "contourMinLoopArea": 26
+    },
+    "motion": {
+      "profile": "Current",
+      "textEffect": "None",
+      "textParticleSize": 2.2,
+      "textParticleCount": 900,
+      "textParticleSpeed": 1.0,
+      "textParticleNearest": true,
+      "textParticleGeometry": false,
+      "effect": "None",
+      "loop": false,
+      "durationMs": 2600,
+      "amplitude": 0.1,
+      "pulseThickness": 2,
+      "scanlineThickness": 2,
+      "speed": 1.0
+    }
+  }
+}

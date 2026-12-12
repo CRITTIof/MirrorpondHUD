@@ -4,51 +4,78 @@ using System.Collections.Generic;
 namespace MirrorpondHUD.Core;
 
 /// <summary>
-/// 2.46.0：外观包（前期脚手架）。
+/// 2.46.0：外观包（2.52 起是三层 Schema 的唯一容器）。
 ///
-/// 一个外观包 = 一套主题令牌 + 一组卡片 chrome 配方。现阶段主题令牌直接复用
-/// <see cref="ThemeDocument"/>（.mptheme），chrome 复用 <see cref="EndfieldStyleSettings"/> 的
-/// 开关集合；后续新增风格只需要在 <see cref="AppearanceCatalog"/> 里登记包并指向新的主题文档，
-/// 不需要改卡片渲染代码。设置窗的组件配方（settings.xaml）留到下一阶段接入。
+/// 一个外观包 = 主题层（.mptheme 令牌）+ 卡片层（chrome 配方）+ 设置页层（调色板 / 几何）。
+/// 三层合成一份**完整视觉快照**（<see cref="StyleSnapshot"/>）：切包时整块替换视觉字段，
+/// 不再往当前外观上打补丁。原因见 docs/design/appearance-pack-外观包三层Schema.md §5：
+/// .mptheme 的 ApplyTo 是增量语义（null = 保留当前值），打补丁永远清不掉
+/// CornerStyle / EdgeBar / ScrollbarStyle / BracketStyle / 材质 / 背景图这些「没有 owner」的字段，
+/// 换个包就会残留上一套的值（C21 现场）。
 ///
-/// P2 主题收敛：内置外观只保留唯一「终末地」，原来的「终末地 · 墨」「终末地 · 纸」两包与
-/// endfield-ink / endfield-paper 两份主题一起删除，当前 settings.json 的外观即新主题。
-/// P6 扩展：新增 arknights（罗德岛）与 wuling（武陵）两包，chrome 按各自文档分别开关；
-/// 默认仍是 <see cref="AppearanceCatalog.DefaultId"/>，两套都不是第二套终末地。
+/// P2：内置包曾收敛到唯一 endfield；P6 增加 arknights / wuling；
+/// 2.52 增加 **modern（现代）并设为默认**，endfield / arknights / wuling 全部保留可切。
 /// </summary>
 public sealed class AppearancePack
 {
     public string Id = "";
     public string Name = "";
     public string Description = "";
+
+    /// <summary>主题层所在的 .mptheme id（内嵌资源文件名，见 <see cref="ThemeCatalog"/>）。</summary>
     public string ThemeId = "";
 
     /// <summary>
-    /// P9：本包同时携带的设置页外观 id（写入 <see cref="BehaviorSettings.SettingsAppearanceId"/>）。
-    /// 空 = 不覆盖用户单独选的设置页外观；内置三包都填成与卡片包一致的 id。
+    /// 设置页层 id（写入 <see cref="BehaviorSettings.SettingsAppearanceId"/>）。
+    /// 内置四包都填成与卡片包一致的 id；空 = 不覆盖用户单独选的设置页外观。
     /// </summary>
     public string SettingsAppearanceId = "";
 
-    public EndfieldStyleSettings Chrome = new();
+    /// <summary>卡片层（§3.2）：圆角族、边缘条、滚动条 / 括号形态、材质、背景图、七开关。</summary>
+    public CardAppearance Cards = new();
+
+    /// <summary>设置页层（§3.3）：调色板与几何。由 <see cref="SettingsAppearanceCatalog"/> 暴露给设置窗。</summary>
+    public SettingsAppearancePack SettingsPage;
+
+    /// <summary>
+    /// 完整视觉快照（§5.1 I1）：H ⊕ 主题层 ⊕ 卡片层 的合成结果，<see cref="AppearanceBaseline.Build"/> 生成。
+    /// 生成时已 Normalize，因此幂等；<see cref="AppearanceRuntime.TryApply"/> 与启动重放共用它。
+    /// </summary>
+    public StyleSettings StyleSnapshot;
+
+    /// <summary>快照里的 Cli 四项（cliPanel 段，§3.1）。</summary>
+    public CliSettings CliSnapshot;
+
+    /// <summary>快照里的窗口圆角（Overlay.CornerRadius，主题层 Shape.CornerRadius 拥有）。</summary>
+    public double CornerRadius = 22;
+
+    /// <summary>快照里的窗口阴影（Overlay.Shadow，主题层 Shape.Shadow 拥有）。</summary>
+    public bool Shadow = true;
 }
 
 /// <summary>
-/// 内置外观包目录。主题文档仍由 <see cref="ThemeCatalog"/> 提供，这里只做“外观包 → 主题 + chrome”的映射。
+/// 内置外观包目录。主题文档仍由 <see cref="ThemeCatalog"/> 提供，这里只做
+/// “外观包 → 主题 + 卡片层 + 设置页层”的装配，并生成完整视觉快照。
 /// 找不到对应主题的包会被跳过并留 Warn，避免选到一个空外观。
-/// P6：endfield（终末地）、arknights（明日方舟 · 罗德岛）、wuling（武陵）三个包并列；
-/// 旧 id 归一化（<see cref="NormalizeId"/>）继续只服务 endfield-ink / endfield-paper。
 /// </summary>
 public static class AppearanceCatalog
 {
-    /// <summary>唯一内置外观包 id；新设置的默认值与旧 id 的迁移目标都是它。</summary>
-    public const string DefaultId = "endfield";
+    /// <summary>默认内置外观包 id（现代包）。</summary>
+    public const string ModernId = "modern";
+
+    /// <summary>默认外观包 id；新设置默认值与 v7→v8 迁移目标都是它。</summary>
+    public const string DefaultId = ModernId;
+
+    /// <summary>内置包 id 全集（顺序 = 设置页下拉顺序，默认包在首位）。</summary>
+    public static readonly string[] BuiltInIds = { ModernId, "endfield", "arknights", "wuling" };
 
     static List<AppearancePack> _cache;
 
     /// <summary>
-    /// 把旧配置里的外观包 id 归一为当前 id。P2 主题收敛删除了 endfield-ink / endfield-paper，
-    /// 旧配置读进来要落到唯一的 endfield，不能让下拉框指向已经不存在的包；
-    /// 空串代表用户主动改成了「自定义」，保持不动。未知 id 原样返回，由 <see cref="Find"/> 回退首项。
+    /// 把旧配置里的外观包 id 归一为当前 id。P2 删除了 endfield-ink / endfield-paper 两份主题，
+    /// 旧配置读进来要落到默认包，不能让下拉框指向已经不存在的包。
+    /// 空串代表用户主动改成了「自定义」，保持不动；未知 id 原样返回，由 <see cref="Find"/> 回退首项。
+    /// 注意：endfield / arknights / wuling 仍是有效内置包，这里**不能**把它们归一掉。
     /// </summary>
     public static string NormalizeId(string id)
     {
@@ -62,69 +89,44 @@ public static class AppearanceCatalog
         }
     }
 
+    /// <summary>该 id 是否为内置包（已归一）。空串与未知 id 都为 false。</summary>
+    public static bool IsBuiltIn(string id)
+    {
+        string wanted = NormalizeId(id);
+        if (wanted.Length == 0) return false;
+
+        foreach (string builtIn in BuiltInIds)
+        {
+            if (string.Equals(builtIn, wanted, StringComparison.OrdinalIgnoreCase)) return true;
+        }
+        return false;
+    }
+
     public static List<AppearancePack> Load()
     {
         List<AppearancePack> cached = _cache;
         if (cached is not null) return new List<AppearancePack>(cached);
 
         List<ThemePreset> themes = ThemeCatalog.Load();
-        var list = new List<AppearancePack>
+        var valid = new List<AppearancePack>(BuiltInIds.Length);
+        foreach (AppearancePack pack in BuildPacks())
         {
-            // 当前 settings.json 的外观导出成 docs/themes/endfield.mptheme，包与主题共用 endfield 这个 id；
-            // chrome 全开 = 终末地 M2–M8 原观感（阴影 / 选中条 / 按钮 / 分段进度 / 编号页脚 / 角括号 / 切角）。
-            Make(DefaultId, "终末地", "当前外观：暖黑、纸白、信号黄、切角/边缘条。", DefaultId, true, DefaultId),
-
-            // 罗德岛：直角钢板 + 4px 色条 + 1px 细框；不用环境阴影、不用角括号（docs/design/ui-arknights-明日方舟界面.md §2 / §3.5）。
-            new AppearancePack
+            ThemePreset theme = themes.Find(
+                t => string.Equals(t.Id, pack.ThemeId, StringComparison.OrdinalIgnoreCase));
+            if (theme is null || theme.Document is null)
             {
-                Id = "arknights",
-                Name = "明日方舟 · 罗德岛",
-                Description = "黑白灰钢板、4px 色条、1px 细框、单一信号青；来自罗德岛终端。",
-                ThemeId = "arknights",
-                SettingsAppearanceId = "arknights",
-                Chrome = new EndfieldStyleSettings
-                {
-                    Shadow = false,
-                    SelectionBar = true,
-                    Buttons = false,
-                    SegmentProgress = false,
-                    Meta = true,
-                    CornerBrackets = false,
-                    CutCorners = true
-                }
-            },
-
-            // 武陵：暖墨 / 宣纸 / 朱砂的硬边纸片（docs/design/ui-endfield-wuling-终末地武陵界面.md §5.3「不要投影」）。
-            new AppearancePack
-            {
-                Id = "wuling",
-                Name = "武陵",
-                Description = "暖墨、宣纸、朱砂与息壤绿；区域风格纸片，不是第二套终末地。",
-                ThemeId = "wuling",
-                SettingsAppearanceId = "wuling",
-                Chrome = new EndfieldStyleSettings
-                {
-                    Shadow = false,
-                    SelectionBar = true,
-                    Buttons = true,
-                    SegmentProgress = true,
-                    Meta = true,
-                    CornerBrackets = true,
-                    CutCorners = true
-                }
-            }
-        };
-
-        var valid = new List<AppearancePack>();
-        foreach (AppearancePack pack in list)
-        {
-            bool exists = themes.Exists(t => string.Equals(t.Id, pack.ThemeId, StringComparison.OrdinalIgnoreCase));
-            if (!exists)
-            {
-                Log.Warn($"外观包 {pack.Id} 指向的主题 {pack.ThemeId} 不存在，已跳过");
+                Log.Warn($"外观包「{pack.Name}」（{pack.Id}）缺少主题 {pack.ThemeId}.mptheme，已跳过");
                 continue;
             }
+
+            AppearanceBaseline.Build(pack, theme.Document);
             valid.Add(pack);
+        }
+
+        if (valid.Count == 0)
+        {
+            // 主题资源全丢（安装不完整）时不能让默认包也消失：留一条 Warn，返回空表让 Find 返回 null。
+            Log.Warn("内置外观包全部不可用：程序集里没有可解析的 .mptheme 资源");
         }
 
         _cache = valid;
@@ -140,36 +142,96 @@ public static class AppearanceCatalog
             if (string.Equals(pack.Id, wanted, StringComparison.OrdinalIgnoreCase)) return pack;
         }
 
-        // 未知 id（含空串 = 自定义）回退到唯一的包：卡片渲染用的是已经落盘的具体令牌，
+        // 未知 id（含空串 = 自定义）回退到默认包：卡片渲染用的是已经落盘的具体令牌，
         // 这里只决定“套用 / 显示哪个包”，不返回 null 让调用方去猜。
         return packs.Count > 0 ? packs[0] : null;
     }
 
-    static AppearancePack Make(string id, string name, string description, string themeId, bool chrome,
-                               string settingsAppearanceId) =>
-        new AppearancePack
+    static IEnumerable<AppearancePack> BuildPacks()
+    {
+        yield return Make(ModernId, "现代",
+            "白卡黑字、Apple 连续曲率、细边框与网格底纹；不带铭牌编号。",
+            ModernId, SettingsPagePacks.Modern(), new CardAppearance());
+
+        yield return Make("endfield", "终末地",
+            "暖黑、纸白、信号黄、切角与边缘条；铭牌编号与分段进度保留。",
+            "endfield", SettingsPagePacks.Endfield(), new CardAppearance
+            {
+                CornerStyle = "Round",
+                EdgeBarEnabled = true,
+                EdgeBarWidth = 3,
+                EdgeBarColor = "",
+                EdgeBarWipe = false,
+                ScrollbarStyle = "Default",
+                BracketStyle = "Default",
+                Acrylic = false,
+                BackgroundImage = "",
+                Endfield = new EndfieldStyleSettings
+                {
+                    Shadow = true,
+                    SelectionBar = true,
+                    Buttons = true,
+                    SegmentProgress = true,
+                    Meta = true,
+                    CornerBrackets = true,
+                    CutCorners = true
+                }
+            });
+
+        yield return Make("arknights", "明日方舟 · 罗德岛",
+            "冷灰、信号青、硬边卡片；保留铭牌编号，关闭阴影与按钮模板。",
+            "arknights", SettingsPagePacks.Arknights(), new CardAppearance
+            {
+                // 硬边观感来自主题里的小圆角（cardRadius 2），不是 45° 切角；切角是终末地 / 武陵的语汇。
+                CornerStyle = "Round",
+                Endfield = new EndfieldStyleSettings
+                {
+                    Shadow = false,
+                    SelectionBar = true,
+                    Buttons = false,
+                    SegmentProgress = false,
+                    Meta = true,
+                    CornerBrackets = false,
+                    CutCorners = true
+                }
+            });
+
+        yield return Make("wuling", "武陵",
+            "暖墨、宣纸、朱砂；铭牌编号、角括号与分段进度全部保留。",
+            "wuling", SettingsPagePacks.Wuling(), new CardAppearance
+            {
+                // 同上：纸片感来自 4px 小圆角，不用切角。
+                CornerStyle = "Round",
+                Endfield = new EndfieldStyleSettings
+                {
+                    Shadow = false,
+                    SelectionBar = true,
+                    Buttons = true,
+                    SegmentProgress = true,
+                    Meta = true,
+                    CornerBrackets = true,
+                    CutCorners = true
+                }
+            });
+    }
+
+    static AppearancePack Make(string id, string name, string description, string themeId,
+                               SettingsAppearancePack settingsPage, CardAppearance cards) =>
+        new()
         {
             Id = id,
             Name = name,
             Description = description,
             ThemeId = themeId,
-            SettingsAppearanceId = settingsAppearanceId,
-            Chrome = new EndfieldStyleSettings
-            {
-                Shadow = chrome,
-                SelectionBar = chrome,
-                Buttons = chrome,
-                SegmentProgress = chrome,
-                Meta = chrome,
-                CornerBrackets = chrome,
-                CutCorners = chrome
-            }
+            SettingsAppearanceId = id,
+            SettingsPage = settingsPage,
+            Cards = cards
         };
 }
 
 /// <summary>
-/// 应用外观包：调用方必须传入**克隆后的** Settings；这里先套主题令牌，再落 chrome 与身份字段。
-/// 返回 false 表示包/主题不可用，调用方保留原设置并显示错误。
+/// 应用外观包：调用方必须传入**克隆后的** Settings；这里整块写快照 + 身份字段。
+/// 返回 false 表示包/快照不可用，调用方保留原设置并显示错误。
 /// </summary>
 public static class AppearanceRuntime
 {
@@ -186,28 +248,15 @@ public static class AppearanceRuntime
             error = "外观包不存在";
             return false;
         }
-
-        ThemePreset theme = ThemeCatalog.Load().Find(
-            t => string.Equals(t.Id, pack.ThemeId, StringComparison.OrdinalIgnoreCase));
-        if (theme is null || theme.Document is null)
+        if (pack.StyleSnapshot is null)
         {
-            error = $"外观包 {pack.Id} 的主题 {pack.ThemeId} 不可用";
+            error = $"外观包「{pack.Name}」的视觉快照不可用（主题 {pack.ThemeId} 缺失）";
             return false;
         }
 
-        theme.Document.ApplyTo(settings);
-        EndfieldStyleSettings src = pack.Chrome ?? new EndfieldStyleSettings();
-        settings.Style.Endfield = new EndfieldStyleSettings
-        {
-            Shadow = src.Shadow,
-            SelectionBar = src.SelectionBar,
-            Buttons = src.Buttons,
-            SegmentProgress = src.SegmentProgress,
-            Meta = src.Meta,
-            CornerBrackets = src.CornerBrackets,
-            CutCorners = src.CutCorners,
-            FooterText = src.FooterText
-        };
+        // §5.1 I3：快照只覆盖视觉字段，布局 / 卡片 / 行为数据由 Apply 内部原样保留。
+        AppearanceBaseline.Apply(settings, pack.StyleSnapshot, pack.CliSnapshot, pack.CornerRadius, pack.Shadow);
+
         // P9：选卡片外观包时同步设置页外观；空串表示不覆盖（保留用户单独选的设置页外观）。
         if (!string.IsNullOrWhiteSpace(pack.SettingsAppearanceId))
         {

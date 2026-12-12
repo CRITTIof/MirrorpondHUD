@@ -49,24 +49,25 @@
     <!-- ReiconFont：只保留键帽字形（U+E000–U+E056）；卡片内容里的键帽仍由 TextCanvas 直接加载 -->
     <FontFamily x:Key="ReiconFont">pack://application:,,,/assets/keycaps/#ReiconFont</FontFamily>
 
-    <!-- 2.45.6：嵌入思源黑体（Noto Sans SC，SIL OFL 1.1）。所有设置界面控件走这一档。 -->
-    <FontFamily x:Key="AppFontFamily">pack://application:,,,/assets/fonts/#Noto Sans SC</FontFamily>
-    <!-- 2.46.1：设置页外观令牌。默认值等于 Endfield 基线；运行时由 SettingsAppearanceRuntime 覆盖。 -->
-    <CornerRadius x:Key="SettingsWindowRadius">22</CornerRadius>
-    <CornerRadius x:Key="SettingsInnerRadius">7</CornerRadius>
-    <CornerRadius x:Key="SettingsCardRadius">8</CornerRadius>
-    <CornerRadius x:Key="SettingsNavItemRadius">7</CornerRadius>
-    <CornerRadius x:Key="SettingsPrimaryButtonRadius">4</CornerRadius>
-    <GridLength x:Key="SettingsNavWidth">220</GridLength>
-    <sys:Double x:Key="SettingsNavItemHeight">46</sys:Double>
+    <!-- 2.52：嵌入 Maple Mono NF CN（SIL OFL 1.1，正体 + 斜体）作为全局界面字体（C7）。
+         带 pack URI 才会加载嵌入副本；自定义字体仍走系统字体，见 HudFont.Resolve。 -->
+    <FontFamily x:Key="AppFontFamily">pack://application:,,,/assets/fonts/#Maple Mono NF CN</FontFamily>
+    <!-- 2.52：设置页外观令牌。默认值 = 现代包基线（§6.4）；运行时由 SettingsAppearanceRuntime 覆盖。 -->
+    <CornerRadius x:Key="SettingsWindowRadius">20</CornerRadius>
+    <CornerRadius x:Key="SettingsInnerRadius">10</CornerRadius>
+    <CornerRadius x:Key="SettingsCardRadius">12</CornerRadius>
+    <CornerRadius x:Key="SettingsNavItemRadius">10</CornerRadius>
+    <CornerRadius x:Key="SettingsPrimaryButtonRadius">10</CornerRadius>
+    <GridLength x:Key="SettingsNavWidth">224</GridLength>
+    <sys:Double x:Key="SettingsNavItemHeight">44</sys:Double>
     <sys:Double x:Key="SettingsNavBarWidth">3</sys:Double>
-    <sys:Double x:Key="SettingsDividerThickness">2</sys:Double>
-    <Thickness x:Key="SettingsDividerMargin">220,64,0,64</Thickness>
+    <sys:Double x:Key="SettingsDividerThickness">1</sys:Double>
+    <Thickness x:Key="SettingsDividerMargin">224,64,0,64</Thickness>
 
     <!-- 2.49.x：分组标题前缀 + 设置页纹理层。
          默认值保证外观包/运行时尚未写入资源时窗口也能加载；运行时由 SettingsAppearanceRuntime 覆盖，
          XAML 里不写主题分支（换包只需换资源值）。纹理默认透明 = 不显示。 -->
-    <sys:String x:Key="SettingsSectionMarker">//</sys:String>
+    <sys:String x:Key="SettingsSectionMarker">·</sys:String>
     <SolidColorBrush x:Key="SettingsTextureBrush" Color="Transparent" />
 
 

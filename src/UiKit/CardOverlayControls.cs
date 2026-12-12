@@ -62,6 +62,7 @@ public class CardModal : Grid
     readonly Border _panel;
     Panel _host;
     IInputElement _previousFocus;
+    Brush _foregroundBrush;
     bool _open;
 
     public CardModal()
@@ -126,6 +127,8 @@ public class CardModal : Grid
         if (!host.Children.Contains(this)) host.Children.Add(this);
 
         _open = true;
+        // Body 常在本窗口 ApplyStyle 之后才设置，打开时再补一遍本地前景。
+        OverlayText.ApplyForeground(_panel, _foregroundBrush);
         _previousFocus = Keyboard.FocusedElement;
         Focusable = true;
         Focus();
@@ -200,7 +203,13 @@ public class CardModal : Grid
 
         TextElement.SetFontFamily(_panel, CardPalette.ResolveFont(s.FontFamily));
         TextElement.SetFontSize(_panel, Math.Max(11, s.FontSize));
-        TextElement.SetForeground(_panel, CardPalette.Brush(foreground, 0.96));
+        _foregroundBrush = CardPalette.Brush(foreground, 0.96);
+        TextElement.SetForeground(_panel, _foregroundBrush);
+
+        // 2.52 W2：主题里的隐式 TextBlock 样式（设置窗调色板）优先级高于继承值，
+        // 会把卡片正文染成设置窗前景（现代白卡下就是白底白字）。这里显式落到每个
+        // TextBlock 的本地值上，浮层文字才跟卡片前景走。
+        OverlayText.ApplyForeground(_panel, _foregroundBrush);
     }
 
     protected override void OnPreviewKeyDown(KeyEventArgs e)
@@ -492,6 +501,7 @@ public class CardDialog : CardModal
 public class CardPopover : Popup
 {
     readonly Border _border;
+    Brush _foregroundBrush;
     FrameworkElement _content;
     ThemeTokens _tokens = ThemeResolver.Resolve(null);
 
@@ -543,6 +553,8 @@ public class CardPopover : Popup
             Log.Debug($"浮层目标尚未进入可视树，按屏幕工作区落位：{HorizontalOffset:0.#},{VerticalOffset:0.#}");
         }
 
+        // Content 可能在 ApplyStyle 之后才换，打开前补一遍本地前景。
+        OverlayText.ApplyForeground(_border, _foregroundBrush);
         try
         {
             IsOpen = true;
@@ -602,7 +614,10 @@ public class CardPopover : Popup
 
         TextElement.SetFontFamily(_border, CardPalette.ResolveFont(s.FontFamily));
         TextElement.SetFontSize(_border, Math.Max(11, s.FontSize));
-        TextElement.SetForeground(_border, CardPalette.Brush(foreground, 0.96));
+        _foregroundBrush = CardPalette.Brush(foreground, 0.96);
+        TextElement.SetForeground(_border, _foregroundBrush);
+        // 与 CardModal 同理：本地值才能压过主题里的隐式 TextBlock 前景。
+        OverlayText.ApplyForeground(_border, _foregroundBrush);
     }
 
     void FadeIn()
@@ -1272,5 +1287,51 @@ public sealed class CardToast : Border
         toast.Measure(new Size(Math.Max(120, width - 32), double.PositiveInfinity));
         double height = toast.DesiredSize.Height;
         return height > 0 ? height : 44;
+    }
+}
+
+/// <summary>
+/// 浮层文字的本地前景落地。WPF 里隐式 Style 的 Setter 优先级高于继承值，主题的隐式
+/// TextBlock 样式会把浮层正文染成设置窗调色板颜色（现代白卡下就是白底白字）。
+/// 只改「没有本地值」的 TextBlock，按钮标签等显式配色不受影响。
+/// </summary>
+internal static class OverlayText
+{
+    internal static void ApplyForeground(DependencyObject root, Brush brush)
+    {
+        if (root is null || brush is null) return;
+
+        var seen = new HashSet<DependencyObject>();
+        var pending = new Stack<DependencyObject>();
+        pending.Push(root);
+
+        while (pending.Count > 0)
+        {
+            DependencyObject node = pending.Pop();
+            if (node is null || !seen.Add(node)) continue;
+
+            if (node is TextBlock block)
+            {
+                if (block.ReadLocalValue(TextBlock.ForegroundProperty) == DependencyProperty.UnsetValue)
+                    block.Foreground = brush;
+            }
+            else if (node is AccessText access)
+            {
+                if (access.ReadLocalValue(AccessText.ForegroundProperty) == DependencyProperty.UnsetValue)
+                    access.Foreground = brush;
+            }
+
+            foreach (object child in LogicalTreeHelper.GetChildren(node))
+            {
+                if (child is DependencyObject logical) pending.Push(logical);
+            }
+
+            if (node is Visual || node is System.Windows.Media.Media3D.Visual3D)
+            {
+                int count = VisualTreeHelper.GetChildrenCount(node);
+                for (int i = 0; i < count; i++)
+                    pending.Push(VisualTreeHelper.GetChild(node, i));
+            }
+        }
     }
 }

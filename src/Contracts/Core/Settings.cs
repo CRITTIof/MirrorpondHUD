@@ -9,17 +9,20 @@ public sealed class Settings
 {
     /// <summary>
     /// 当前配置结构版本。2.14.7 起不再迁移历史 Schema；旧文件按损坏备份后用默认设置。
-    /// 2.24.0 是唯一例外：为合并玻璃模糊字段、把 GlassMode 的 Dwm 更名 DesktopFeed、
-    /// 移除 Chat 模式历史别名，提供 v6→v7 一次性迁移（见 SettingsLoader）。
+    /// 2.24.0 是 v6→v7：合并玻璃模糊字段、把 GlassMode 的 Dwm 更名 DesktopFeed、移除 Chat 模式历史别名。
+    /// 2.52 是 v7→v8：外观参数从「增量可残留」改为「外观包快照唯一 owner」，
+    /// 字段默认值同时换成现代包基线（见 docs/design/appearance-pack-外观包三层Schema.md §7）。
+    /// 两条迁移都在 SettingsLoader 里，一次性显式落盘（可回滚、可审计）。
     /// </summary>
-    public const int CurrentSchemaVersion = 7;
+    public const int CurrentSchemaVersion = 8;
     public int SchemaVersion = 0;
 
     /// <summary>
-    /// 进度条 / 圆环形状的默认值。Auto = 沿用原有行为：进度条跟随终末地「分段进度」令牌，
-    /// 圆环沿用 Round 线帽；新增卡片控件只比较这个字符串，不再各自散落默认值。
+    /// 进度条 / 圆环形状的默认值 = 现代包基线 Round。
+    /// 显式写 Auto 才表示「沿用原行为」：进度条跟随「分段进度」令牌，圆环沿用 Round 线帽；
+    /// 未知值回落到这里，新增卡片控件只比较这个字符串，不再各自散落默认值。
     /// </summary>
-    public const string DefaultShape = "Auto";
+    public const string DefaultShape = "Round";
 
     /// <summary>显示模式：贴到所有普通窗口下方（用户常说的“仅桌面”）。</summary>
     public const string DisplayModeDesktop = "Desktop";
@@ -136,18 +139,19 @@ public sealed class Settings
         if (!IsHexColor(Style.Foreground))
         {
             // P1-3：静默回落会让用户不知道为什么前景色没变成设置里写的值，必须留日志。
-            Log.Warn($"样式 foreground 不合法（\"{(Style.Foreground ?? "")}\"），已回落默认 #FFFFFF（只接受 7 位 #RRGGBB）");
-            Style.Foreground = "#FFFFFF";
+            Log.Warn($"样式 foreground 不合法（\"{(Style.Foreground ?? "")}\"），已回落默认 #1D1D1F（只接受 7 位 #RRGGBB）");
+            Style.Foreground = "#1D1D1F";
         }
         if (!IsHexColor(Style.Background))
         {
-            Log.Warn($"样式 background 不合法（\"{(Style.Background ?? "")}\"），已回落默认 #0D1117（只接受 7 位 #RRGGBB，透明度请用 backgroundOpacity）");
-            Style.Background = "#0D1117";
+            Log.Warn($"样式 background 不合法（\"{(Style.Background ?? "")}\"），已回落默认 #FFFFFF（只接受 7 位 #RRGGBB，透明度请用 backgroundOpacity）");
+            Style.Background = "#FFFFFF";
         }
 
         // 外观令牌：非法值回落到默认 / 派生，避免主题文件写坏后整块外观失效。
-        Style.Accent = NormalizeColorToken(Style.Accent, "#2F6FEB");
-        Style.Danger = NormalizeColorToken(Style.Danger, "#D14343");
+        // 2.52：兜底色随现代包基线一起换成近黑 / Apple 红；空串仍表示按前景派生。
+        Style.Accent = NormalizeColorToken(Style.Accent, "#1D1D1F");
+        Style.Danger = NormalizeColorToken(Style.Danger, "#D70015");
         Style.Success = NormalizeColorToken(Style.Success, "");
         Style.Warning = NormalizeColorToken(Style.Warning, "");
         Style.Muted = NormalizeColorToken(Style.Muted, "");
@@ -238,14 +242,17 @@ public sealed class Settings
 
     /// <summary>
     /// 全局进度条 / 圆环形状四档：Auto / Square / Round / Segmented（大小写不敏感）。
-    /// 未知值一律回落 <see cref="DefaultShape"/>（Auto = 沿用原行为），
-    /// 这样主题文件写错或手改 settings.json 都只会退化成默认观感，不会渲染不出来。
+    /// 显式 Auto 必须保留（它表示跟随「分段进度」令牌，主题文件里大量使用），
+    /// 未知值才回落 <see cref="DefaultShape"/>：主题文件写错或手改 settings.json
+    /// 只会退化成默认观感，不会渲染不出来。
     /// 只接受四个英文规范值：设置页显示的中文（自动 / 直角 / 圆角 / 分段）只存在于 XAML 的 Tag 之外。
     /// </summary>
     public static string NormalizeShape(string value)
     {
         switch ((value ?? "").Trim().ToLowerInvariant())
         {
+            case "auto":
+                return "Auto";
             case "square":
                 return "Square";
             case "round":
@@ -688,7 +695,8 @@ public sealed class OverlaySettings
     /// </summary>
     public string DisplayMode = Settings.DisplayModeTopmost;
 
-    public double CornerRadius = 10;
+    /// <summary>卡片圆角（现代包 = 22，Apple 连续曲率）。</summary>
+    public double CornerRadius = 22;
     public bool Shadow = true;
 }
 
@@ -699,12 +707,13 @@ public sealed class StyleSettings
     public string FontFamily = "Maple Mono NF CN";
     public double FontSize = 15;
     public bool Bold = false;
-    /// <summary>文字颜色（7 位 #RRGGBB），默认白色；粒子聚字颜色跟随它。</summary>
-    public string Foreground = "#FFFFFF";
-    public string Background = "#0D1117";
-    /// <summary>背景不透明度 0~1（窗口本身始终不透明，避免文字发虚）。</summary>
-    public double BackgroundOpacity = 0.86;
-    public double Padding = 14;
+    /// <summary>文字颜色（7 位 #RRGGBB）；默认 Apple 近黑（现代包白底黑字，不是纯黑）。粒子聚字颜色跟随它。</summary>
+    public string Foreground = "#1D1D1F";
+    /// <summary>背景色：现代包白底；透明度不在这里，走 <see cref="BackgroundOpacity"/>。</summary>
+    public string Background = "#FFFFFF";
+    /// <summary>背景不透明度 0~1（窗口本身始终不透明，避免文字发虚）。现代包 0.72 = 高透但仍能读字。</summary>
+    public double BackgroundOpacity = 0.72;
+    public double Padding = 16;
     public double LineHeight = 0;
 
     /// <summary>
@@ -736,8 +745,8 @@ public sealed class StyleSettings
     /// </summary>
     public bool ShowValidityMark = true;
 
-    /// <summary>角处理。Round = 原圆角；Apple = 连续曲率圆角；Cut = 45° 切角（共用 Overlay.CornerRadius 大小）。</summary>
-    public string CornerStyle = "Round";
+    /// <summary>角处理。Round = 原圆角；Apple = 连续曲率圆角（现代包基线）；Cut = 45° 切角（共用 Overlay.CornerRadius 大小）。</summary>
+    public string CornerStyle = "Apple";
 
     /// <summary>
     /// 全局进度条端点形状：Auto / Square / Round / Segmented（大小写不敏感）。
@@ -764,10 +773,11 @@ public sealed class StyleSettings
 
     /// <summary>
     /// 图标大小倍率：图标字形按「正文同字号」绘制，再乘这个倍率（1.0 = 图标与文字等高）。
-    /// 2.26.0 起图标改用 Lucide；线条图标视觉重量比实心字形轻，保留 1.15 让图标略大一圈。
+    /// 2.26.0 起图标改用 Lucide；线条图标视觉重量比实心字形轻，略微放大一圈。
+    /// 2.52：默认从 1.15 收到 1.10（现代包更克制的图标比例）。
     /// 垂直方向按墨迹中心对齐正文，不再靠倍率去凑基线。
     /// </summary>
-    public double IconScale = 1.15;
+    public double IconScale = 1.10;
 
     /// <summary>毛玻璃背景：抓取窗口后面的桌面并模糊。背景不透明度决定玻璃厚度。</summary>
     public bool Acrylic = false;
@@ -802,37 +812,39 @@ public sealed class StyleSettings
     // 颜色为空 = 按前景色派生（派生值等于旧代码里的 alpha 常量，所以默认观感不变）。
     // 软色（Muted / Border / Panel / Scrollbar / ScrollbarHot）要半透明时写 #AARRGGBB。
 
-    /// <summary>强调色：主操作按钮、选中态、滑块热区。</summary>
-    public string Accent = "#2F6FEB";
+    /// <summary>强调色：主操作按钮、选中态、滑块热区。现代包强调 = 按钮 = 近黑。</summary>
+    public string Accent = "#1D1D1F";
 
-    /// <summary>危险色：危险按钮 / 错误文字。</summary>
-    public string Danger = "#D14343";
-
-    /// <summary>
-    /// 成功色（M3）：CardStatus.Success / 进度条。空 = 沿用强调色（默认观感不变）。
-    /// 只建议用在「一个点 / 一条线」上，不做大面积色块。
-    /// </summary>
-    public string Success = "";
+    /// <summary>危险色：危险按钮 / 错误文字。默认 Apple 红。</summary>
+    public string Danger = "#D70015";
 
     /// <summary>
-    /// 警告色（M3）：CardStatus.Warning。空 = 前景色 0.9（默认观感不变）。
+    /// 成功色（M3）：CardStatus.Success / 进度条。空 = 沿用强调色。
+    /// 现代包显式给 Apple 绿；只建议用在「一个点 / 一条线」上，不做大面积色块。
     /// </summary>
-    public string Warning = "";
+    public string Success = "#34C759";
 
-    /// <summary>次要文字（时间戳 / 提示）。空 = 前景 0.45。</summary>
-    public string Muted = "";
+    /// <summary>警告色（M3）：CardStatus.Warning。空 = 前景色 0.9。现代包显式给 Apple 橙。</summary>
+    public string Warning = "#FF9500";
 
-    /// <summary>面板 / 输入框描边。空 = 前景 0.10。</summary>
-    public string Border = "";
+    /// <summary>
+    /// 软色默认值是按现代前景 #1D1D1F 预先算出的 #AARRGGBB（0.55 / 0.10 / 0.04 / 0.18 / 0.32），
+    /// 与「空 = 按前景派生」等价但更明确：自检可以逐字段断言「字段默认 == 现代包物理值」。
+    /// 旧配置里留空的这些字段仍然按用户自己的前景派生，不会被这里覆盖。
+    /// </summary>
+    public string Muted = "#8C1D1D1F";
 
-    /// <summary>内部小面板底色。空 = 前景 0.045。</summary>
-    public string Panel = "";
+    /// <summary>面板 / 输入框描边（前景 0.10）。</summary>
+    public string Border = "#1A1D1D1F";
 
-    /// <summary>滚动条常态。空 = 前景 0.18。</summary>
-    public string Scrollbar = "";
+    /// <summary>内部小面板底色（前景 0.04）。</summary>
+    public string Panel = "#0A1D1D1F";
 
-    /// <summary>滚动条悬停 / 拖动。空 = 前景 0.40。</summary>
-    public string ScrollbarHot = "";
+    /// <summary>滚动条常态（前景 0.18）。</summary>
+    public string Scrollbar = "#2E1D1D1F";
+
+    /// <summary>滚动条悬停 / 拖动（前景 0.32）。</summary>
+    public string ScrollbarHot = "#521D1D1F";
 
     /// <summary>
     /// 2.47.0：进度条填充。空 = 跟随 Accent（默认观感不变）；成功 / 错误状态仍会覆盖。
@@ -846,18 +858,27 @@ public sealed class StyleSettings
     public string ThemeName = "";
 
     /// <summary>
-    /// 2.46.0：当前外观包 id（空 = 自定义/手动改过）。外观包 = 主题令牌 + 卡片 chrome 配方，
+    /// 2.46.0：当前外观包 id（空 = 自定义/手动改过）。外观包 = 主题令牌 + 卡片 chrome 配方 + 设置页外观，
     /// 设置页“外观包”下拉使用；后续新增风格只登记新包，不改卡片代码。
-    /// P2 主题收敛后内置包只剩唯一 <c>endfield</c>；旧配置里的 <c>endfield-ink</c> / <c>endfield-paper</c>
-    /// 由 <c>AppearanceCatalog.NormalizeId</c> 迁移到 endfield，归一不到就按“自定义”显示。
+    /// 2.52 起默认 <c>modern</c>（现代包），旧配置里的 endfield / endfield-ink / endfield-paper
+    /// 由 <c>AppearanceCatalog.NormalizeId</c> 归一，v7→v8 迁移会把历史 id 重放成 modern（§7.1）。
     /// </summary>
-    public string AppearanceId = "endfield";
+    public string AppearanceId = "modern";
 
     /// <summary>
     /// 终末地视觉语言（M2–M8）的开关与页脚模板。独立成对象是为了让每项都能单选，
-    /// 而不是在渲染层散落一串布尔判断；旧配置缺这一块时按默认全开来加载。
+    /// 而不是在渲染层散落一串布尔判断；字段默认 = 现代包基线（只开阴影与按钮），
+    /// 不是「全部打开」：meta=false 会关掉卡片页头“// 01 / ”与页脚 v{version} · MON {nn}，
+    /// 这是现代包刻意的留白代价，需要那两行时切回终末地包。
     /// </summary>
-    public EndfieldStyleSettings Endfield = new();
+    public EndfieldStyleSettings Endfield = new()
+    {
+        SelectionBar = false,
+        SegmentProgress = false,
+        Meta = false,
+        CornerBrackets = false,
+        CutCorners = false
+    };
 
     /// <summary>
     /// M7：动效档位。Current = 现有 160/180ms ease-out；Cut = 更短、零位移；
@@ -916,15 +937,17 @@ public sealed class StyleSettings
 
     /// <summary>
     /// M6：卡片装饰纹样。None / Grid / Scanline / Hatch / Halftone / Contour。
-    /// 默认 None；只作为低透明度点缀，不参与命中测试，也不改变排版。
+    /// 2.52 起默认 Grid（现代包）——只在极低透明度下做一层网格底纹；
+    /// 只作为点缀，不参与命中测试，也不改变排版；不想要时选 None。
     /// </summary>
-    public string Decoration = "None";
+    public string Decoration = "Grid";
 
     /// <summary>
     /// 非等高线纹样的密度：0 = 最疏，2 = 最密；0.5 = 原来的间距。
+    /// 2.52 起默认 0.35（现代包更疏的网格）。
     /// 等高线用下面五个专用参数，不受这个值影响。
     /// </summary>
-    public double DecorationDensity = 0.5;
+    public double DecorationDensity = 0.35;
 
     /// <summary>等高线级数（3–48）。</summary>
     public int ContourLevels = 12;
@@ -1049,8 +1072,8 @@ public sealed class BehaviorSettings
     /// <summary>设置窗口明暗主题：Dark / Light；只影响设置窗口，不影响桌面叠层。</summary>
     public string SettingsTheme = "Dark";
 
-    /// <summary>2.46.1：设置页外观包 id（endfield / arknights…）；只影响设置窗，不碰卡片。</summary>
-    public string SettingsAppearanceId = "endfield";
+    /// <summary>2.46.1：设置页外观包 id（modern / endfield / arknights / wuling…）；只影响设置窗，不碰卡片。</summary>
+    public string SettingsAppearanceId = "modern";
     /// <summary>欢迎语，默认 Welcome Back。</summary>
     public string WelcomeText = "Welcome Back";
     /// <summary>每字符的动画间隔（毫秒），越小越快。</summary>

@@ -8,8 +8,10 @@ namespace MirrorpondHUD.Core;
 /// 设置 JSON 读取。2.14.7 起不再按版本链迁移历史 Schema：
 /// 只接受当前 <see cref="Settings.CurrentSchemaVersion"/>（以及缺版本号的当前格式）；
 /// 例外是 2.24.0 的 v6→v7 一次性迁移（玻璃模糊字段合并 / GlassMode 更名 DesktopFeed /
-/// 移除 Chat 模式别名，见 <see cref="MigrateV6ToV7"/>），以及显示模式三态化后的
-/// 旧 Overlay.Topmost 映射（见 <see cref="ApplyDisplayModeMigration"/>，不升 SchemaVersion）。
+/// 移除 Chat 模式别名，见 <see cref="MigrateV6ToV7"/>）、2.52 的 v7→v8 迁移
+/// （外观参数改为外观包快照唯一 owner、历史外观 id 归一，见 <see cref="MigrateV7ToV8"/>），
+/// 以及显示模式三态化后的旧 Overlay.Topmost 映射
+/// （见 <see cref="ApplyDisplayModeMigration"/>，不升 SchemaVersion）。
 /// 更旧的版本按损坏处理，由 ConfigStore 备份后使用默认设置；更高版本只读加载，避免降级覆盖。
 /// </summary>
 internal static class SettingsLoader
@@ -50,16 +52,32 @@ internal static class SettingsLoader
                 {
                     // v6 同样是 bool Topmost，三态化迁移必须早于序列化，随 v6→v7 一起落盘。
                     ApplyDisplayModeMigration(root);
+                    // v6 文件会一路升到当前版本；视觉字段同样交给启动重放，这里只归一外观 id。
+                    MigrateAppearanceIdentity(root);
                     string migratedJson = MigrateV6ToV7(root);
                     Settings migrated = Json.Deserialize<Settings>(migratedJson);
                     if (migrated is null) throw new InvalidOperationException("设置根对象为空");
 
                     needsSave = true;
-                    Log.Info($"设置已从 SchemaVersion 6 迁移到 7：玻璃模糊合并为 BlurRadius / BlurFps，GlassMode 归一为 DesktopFeed / Compat / System，Chat 模式别名改为 Context");
+                    Log.Info($"设置已从 SchemaVersion 6 迁移到 {Settings.CurrentSchemaVersion}：玻璃模糊合并为 BlurRadius / BlurFps，GlassMode 归一为 DesktopFeed / Compat / System，Chat 模式别名改为 Context，外观参数改为外观包快照");
                     return migrated;
                 }
 
-                // 不再做 0/1/2/3/4/5 → 6/7 的迁移；旧文件直接备份后用默认设置。
+                // 2.52：v7 → v8。外观参数从「增量可残留」改为「外观包快照唯一 owner」，
+                // 旧 id（endfield 族 / 空 / 未知）归一到 modern；视觉字段本身由启动重放写入。
+                if (version == 7)
+                {
+                    ApplyDisplayModeMigration(root);
+                    MigrateV7ToV8(root);
+                    Settings migrated = Json.Deserialize<Settings>(Json.Serialize(root));
+                    if (migrated is null) throw new InvalidOperationException("设置根对象为空");
+
+                    needsSave = true;
+                    Log.Info($"设置已从 SchemaVersion 7 迁移到 {Settings.CurrentSchemaVersion}：外观包 id 归一（arknights / wuling 保留，其余 → {AppearanceCatalog.DefaultId}），视觉字段按包快照在启动时重放");
+                    return migrated;
+                }
+
+                // 不再做 0/1/2/3/4/5 → 6/7/8 的迁移；旧文件直接备份后用默认设置。
                 corrupted = true;
                 Log.Warn($"旧 SchemaVersion {version} 已不再支持（当前 {Settings.CurrentSchemaVersion}），按损坏处理");
                 return new Settings();
@@ -164,11 +182,78 @@ internal static class SettingsLoader
             }
         }
 
-        string versionKey = FindKey(root, "SchemaVersion");
-        root[versionKey is null ? "SchemaVersion" : versionKey] = Settings.CurrentSchemaVersion;
+        SetSchemaVersion(root);
 
         return Json.Serialize(root);
     }
+
+    /// <summary>
+    /// v7 → v8 一次性迁移（2.52）。外观参数改由外观包快照唯一拥有（设计文档 §7）：
+    /// 这里只把 id 归一，60+ 个视觉字段交给 <see cref="AppearanceStartup.Reapply"/> 按现代包快照重放。
+    ///
+    /// 为什么不在 JSON 里逐字段重写：这些字段的默认值 = 现代包基线，两处各写一遍迟早漂移；
+    /// 重放走的是与「切包 / 启动」同一条代码路径，迁移结果与手动切包逐字段一致，自检也只需断言一处。
+    /// </summary>
+    static void MigrateV7ToV8(Dictionary<string, object> root)
+    {
+        MigrateAppearanceIdentity(root);
+        SetSchemaVersion(root);
+    }
+
+    /// <summary>
+    /// 外观 id 归一（§7.1 方案 A）：卡片层 <c>Style.AppearanceId</c> 与设置页
+    /// <c>Behavior.SettingsAppearanceId</c> 都写。只有两个风格化包（arknights / wuling）原样保留，
+    /// endfield 族 / 空串（历史上代表自定义）/ 未知 id 一律落到默认包；
+    /// 因为 v8 的字段默认值已是现代包，保留旧 id 会得到「现代数值 + 旧 id」的错位身份。
+    /// </summary>
+    static bool MigrateAppearanceIdentity(Dictionary<string, object> root)
+    {
+        bool changed = false;
+        string before = "";
+
+        Dictionary<string, object> style = GetMap(root, "Style");
+        if (style is not null)
+        {
+            before = GetString(style, "AppearanceId");
+            string id = MigrateAppearanceId(before);
+            if (!string.Equals(before, id, StringComparison.Ordinal))
+            {
+                style[FindKey(style, "AppearanceId") ?? "AppearanceId"] = id;
+                changed = true;
+            }
+        }
+
+        Dictionary<string, object> behavior = GetMap(root, "Behavior");
+        if (behavior is not null)
+        {
+            string raw = GetString(behavior, "SettingsAppearanceId");
+            if (before.Length == 0) before = raw;
+            string id = MigrateAppearanceId(raw);
+            if (!string.Equals(raw, id, StringComparison.Ordinal))
+            {
+                behavior[FindKey(behavior, "SettingsAppearanceId") ?? "SettingsAppearanceId"] = id;
+                changed = true;
+            }
+        }
+
+        if (changed)
+            Log.Info($"Schema v7→v8：外观包 id「{before}」→ 内置包（arknights / wuling 保留，其余 {AppearanceCatalog.DefaultId}）");
+
+        return changed;
+    }
+
+    static string MigrateAppearanceId(string raw)
+    {
+        string id = AppearanceCatalog.NormalizeId(raw);
+        if (string.Equals(id, "arknights", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(id, "wuling", StringComparison.OrdinalIgnoreCase))
+            return id;
+
+        return AppearanceCatalog.DefaultId;
+    }
+
+    static void SetSchemaVersion(Dictionary<string, object> root) =>
+        root[FindKey(root, "SchemaVersion") ?? "SchemaVersion"] = Settings.CurrentSchemaVersion;
 
     /// <summary>
     /// 旧 Overlay.Topmost（bool，两项时代）映射成三态 DisplayMode。

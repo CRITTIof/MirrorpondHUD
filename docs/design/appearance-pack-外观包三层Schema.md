@@ -783,6 +783,49 @@ if (version == 7)
 - **G5 未评审**：本设计需 Lead 评审后才能进入实现包。
 - **G6 截图基线**：默认外观从深色变白底，`--screenshot-*` 的既有基线图必然变化，属预期；本任务无构建/截图产物，未验证。
 
+## 11. 实现状态（2026-12-12）
+
+本章如实记录 W2 落地情况，与上文规范冲突处以上文为准，本节只说明"实际做到了什么、没做什么、为什么"。
+
+### 11.1 已实现
+
+| 项 | 落地位置 | 说明 |
+|---|---|---|
+| 外观快照（§3 / §5） | `src/Core/AppearanceBaseline.cs` | `AppearancePack.StyleSnapshot` 由 `H ⊕ 主题层 ⊕ 卡片层` 生成；`AppearanceRuntime.TryApply` 与 `AppearanceStartup.Reapply` 走 `AppearanceBaseline.Apply`，整块替换 `Settings.Style`，只搬回 `CardAlign/FixedWidth/ShowValidityMark`（§3.4） |
+| 卡片层（§3.2） | `src/Core/AppearanceBaseline.cs` 的 `CardAppearance` | 16 个字段（含 `Endfield` 七开关 + 页脚模板），默认值 = 现代基线 |
+| 设置页层（§3.3 / §6.4） | `src/Core/SettingsPagePacks.cs` + `AppearancePack.SettingsPage` | 四份设置页包（几何 / 33 键调色板 / 纹理 / recipe）；`SettingsAppearanceCatalog.Load` 改为从 `AppearanceCatalog.Load` 派生，设置页外观与卡片外观共用同一套 id |
+| 内置四包 + 默认 modern（§6） | `src/Core/AppearanceCatalog.cs` | `modern`（默认）/ `endfield` / `arknights` / `wuling`；三套旧包保留可切 |
+| 迁移 v7 → v8（§7.2） | `src/Core/SettingsLoader.cs` | `MigrateV7ToV8` 只归一包 id（arknights / wuling 保留，endfield 族 / 空 / 未知 → modern）并写版本号；视觉字段交给启动重放，避免包值与字段默认两处漂移 |
+| 启动重放（§5.4） | `src/Core/AppearanceStartup.cs` + `ConfigStore.Load` | `AppearanceId` 为空不重放；找不到包 `Log.Warn` 后按自定义处理；重放有改动时写 `Log.Info`（最多列 8 个字段名）并把 `migrated` 置真以落盘 |
+| 截图路径重放（§5.4） | `src/Ui/Screenshots.cs` | `--screenshot-*` 先 `ConfigStore.Load` → `AppearanceStartup.Reapply` 再 `SettingsAppearanceRuntime.Apply`，保证截图等于重启后的外观 |
+| Reset 语义（§9.2） | `AppearanceThemeSection.ResetThemeClick` | 有包身份 → 恢复该包快照；无身份 → 回宿主基线 |
+| 自检（§9.3 第 2/3/4/5/6/7/8/9 项） | `src/SelfTest.cs` | 快照幂等、切包无残留、owner 唯一、modern 快照 == 字段默认、v7→v8 迁移、启动重放、七开关逐项、旧断言更新 |
+
+主题层数据源按 Lead 定：新增 `docs/themes/modern.mptheme`（嵌入资源，`LogicalName = themes/modern.mptheme`），卡片层与设置页层在 C# 常量里，三层没有第二份颜色表可比对漂移。
+
+### 11.2 与规范的偏差
+
+1. **新增了 `docs/themes/modern.mptheme`**：§7.1 原文写"不新增"，但 W2 定稿改为"主题层用 .mptheme 单一数据源"，否则现代配色要在 C# 里再抄一遍。副作用是"现代"会出现在主题下拉里——它是合法主题，行为与其它内置主题一致。
+2. **§9.3 第 1 项"包解析"未按原文执行**：没有 `.mpack` 解析器，改为断言"四包可由 C# 快照构建、modern 快照 == 字段默认、owner 无重复"；schema 2 拒绝 / 坏值带 JSON 路径这两条属 .mpack 解析器能力，本轮不适用。
+3. **`EndfieldStyleSettings` 类字段默认仍是七项全 true**：该文件不在 W2 写域内，未改；现代包的效果由快照显式写七开关保证，`new Settings()` 的 `Style.Endfield` 已在`Settings.cs` 的对象初始化器里改成现代值，因此外部观察不到差异。
+
+### 11.3 未实现
+
+- **`.mpack` 文件格式、解析器、导入导出**（§4 / §9.1）：四份包是 C# 内置快照，不是可交换文件；`schema` 版本校验、错误路径、`cardsAlt` 的解析入口都不存在。
+- **`cardsAlt`**（§6.6 / G2）：卡片层没有明暗变体，现代包的深色反色只在设置页生效。
+- **`docs/README.md` 索引**：写域外，未改（G1 仍在）。
+
+### 11.4 验证（2026-12-12 实测）
+
+- `dotnet build -c Release`：0 警告 0 错误（9 个卡片 manifest version=2.51.1 生成 OK）。
+- `bin/Release/MirrorpondHUD.exe --selftest --isolated`：退出码 **0**，日志末行"失败项: 0"；外观相关段落为"外观令牌: OK / 内置主题: OK / 主题文件: OK / 主题文件校验: OK"，并实测到迁移日志"Schema v7→v8：外观包 id「endfield」→ 内置包"与启动重放日志"外观包「现代」在启动时重置了 30 个字段"。
+- 截图：`bin/Release/screenshots/j2-pack/`，其中 `cards.png`（现代白卡、Apple 圆角、网格底纹、无边缘条、无铭牌编号）、`settings.png` + `settings-tab*.png`（现代设置页几何与暗色调色板）、`widgets*.png`（媒体 / Markdown 控件）。默认外观由深色变白底属预期（G6）。
+- 首跑曾因三处旧断言失败（默认令牌仍是旧蓝、modern 设置页 Dark/Light 写反、浮层正文被隐式 TextBlock 样式染成设置窗前景）：按"改断言与默认值、不放宽检查"的原则修正后全绿；第三处同时修了 `CardOverlayControls` 的本地前景落地（见 11.5）。
+
+### 11.5 顺带修掉的真实缺陷：浮层正文本地前景
+
+`CardModal` / `CardPopover` 原先把前景写在面板的继承属性（`TextElement.SetForeground`）上。WPF 里隐式 `TextBlock` 样式的 Setter 优先级高于继承值，而 `Theme.xaml` 的隐式样式把正文染成设置窗调色板的 `TextPrimary`：旧默认（深色卡片）下恰好同色看不出来，现代白卡会变成白底浅字。现由 `CardOverlayControls.cs` 末尾的 `OverlayText.ApplyForeground` 在 `ApplyStyle` / 打开时给"没有本地值"的 `TextBlock`/`AccessText` 落本地前景，按钮标签等显式配色不受影响；自检的对比度检查（≥3.0）因此恢复有效而不是被放宽。
+
 ## 附录 A：现有代码 → 三层映射（实现时对照）
 
 | 现有符号 | 位置 | 归到 |

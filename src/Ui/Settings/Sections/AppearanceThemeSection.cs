@@ -372,7 +372,7 @@ internal sealed class AppearanceThemeSection : SettingsSectionBase,
     string CurrentSettingsAppearanceId()
     {
         string id = _context?.Settings?.Behavior?.SettingsAppearanceId;
-        return string.IsNullOrWhiteSpace(id) ? "endfield" : id;
+        return string.IsNullOrWhiteSpace(id) ? AppearanceCatalog.DefaultId : id;
     }
 
     int SettingsAppearanceIndexOf(string id)
@@ -667,15 +667,34 @@ internal sealed class AppearanceThemeSection : SettingsSectionBase,
                 return;
             }
 
+            // 「还原默认外观」= 回到**默认包快照**，不是清空 Style（§9.2）。
+            // 身份指向某个包时重放该包：用户可能已经从「现代」切到「武陵」又点还原，
+            // 这时把值换成 modern 的会让下拉仍显示「武陵」而视觉变现代，身份与视觉脱节。
+            // 身份为空（自定义）才回宿主基线 H，与旧行为一致。
             var defaults = new Settings();
-            next.Style = defaults.Style;
-            next.Overlay.CornerRadius = defaults.Overlay.CornerRadius;
-            next.Overlay.Shadow = defaults.Overlay.Shadow;
-            next.Cli = defaults.Cli;
+            string identity = (next.Style?.AppearanceId ?? "").Trim();
+            AppearancePack pack = identity.Length == 0
+                ? null
+                : AppearanceCatalog.Find(AppearanceCatalog.NormalizeId(identity));
+            if (pack?.StyleSnapshot is not null)
+            {
+                AppearanceBaseline.Apply(next, pack.StyleSnapshot, pack.CliSnapshot, pack.CornerRadius, pack.Shadow);
+                next.Style.AppearanceId = pack.Id;
+                next.Style.ThemeName = pack.Name;
+            }
+            else
+            {
+                next.Style = defaults.Style;
+                next.Overlay.CornerRadius = defaults.Overlay.CornerRadius;
+                next.Overlay.Shadow = defaults.Overlay.Shadow;
+                next.Cli = defaults.Cli;
+            }
             next.Normalize();
             CardModel.Normalize(next);
             ApplyAppearanceDelta(next);
-            _themeStatusText.Text = "已还原默认外观，点“保存并应用”生效";
+            _themeStatusText.Text = pack?.StyleSnapshot is not null
+                ? $"已还原为外观包「{pack.Name}」，点“保存并应用”生效"
+                : "已还原默认外观，点“保存并应用”生效";
         }
         finally
         {
@@ -804,6 +823,10 @@ internal sealed class AppearanceThemeSection : SettingsSectionBase,
                 try { _appearanceCombo.SelectedIndex = 0; }
                 finally { _syncing = false; }
             }
+
+            // §9.4：手改后必须让用户知道微调不会被记住——否则下次切包/重启被快照覆盖时
+            // 用户会以为是程序把他的设置弄丢了。
+            _themeStatusText.Text = "已改为自定义外观；再次选择外观包会覆盖这些调整";
         }
         if (string.IsNullOrEmpty(settings.Style.ThemeName)) return;
 

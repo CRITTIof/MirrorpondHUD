@@ -445,20 +445,40 @@ internal static class SelfTest
         try
         {
             // 外观令牌（P1）：默认派生值必须等于旧 alpha 常量，非法值要被归一化掉。
+            // 2.52 W2：默认 = 现代包（近黑强调 + iOS 红），不再是旧蓝金。
             ThemeTokens defaults = ThemeResolver.Resolve(new StyleSettings());
-            bool defaultOk = defaults.Accent == System.Windows.Media.Color.FromRgb(0x2F, 0x6F, 0xEB)
-                          && defaults.Danger == System.Windows.Media.Color.FromRgb(0xD1, 0x43, 0x43);
+            bool defaultOk = defaults.Accent == System.Windows.Media.Color.FromRgb(0x1D, 0x1D, 0x1F)
+                          && defaults.Danger == System.Windows.Media.Color.FromRgb(0xD7, 0x00, 0x15);
 
+            // 派生路径单独测：显式清空软色 + 白前景，才能测到「按前景派生」而不是读到写死令牌。
             System.Windows.Media.Color fg = System.Windows.Media.Color.FromRgb(0xFF, 0xFF, 0xFF);
-            bool mutedOk = defaults.Muted.A == (byte)Math.Round(0.45 * 255)
-                        && defaults.Muted.R == fg.R && defaults.Muted.G == fg.G && defaults.Muted.B == fg.B;
+            StyleSettings derivedStyle = new()
+            {
+                Foreground = "#FFFFFF",
+                Muted = "",
+                Border = "",
+                Panel = "",
+                Scrollbar = "",
+                ScrollbarHot = "",
+                Success = "",
+                Warning = ""
+            };
+            ThemeTokens derived = ThemeResolver.Resolve(derivedStyle);
+            bool mutedOk = derived.Muted.A == (byte)Math.Round(0.45 * 255)
+                        && derived.Muted.R == fg.R && derived.Muted.G == fg.G && derived.Muted.B == fg.B;
 
-            bool scrollOk = defaults.Scrollbar.A == (byte)Math.Round(0.18 * 255)
-                         && defaults.ScrollbarHot.A == (byte)Math.Round(0.40 * 255);
+            // 现代包把滚动条软色显式压到 0.18 / 0.32（旧派生默认是 0.18 / 0.40）。
+            bool scrollOk = defaults.Scrollbar.A == (byte)0x2E
+                         && defaults.ScrollbarHot.A == (byte)0x52
+                         && derived.Scrollbar.A == (byte)Math.Round(0.18 * 255)
+                         && derived.ScrollbarHot.A == (byte)Math.Round(0.40 * 255);
 
-            // M3：状态色令牌为空时必须精确等于旧行为（Success=Accent，Warning=前景 0.9）。
-            bool statusOk = defaults.Success == defaults.Accent
-                         && defaults.Warning == ThemeResolver.WithAlpha(fg, 0.9);
+            // M3：状态色令牌为空时仍按旧规则派生（Success=Accent，Warning=前景 0.9）；
+            // 现代包写死了 #34C759 / #FF9500，所以用 derived 测派生、用 defaults 测包值。
+            bool statusOk = defaults.Success == System.Windows.Media.Color.FromRgb(0x34, 0xC7, 0x59)
+                         && defaults.Warning == System.Windows.Media.Color.FromRgb(0xFF, 0x95, 0x00)
+                         && derived.Success == derived.Accent
+                         && derived.Warning == ThemeResolver.WithAlpha(fg, 0.9);
             ThemeTokens customStatus = ThemeResolver.Resolve(new StyleSettings
             {
                 Success = "#112233",
@@ -678,7 +698,8 @@ internal static class SelfTest
                 }
             };
             bad.Normalize();
-            bool normalizeOk = bad.Style.Accent == "#2F6FEB" && bad.Style.Muted == ""
+            // 2.52 W2：v8 起字段默认 = 现代包基线，非法强调色回落近黑而不是旧蓝。
+            bool normalizeOk = bad.Style.Accent == "#1D1D1F" && bad.Style.Muted == ""
                             && bad.Style.Success == "" && bad.Style.Warning == ""
                             && bad.Style.Progress == ""
                             && bad.Style.Decoration == "None";
@@ -689,10 +710,20 @@ internal static class SelfTest
                        && !ColorCode.TryParse("#12345", out ca, out cr, out cg, out cb);
 
             // 非法颜色必须回落到调用方给的 fallback，而不是静默变成白色。
-            ThemeTokens badToken = ThemeResolver.Resolve(new StyleSettings { Foreground = "nope" });
+            // 显式清空 Muted / 传非法 Accent：v8 的默认软色已是现代包写死的 #AARRGGBB 令牌，
+            // 不清空就测不到「按前景派生」这条回退路径。
+            // 未归一 style 的脏值由 resolver 常量兜底（ThemeTokens.DefaultAccent），
+            // 真实启动路径上 Settings.Normalize 已把它写成现代值，这里只验兜底不抛不空。
+            ThemeTokens badToken = ThemeResolver.Resolve(new StyleSettings { Foreground = "nope", Muted = "", Accent = "nope" });
             bool fallbackOk = OverlaySurface.ParseColor("nope", fg) == fg
                            && badToken.Muted == ThemeResolver.WithAlpha(fg, 0.45)
-                           && badToken.Accent == System.Windows.Media.Color.FromRgb(0x2F, 0x6F, 0xEB);
+                           && badToken.Accent == OverlaySurface.ParseColor(ThemeResolver.DefaultAccent, fg);
+            // 默认 StyleSettings 的强调色 / 危险色 = 现代包（近黑 + iOS 红），主题令牌必须吃这组默认。
+            ThemeTokens modernToken = ThemeResolver.Resolve(new StyleSettings());
+            bool modernTokenOk = modernToken.Accent == System.Windows.Media.Color.FromRgb(0x1D, 0x1D, 0x1F)
+                              && modernToken.Danger == System.Windows.Media.Color.FromRgb(0xD7, 0x00, 0x15)
+                              && modernToken.Muted == System.Windows.Media.Color.FromArgb(0x8C, 0x1D, 0x1D, 0x1F)
+                              && modernToken.Border == System.Windows.Media.Color.FromArgb(0x1A, 0x1D, 0x1D, 0x1F);
 
             // 2.47.0：进度条颜色为空 = 跟随强调色；显式指定时覆盖成功 / 错误状态色。
             ThemeTokens progressDefault = ThemeResolver.Resolve(new StyleSettings());
@@ -711,19 +742,28 @@ internal static class SelfTest
                                 && CardFormat.Clock(3723) == "1:02:03"
                                 && CardFormat.Clock(-1) == "00:00";
 
-            // 2.36.0：M2–M8 默认全开；关闭 M6 后铭牌必须整体消失，信息 / 文本卡始终不显示。
+            // 2.52 W2：默认 = 现代包（M2 投影 + M5 按钮开，其余五项默认关）。
+            // M6 铭牌默认关闭是**有意的破坏性变化**：现代包不显示 // 01 / 页头与版本页脚，
+            // 所以默认设置下 CardMeta.Header 必须为空；显式打开 Meta 才回到终末地那套铭牌。
             var metaSettings = new Settings();
             var metaCard = new CardSettings { Id = "chat", Kind = "chat", Name = "对话" };
             metaSettings.Cards.Add(metaCard);
             metaSettings.Overlay.Monitor = 2;
-            bool metaOk = metaSettings.Style.Endfield.Shadow
-                       && metaSettings.Style.Endfield.SelectionBar
-                       && metaSettings.Style.Endfield.Buttons
-                       && metaSettings.Style.Endfield.SegmentProgress
-                       && metaSettings.Style.Endfield.Meta
-                       && metaSettings.Style.Endfield.CornerBrackets
-                       && metaSettings.Style.Endfield.CutCorners
-                       && CardMeta.Enabled(metaSettings, metaCard)
+            var modernChrome = metaSettings.Style.Endfield;
+            bool modernChromeOk = modernChrome.Shadow
+                               && !modernChrome.SelectionBar
+                               && modernChrome.Buttons
+                               && !modernChrome.SegmentProgress
+                               && !modernChrome.Meta
+                               && !modernChrome.CornerBrackets
+                               && !modernChrome.CutCorners
+                               && !CardMeta.Enabled(metaSettings, metaCard)
+                               && CardMeta.Header(metaSettings, metaCard).Length == 0
+                               && CardMeta.Footer(metaSettings, metaCard).Length == 0;
+
+            // 显式打开 Meta：铭牌必须原样回来（证明默认关是配置而非功能被删）。
+            metaSettings.Style.Endfield.Meta = true;
+            bool metaOk = CardMeta.Enabled(metaSettings, metaCard)
                        && !CardMeta.Enabled(metaSettings, new CardSettings { Kind = "infotext" })
                        && CardMeta.Header(metaSettings, metaCard) == "// 01 / ";
 
@@ -737,7 +777,7 @@ internal static class SelfTest
                           && CardMeta.Footer(metaSettings, metaCard).Length == 0;
             metaSettings.Style.Endfield.Meta = true;
 
-            bool endfieldOk = metaOk && footerOk && metaOffOk;
+            bool endfieldOk = modernChromeOk && metaOk && footerOk && metaOffOk;
 
             bool settingsThemeOk = Settings.NormalizeSettingsTheme("light") == "Light"
                                && Settings.NormalizeSettingsTheme("DARK") == "Dark"
@@ -753,14 +793,16 @@ internal static class SelfTest
                                  && Settings.NormalizeShape("SQUARE") == "Square"
                                  && Settings.NormalizeShape(" Round ") == "Round"
                                  && Settings.NormalizeShape("segmented") == "Segmented"
-                                 && Settings.NormalizeShape("spiral") == "Auto"
-                                 && Settings.NormalizeShape(null) == "Auto"
+                                 && Settings.NormalizeShape("spiral") == Settings.DefaultShape
+                                 && Settings.NormalizeShape(null) == Settings.DefaultShape
+                                 // 显式 "Auto" 仍保留「跟随分段进度令牌」语义（v8 只改了未知值回落）。
+                                 && Settings.NormalizeShape("AUTO") == "Auto"
                                  && new StyleSettings().ProgressShape == Settings.DefaultShape
                                  && new StyleSettings().RingShape == Settings.DefaultShape;
             var shapeStyle = new StyleSettings { ProgressShape = "Segmented", RingShape = "bogus" };
             new Settings { Style = shapeStyle }.Normalize();
             bool shapeNormalizedOk = shapeStyle.ProgressShape == "Segmented"
-                                  && shapeStyle.RingShape == "Auto";
+                                  && shapeStyle.RingShape == Settings.DefaultShape;
             bool shapeOk = shapeNormalizeOk && shapeNormalizedOk;
             var loopStyle = new StyleSettings
             {
@@ -795,7 +837,7 @@ internal static class SelfTest
                        && double.IsNaN(richProbe.LineHeight);
 
             themeOk = defaultOk && mutedOk && scrollOk && statusOk && cornerOk && contourOk && motionOk
-                   && validateOk && normalizeOk && codeOk && fallbackOk && progressColorOk && endfieldOk
+                   && validateOk && normalizeOk && codeOk && fallbackOk && modernTokenOk && progressColorOk && endfieldOk
                    && settingsThemeOk && motionAliasOk && loopThicknessOk && previewOk && textEffectOk
                    && richStyleOk && shapeOk;
         }
@@ -1218,6 +1260,11 @@ internal static class SelfTest
             bool wulingTheme = catalog.Exists(p => string.Equals(p.Id, "wuling", StringComparison.OrdinalIgnoreCase)
                                                    && string.Equals(p.Name, "武陵", StringComparison.Ordinal)
                                                    && p.Document is not null);
+            // 2.52 W2：现代包主题层（docs/themes/modern.mptheme）随外观包一起打包。
+            bool modernTheme = catalog.Exists(p => string.Equals(p.Id, AppearanceCatalog.ModernId, StringComparison.OrdinalIgnoreCase)
+                                                   && string.Equals(p.Name, "现代", StringComparison.Ordinal)
+                                                   && p.Document is not null);
+            if (!modernTheme) Log.Warn("内置主题缺少可解析的 modern（现代）");
             bool legacyThemesGone = !catalog.Exists(p => IsLegacyEndfieldId(p.Id));
             if (!endfieldTheme)
                 Log.Warn("内置主题缺少可解析的 endfield（终末地）");
@@ -1228,9 +1275,13 @@ internal static class SelfTest
             if (!legacyThemesGone)
                 Log.Warn("内置主题仍残留 endfield-ink / endfield-paper");
 
-            // 卡片外观包：endfield / arknights / wuling 三包可加载；旧 id 继续归一化到 endfield。
+            // 卡片外观包：modern / endfield / arknights / wuling 四包可加载；modern 是默认包，
+            // 旧 endfield-ink / endfield-paper id 归一化到 modern（P2 已删掉那两份主题）。
             var appearances = AppearanceCatalog.Load();
-            bool appearanceOk = appearances.Count == 3
+            bool appearanceOk = appearances.Count == 4
+                             && string.Equals(AppearanceCatalog.DefaultId, "modern", StringComparison.OrdinalIgnoreCase)
+                             && appearances.Exists(p => string.Equals(p.Id, "modern", StringComparison.OrdinalIgnoreCase)
+                                                        && string.Equals(p.Name, "现代", StringComparison.Ordinal))
                              && appearances.Exists(p => string.Equals(p.Id, "endfield", StringComparison.OrdinalIgnoreCase)
                                                         && string.Equals(p.Name, "终末地", StringComparison.Ordinal))
                              && appearances.Exists(p => string.Equals(p.Id, "arknights", StringComparison.OrdinalIgnoreCase)
@@ -1239,18 +1290,32 @@ internal static class SelfTest
                                                         && string.Equals(p.Name, "武陵", StringComparison.Ordinal))
                              && AppearanceCatalog.NormalizeId("endfield-ink") == AppearanceCatalog.DefaultId
                              && AppearanceCatalog.NormalizeId("endfield-paper") == AppearanceCatalog.DefaultId
+                             && AppearanceCatalog.NormalizeId("endfield") == "endfield"
                              && AppearanceCatalog.NormalizeId("") == ""
-                             && AppearanceCatalog.Find("endfield-ink") is not null
+                             && AppearanceCatalog.Find("endfield-ink").Id == AppearanceCatalog.DefaultId
                              && AppearanceCatalog.Find("arknights") is not null
-                             && AppearanceCatalog.Find("wuling") is not null;
+                             && AppearanceCatalog.Find("wuling") is not null
+                             // 未知 id 回退首项（默认包），不能返回 null 让 UI 去猜。
+                             && AppearanceCatalog.Find("no-such-pack").Id == AppearanceCatalog.DefaultId;
             if (!appearanceOk)
                 Log.Warn($"内置卡片外观包不符合预期: {appearances.Count} 个");
 
             // 设置页外观包：三套都可 Find；arknights 用信号青，wuling 用息壤绿；
             // 明暗两套 palette 必须覆盖 SettingsTheme 的全部键。
+            SettingsAppearancePack modernSettings = SettingsAppearanceCatalog.Find("modern");
             SettingsAppearancePack arknightsSettings = SettingsAppearanceCatalog.Find("arknights");
             SettingsAppearancePack wulingSettings = SettingsAppearanceCatalog.Find("wuling");
-            bool settingsAppearanceOk = SettingsAppearanceCatalog.Find("endfield") is not null
+            bool settingsAppearanceOk = modernSettings is not null
+                                     && string.Equals(modernSettings.Id, "modern", StringComparison.Ordinal)
+                                     && modernSettings.Dark.TryGetValue("Accent", out var modernAccent)
+                                     && string.Equals(modernAccent, "#F5F5F7", StringComparison.OrdinalIgnoreCase)
+                                     && modernSettings.Light.TryGetValue("Accent", out var modernLightAccent)
+                                     && string.Equals(modernLightAccent, "#1D1D1F", StringComparison.OrdinalIgnoreCase)
+                                     && Math.Abs(modernSettings.WindowRadius - 20) < 0.01
+                                     && Math.Abs(modernSettings.NavWidth - 224) < 0.01
+                                     && Math.Abs(modernSettings.CardRadius - 12) < 0.01
+                                     && PalettesComplete(modernSettings)
+                                     && SettingsAppearanceCatalog.Find("endfield") is not null
                                      && arknightsSettings is not null
                                      && string.Equals(arknightsSettings.Id, "arknights", StringComparison.Ordinal)
                                      && arknightsSettings.Dark.TryGetValue("Accent", out var arknightsAccent)
@@ -1284,7 +1349,10 @@ internal static class SelfTest
                           && AppearanceRuntime.TryApply(linked, AppearanceCatalog.Find("wuling"), out _)
                           && string.Equals(linked.Behavior.SettingsAppearanceId, "wuling", StringComparison.OrdinalIgnoreCase);
             }
-            bool markerTextureOk = string.Equals(arknightsSettings.SectionMarker, "\u25E2", StringComparison.Ordinal)
+            bool markerTextureOk = string.Equals(modernSettings.SectionMarker, "\u00B7", StringComparison.Ordinal)
+                                && string.Equals(modernSettings.Texture, "None", StringComparison.OrdinalIgnoreCase)
+                                && Math.Abs(modernSettings.TextureDensity - 0.5) < 0.001
+                                && string.Equals(arknightsSettings.SectionMarker, "\u25E2", StringComparison.Ordinal)
                                 && string.Equals(arknightsSettings.Texture, "Hatch", StringComparison.OrdinalIgnoreCase)
                                 && Math.Abs(arknightsSettings.TextureDensity - 0.35) < 0.001
                                 && string.Equals(wulingSettings.SectionMarker, "\u4E28", StringComparison.Ordinal)
@@ -1309,8 +1377,10 @@ internal static class SelfTest
             if (!wulingBrushOk) Log.Warn("武陵纸纹 DrawingBrush 生成失败或未冻结");
             if (!packLinkOk) Log.Warn("卡片外观包没有同步 SettingsAppearanceId");
 
-            themeCatalogOk = themeCatalogOk && endfieldTheme && arknightsTheme && wulingTheme
+            bool appearanceSnapshotOk = AppearanceSnapshotOk();
+            themeCatalogOk = themeCatalogOk && endfieldTheme && arknightsTheme && wulingTheme && modernTheme
                           && legacyThemesGone && appearanceOk && settingsAppearanceOk
+                          && appearanceSnapshotOk
                           && packLinkOk && markerTextureOk && decorationOk && wulingBrushOk;
 
             // X-10：SettingsTheme 的每个键都必须在 Theme.xaml 里存在，否则切明暗会丢色。
@@ -1332,6 +1402,174 @@ internal static class SelfTest
             Log.Error("内置主题自检异常", ex);
         }
         return themeCatalogOk;
+    }
+
+    /// <summary>
+    /// 2.52 W2：外观包三层 Schema 的快照自检（§9.3 第 2–5、7、8 项）。
+    ///
+    /// 为什么要单独一段：这些不变量跨「目录 / 快照 / 运行时 / 启动重放」四个类型，
+    /// 只断言下拉里有几个包是拦不住回归的——真正的坑是「切回去残留上一套字段」。
+    /// 第 1 项（.mpack 解析）本轮不实现文件格式，第 6 项（v7→v8 迁移）在设置加载段断言。
+    /// </summary>
+    static bool AppearanceSnapshotOk()
+    {
+        bool ok = true;
+        void Check(bool condition, string message)
+        {
+            if (condition) return;
+            ok = false;
+            Log.Warn($"外观包快照自检失败：{message}");
+        }
+
+        AppearancePack modern = AppearanceCatalog.Find(AppearanceCatalog.ModernId);
+        AppearancePack endfield = AppearanceCatalog.Find("endfield");
+        AppearancePack arknights = AppearanceCatalog.Find("arknights");
+        AppearancePack wuling = AppearanceCatalog.Find("wuling");
+        Check(modern?.StyleSnapshot is not null && modern.CliSnapshot is not null,
+            "modern 缺快照（modern.mptheme 未打包？）");
+        Check(endfield?.StyleSnapshot is not null && arknights?.StyleSnapshot is not null
+              && wuling?.StyleSnapshot is not null, "endfield / arknights / wuling 缺快照");
+        if (!ok) return false;
+
+        // 5. 文档 / 代码一致：modern 的每个值必须等于字段默认（§3 基线列）。
+        //    身份字段由切包流程写（ThemeName=包名），不参与比对。
+        StyleSettings modernClone = AppearanceBaseline.CloneStyle(modern.StyleSnapshot);
+        modernClone.ThemeName = "";
+        List<string> defaultDrift = AppearanceBaseline.Diff(modernClone, new Settings().Style);
+        Check(defaultDrift.Count == 0,
+            $"modern 与字段默认不一致：{string.Join("、", defaultDrift)}");
+        var defaultCli = new Settings().Cli;
+        Check(modern.CliSnapshot.MaxWidth == defaultCli.MaxWidth
+              && modern.CliSnapshot.MaxHeight == defaultCli.MaxHeight
+              && modern.CliSnapshot.EntryMaxHeight == defaultCli.EntryMaxHeight
+              && modern.CliSnapshot.MaxEntries == defaultCli.MaxEntries,
+            "modern 的 Cli 四项与默认值不一致");
+        Check(Math.Abs(modern.CornerRadius - 22) < 1e-9 && modern.Shadow,
+            "modern 的窗口圆角 / 阴影与默认值不一致");
+        Check(string.Equals(modern.StyleSnapshot.CornerStyle, "Apple", StringComparison.Ordinal)
+              && string.Equals(modern.StyleSnapshot.Decoration, "Grid", StringComparison.OrdinalIgnoreCase),
+            "modern 的 CornerStyle / Decoration 不是 Apple / Grid");
+
+        // 2. 快照幂等：同一份主题连续 Build 两次，差异必须为 0。
+        ThemePreset modernTheme = ThemeCatalog.Load().Find(t => string.Equals(t.Id, "modern", StringComparison.OrdinalIgnoreCase));
+        Check(modernTheme?.Document is not null, "找不到 modern.mptheme");
+        if (modernTheme?.Document is not null)
+        {
+            var probe = new AppearancePack
+            {
+                Id = "probe",
+                Name = "探针",
+                ThemeId = "modern",
+                SettingsPage = SettingsPagePacks.Modern(),
+                Cards = new CardAppearance()
+            };
+            AppearanceBaseline.Build(probe, modernTheme.Document);
+            StyleSettings once = AppearanceBaseline.CloneStyle(probe.StyleSnapshot);
+            AppearanceBaseline.Build(probe, modernTheme.Document);
+            List<string> drift = AppearanceBaseline.Diff(probe.StyleSnapshot, once);
+            Check(drift.Count == 0, $"快照不幂等：{string.Join("、", drift)}");
+        }
+
+        // 4. 无重复 owner：主题层 / 卡片层 / 身份字段两两不交集。
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        int duplicates = 0;
+        foreach (string name in AppearanceBaseline.VisualFieldNames())
+        {
+            if (!seen.Add(name)) duplicates++;
+        }
+        Check(duplicates == 0, $"视觉字段有 {duplicates} 个重复 owner");
+        Check(seen.Count == AppearanceBaseline.ThemeStyleFields.Length
+                         + AppearanceBaseline.CardStyleFields.Length
+                         + AppearanceBaseline.IdentityStyleFields.Length,
+            "视觉字段数量与三层清单不一致");
+
+        // 3. 切包恢复（C21 回归）：modern → endfield → modern 后不能残留终末地的值。
+        var swap = new Settings();
+        Check(AppearanceRuntime.TryApply(swap, modern, out _), "modern 套用失败");
+        Check(string.Equals(swap.Style.CornerStyle, "Apple", StringComparison.Ordinal) && !swap.Style.EdgeBar,
+            "modern 套用后 CornerStyle / EdgeBar 不是现代值");
+        Check(AppearanceRuntime.TryApply(swap, endfield, out _), "endfield 套用失败");
+        bool endfieldApplied = string.Equals(swap.Style.CornerStyle, "Round", StringComparison.Ordinal)
+                            && swap.Style.EdgeBar
+                            && string.Equals(swap.Style.ScrollbarStyle, "Default", StringComparison.Ordinal)
+                            && swap.Style.Endfield.Meta
+                            && swap.Style.Endfield.SegmentProgress;
+        Check(endfieldApplied, "endfield 套用后没有覆盖成终末地值");
+        Check(AppearanceRuntime.TryApply(swap, modern, out _), "切回 modern 失败");
+        bool backOk = string.Equals(swap.Style.CornerStyle, "Apple", StringComparison.Ordinal)
+                   && !swap.Style.EdgeBar
+                   && string.Equals(swap.Style.ScrollbarStyle, "Default", StringComparison.Ordinal)
+                   && string.Equals(swap.Style.BracketStyle, "Default", StringComparison.Ordinal)
+                   && !swap.Style.Acrylic
+                   && swap.Style.BackgroundImage.Length == 0
+                   && !swap.Style.Endfield.Meta
+                   && !swap.Style.Endfield.CutCorners
+                   && string.Equals(swap.Style.AppearanceId, AppearanceCatalog.ModernId, StringComparison.Ordinal)
+                   && string.Equals(swap.Style.ThemeName, "现代", StringComparison.Ordinal);
+        Check(backOk, "modern → endfield → modern 后残留了上一套外观");
+
+        // 8. 七开关逐项：四包各自写全 snapshot，且写入设置后逐字段相等
+        //（防实现者图省事一把全 false / 只写部分开关）。
+        Check(modern.StyleSnapshot.Endfield.Shadow && modern.StyleSnapshot.Endfield.Buttons
+              && !modern.StyleSnapshot.Endfield.SelectionBar && !modern.StyleSnapshot.Endfield.SegmentProgress
+              && !modern.StyleSnapshot.Endfield.Meta && !modern.StyleSnapshot.Endfield.CornerBrackets
+              && !modern.StyleSnapshot.Endfield.CutCorners,
+            "modern 七开关不是 shadow/buttons 开、其余五项关");
+        foreach (AppearancePack pack in new[] { modern, endfield, arknights, wuling })
+        {
+            var target = new Settings();
+            Check(AppearanceRuntime.TryApply(target, pack, out string applyError), $"套用 {pack.Id} 失败：{applyError}");
+            EndfieldStyleSettings want = pack.Cards.Endfield;
+            EndfieldStyleSettings got = target.Style.Endfield;
+            Check(got.Shadow == want.Shadow && got.SelectionBar == want.SelectionBar
+                  && got.Buttons == want.Buttons && got.SegmentProgress == want.SegmentProgress
+                  && got.Meta == want.Meta && got.CornerBrackets == want.CornerBrackets
+                  && got.CutCorners == want.CutCorners
+                  && string.Equals(got.FooterText, want.FooterText, StringComparison.Ordinal),
+                $"{pack.Id} 的七开关写入设置后与包数据不一致");
+        }
+
+        // 7. 启动重放：手改过的字段必须在启动时回到包值；自定义 / 未知 id 不重放。
+        var replay = new Settings();
+        AppearanceRuntime.TryApply(replay, modern, out _);
+        replay.Style.CornerStyle = "Cut";
+        replay.Style.EdgeBar = true;
+        replay.Style.Acrylic = true;
+        replay.Style.BackgroundImage = "leak.png";
+        replay.Cli.MaxWidth = 123;
+        int replayed = AppearanceStartup.Reapply(replay).Count;
+        Check(replayed > 0 && string.Equals(replay.Style.CornerStyle, "Apple", StringComparison.Ordinal)
+              && !replay.Style.EdgeBar && !replay.Style.Acrylic
+              && replay.Style.BackgroundImage.Length == 0
+              && replay.Cli.MaxWidth == modern.CliSnapshot.MaxWidth,
+            "启动重放没有把被手改的字段写回 modern 包值");
+
+        var custom = new Settings();
+        custom.Style.AppearanceId = "";
+        custom.Style.CornerStyle = "Cut";
+        Check(AppearanceStartup.Reapply(custom).Count == 0
+              && string.Equals(custom.Style.CornerStyle, "Cut", StringComparison.Ordinal),
+            "自定义外观（空 id）被启动重放覆盖了");
+
+        var missing = new Settings();
+        missing.Style.AppearanceId = "no-such-pack";
+        missing.Style.CornerStyle = "Cut";
+        Check(AppearanceStartup.Reapply(missing).Count == 0
+              && string.Equals(missing.Style.CornerStyle, "Cut", StringComparison.Ordinal),
+            "找不到外观包时不应静默套用默认包");
+
+        // I3：快照整块替换 Style，但布局语义字段必须原样保留。
+        var layout = new Settings();
+        layout.Style.CardAlign = "Right";
+        layout.Style.FixedWidth = 321;
+        layout.Style.ShowValidityMark = true;
+        AppearanceRuntime.TryApply(layout, endfield, out _);
+        Check(string.Equals(layout.Style.CardAlign, "Right", StringComparison.Ordinal)
+              && Math.Abs(layout.Style.FixedWidth - 321) < 1e-9
+              && layout.Style.ShowValidityMark,
+            "切包把 CardAlign / FixedWidth / ShowValidityMark 覆盖了（不属任何一层）");
+
+        return ok;
     }
 
     /// <summary>已删除的两套旧终末地 id；自检用它断言内置主题 / 外观包不再出现。</summary>
@@ -2002,7 +2240,7 @@ internal static class SelfTest
                     v6ChatModeOk = string.Equals(Convert.ToString(modeNode), "Context", StringComparison.Ordinal);
             }
         }
-        bool v6Ok = !corrupted && needsSave && v6.SchemaVersion == 7
+        bool v6Ok = !corrupted && needsSave && v6.SchemaVersion == Settings.CurrentSchemaVersion
                  && v6.Style.GlassMode == "DesktopFeed"
                  && v6.Style.BlurRadius == 26
                  && v6.Style.BlurFps == 12
@@ -2013,10 +2251,43 @@ internal static class SelfTest
             "{\"SchemaVersion\":6,\"Style\":{\"GlassMode\":\"Compat\",\"GlassBlur\":26,\"GlassFps\":12," +
             "\"AcrylicBlur\":7,\"AcrylicFps\":20},\"Cards\":[]}";
         Settings v6Compat = SettingsLoader.Load(legacyV6Compat, out needsSave, out corrupted);
-        bool v6CompatOk = !corrupted && needsSave && v6Compat.SchemaVersion == 7
+        bool v6CompatOk = !corrupted && needsSave && v6Compat.SchemaVersion == Settings.CurrentSchemaVersion
                        && v6Compat.Style.GlassMode == "Compat"
                        && v6Compat.Style.BlurRadius == 7
                        && v6Compat.Style.BlurFps == 20;
+
+        // 2.52 W2：v7 → v8。外观参数从「增量可残留」改成「外观包快照唯一 owner」：
+        // 迁移只归一 id + 版本号；视觉字段本身交给启动重放，避免同一份包值在迁移和字段默认里两处漂移。
+        const string legacyV7Endfield =
+            "{\"SchemaVersion\":7,\"Style\":{\"AppearanceId\":\"endfield\",\"CornerStyle\":\"Round\"," +
+            "\"EdgeBar\":true,\"BackgroundImage\":\"old.png\"}," +
+            "\"Behavior\":{\"SettingsAppearanceId\":\"endfield\"}," +
+            "\"Cards\":[{\"Id\":\"chat-legacy\",\"Kind\":\"chat\",\"Name\":\"旧对话\"}]}";
+        Settings v7 = SettingsLoader.Load(legacyV7Endfield, out needsSave, out corrupted);
+        bool v7Ok = !corrupted && needsSave && v7.SchemaVersion == Settings.CurrentSchemaVersion
+                 && v7.Style.AppearanceId == AppearanceCatalog.ModernId
+                 && v7.Behavior.SettingsAppearanceId == AppearanceCatalog.ModernId
+                 && v7.Cards.Count == 1
+                 && v7.Cards[0].Kind == "chat";
+        // 迁移本身不动视觉字段（旧值原样留下），启动重放才会把它们写成 modern 快照。
+        bool v7DeferredOk = v7.Style.CornerStyle == "Round"
+                         && v7.Style.EdgeBar
+                         && v7.Style.BackgroundImage == "old.png";
+
+        Settings v7Arknights = SettingsLoader.Load(
+            "{\"SchemaVersion\":7,\"Style\":{\"AppearanceId\":\"arknights\"},\"Cards\":[]}",
+            out needsSave, out corrupted);
+        bool v7KeepOk = !corrupted && needsSave && v7Arknights.Style.AppearanceId == "arknights";
+
+        Settings v7Empty = SettingsLoader.Load(
+            "{\"SchemaVersion\":7,\"Style\":{\"AppearanceId\":\"\"},\"Cards\":[]}",
+            out needsSave, out corrupted);
+        bool v7EmptyOk = !corrupted && needsSave && v7Empty.Style.AppearanceId == AppearanceCatalog.DefaultId;
+
+        Settings v7Unknown = SettingsLoader.Load(
+            "{\"SchemaVersion\":7,\"Style\":{\"AppearanceId\":\"custom-xyz\"},\"Cards\":[]}",
+            out needsSave, out corrupted);
+        bool v7UnknownOk = !corrupted && needsSave && v7Unknown.Style.AppearanceId == AppearanceCatalog.DefaultId;
 
         // J1-3：bool Topmost 改成三态 DisplayMode 后的精确迁移。
         // 旧配置里的 false（仅桌面）不能被静默改成默认置顶，否则用户升级后 z-order 行为直接变了。
@@ -2046,7 +2317,8 @@ internal static class SelfTest
                           && unknownSettings.Cards[0].Extras.ContainsKey("plugin");
 
         return brokenOk && oldOk && unversionedOk && futureOk && overflowOk
-            && caseVersionOk && v6Ok && v6CompatOk && displayModeMigrationOk && unknownKindOk;
+            && caseVersionOk && v6Ok && v6CompatOk && displayModeMigrationOk && unknownKindOk
+            && v7Ok && v7DeferredOk && v7KeepOk && v7EmptyOk && v7UnknownOk;
     }
 
     /// <summary>状态存储：原子写、损坏回退 .bak、拒绝路径穿越、删除；清理逻辑保持原 try/finally。</summary>
