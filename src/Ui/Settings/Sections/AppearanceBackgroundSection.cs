@@ -11,10 +11,10 @@ namespace MirrorpondHUD.Ui;
 /// <summary>
 /// 外观 ·「背景」分区（阶段 2 M4c，自下而上迁移的第三个分区）：背景色 / 不透明度 / 图片路径与
 /// 选择清除、拉伸 / 图片不透明度、角处理（圆角或切角 + 半径）、进度条 / 圆环形状、边缘条
-/// （开关 / 粗细 / 颜色 / 擦入出场）、显示投影。
+/// （开关 / 粗细 / 颜色 / 擦入出场）、投影（关闭 / 标准 / 柔和）。
 ///
 /// 几何逐像素照抄迁移前 XAML：110px 标签列、各行 10px 下边距、两处 110 缩进提示、
-/// 「边缘条」复选框仍占标签列、末行「显示投影」110 缩进；图片行多一行 8px 上间距的选项组。
+/// 「边缘条」复选框仍占标签列；图片行多一行 8px 上间距的选项组。
 ///
 /// 写回全部走 <see cref="SettingsSectionContext.AppearanceChanged"/>（外观字段：标脏 + 清主题身份 +
 /// 重建预览），只写当前 <c>context.Settings</c>；Reload 回填，未创建分区不提交。
@@ -48,8 +48,10 @@ internal sealed class AppearanceBackgroundSection : SettingsSectionBase
     AppearanceNumberRow _edgeWidth;
     CardColorPicker _edgeColor;
     CardToggle _edgeWipe;
+    ComboBox _edgeSide;
+    CardFormRow _edgeSideRow;
 
-    CardToggle _shadow;
+    ComboBox _projection;
 
     /// <summary>正在程序化套值（Reload）：此时控件事件不是用户操作，不写树、不标脏。</summary>
     bool _syncing;
@@ -60,7 +62,7 @@ internal sealed class AppearanceBackgroundSection : SettingsSectionBase
 
     /// <summary>
     /// 自下而上迁移：接在 legacy 的「CLI 交互面板」之后、「装饰」（40）之前，
-    /// 与迁移前页面顺序一致；动效 / 终末地 / 高级仍排在后面。
+    /// 与迁移前页面顺序一致；动效 / 卡片细节 / 高级仍排在后面。
     /// </summary>
     public override int Order => 30;
 
@@ -247,12 +249,31 @@ internal sealed class AppearanceBackgroundSection : SettingsSectionBase
         edgeRow.Children.Add(edgeContent);
         form.Children.Add(edgeRow);
 
+        // C5：边缘条方向。默认「跟随布局」，只有手动选过一次才固定；
+        // 行只在边缘条开启时出现（关掉边缘条就没有方向可言）。
+        _edgeSide = SettingsSectionControls.HostCombo(120);
+        _edgeSide.HorizontalAlignment = HorizontalAlignment.Left;
+        _edgeSide.Items.Add(SettingsSectionControls.HostItem("跟随布局", Settings.EdgeBarSideAuto));
+        _edgeSide.Items.Add(SettingsSectionControls.HostItem("左", Settings.EdgeBarSideLeft));
+        _edgeSide.Items.Add(SettingsSectionControls.HostItem("右", Settings.EdgeBarSideRight));
+        _edgeSide.Items.Add(SettingsSectionControls.HostItem("上", Settings.EdgeBarSideTop));
+        _edgeSide.Items.Add(SettingsSectionControls.HostItem("下", Settings.EdgeBarSideBottom));
+        _edgeSide.SelectionChanged += (sender, e) => WriteEdgeSide();
+        _edgeSideRow = form.AddRow("方向", _edgeSide);
+        _edgeSideRow.Margin = new Thickness(0, 0, 0, 10);
+
         // ==================== 投影 ====================
 
-        _shadow = SettingsSectionControls.HostToggle("显示投影");
-        _shadow.Checked += (sender, e) => WriteShadow();
-        _shadow.Unchecked += (sender, e) => WriteShadow();
-        SettingsSectionControls.AddWholeRow(form, _shadow, new Thickness(110, 4, 0, 0));
+        // 关闭 / 标准 / 柔和：总开关与投影样式合成一个下拉，避免两个勾选框各说一半。
+        // 「柔和」= 零偏移的环境阴影（原来的「环境阴影」开关），「标准」= 从上方打光的投影。
+        _projection = SettingsSectionControls.HostCombo(150);
+        _projection.HorizontalAlignment = HorizontalAlignment.Left;
+        _projection.Items.Add(SettingsSectionControls.HostItem("关闭", "Off"));
+        _projection.Items.Add(SettingsSectionControls.HostItem("标准", "Standard"));
+        _projection.Items.Add(SettingsSectionControls.HostItem("柔和", "Soft"));
+        _projection.SelectionChanged += (sender, e) => WriteProjection();
+        CardFormRow projectionRow = form.AddRow("投影", _projection);
+        projectionRow.Margin = new Thickness(0, 0, 0, 10);
 
         // 毛玻璃开关在「高级」分区：系统亚克力变化后由页内枢纽通知本分区重算角处理行。
         SettingsSectionVisibilityHub hub = context.VisibilityHub;
@@ -352,10 +373,27 @@ internal sealed class AppearanceBackgroundSection : SettingsSectionBase
         WriteStyle(style => style.EdgeBarWipe = _edgeWipe.IsChecked == true, true);
     }
 
-    void WriteShadow()
+    void WriteEdgeSide()
     {
         if (_syncing) return;
-        WriteOverlay(overlay => overlay.Shadow = _shadow.IsChecked == true, true);
+        string side = Settings.NormalizeEdgeBarSide((_edgeSide?.SelectedItem as ComboBoxItem)?.Tag as string);
+        WriteStyle(style => style.EdgeBarSide = side, true);
+    }
+
+    void WriteProjection()
+    {
+        if (_syncing) return;
+
+        // 0 关闭 / 1 标准 / 2 柔和：总开关落在 Overlay.Shadow，样式落在 Endfield.Shadow。
+        int index = _projection?.SelectedIndex ?? 1;
+        StyleSettings style = _context?.Settings?.Style;
+        if (style is null) return;
+
+        style.Endfield ??= new EndfieldStyleSettings();
+        style.Endfield.Shadow = index == 2;
+        _context.Settings.Overlay ??= new OverlaySettings();
+        _context.Settings.Overlay.Shadow = index != 0;
+        _context.AppearanceChanged?.Invoke();
     }
 
     void WriteStyle(Action<StyleSettings> write, bool notify)
@@ -405,11 +443,22 @@ internal sealed class AppearanceBackgroundSection : SettingsSectionBase
 
     void ApplyEdgeWipeState()
     {
-        if (_edgeWipe is not null && _edgeBar is not null)
-            _edgeWipe.IsEnabled = _edgeBar.IsChecked == true;
+        bool enabled = _edgeBar?.IsChecked == true;
+        if (_edgeWipe is not null) _edgeWipe.IsEnabled = enabled;
+        if (_edgeSideRow is not null)
+            _edgeSideRow.Visibility = enabled ? Visibility.Visible : Visibility.Collapsed;
     }
 
     void OnPageVisibilityChanged(object sender, EventArgs e) => ApplyCornerState();
+
+    static int EdgeSideIndex(string side) => side switch
+    {
+        Settings.EdgeBarSideLeft => 1,
+        Settings.EdgeBarSideRight => 2,
+        Settings.EdgeBarSideTop => 3,
+        Settings.EdgeBarSideBottom => 4,
+        _ => 0
+    };
 
     public override void Reload(Settings settings)
     {
@@ -434,7 +483,10 @@ internal sealed class AppearanceBackgroundSection : SettingsSectionBase
             _edgeWidth.SetValue(style.EdgeBarWidth);
             _edgeColor.Value = style.EdgeBarColor ?? "";
             _edgeWipe.IsChecked = style.EdgeBarWipe;
-            _shadow.IsChecked = overlay?.Shadow == true;
+            _edgeSide.SelectedIndex = EdgeSideIndex(Settings.NormalizeEdgeBarSide(style.EdgeBarSide));
+            // 关闭 / 标准 / 柔和：总开关关掉时一律显示「关闭」，否则看投影样式。
+            _projection.SelectedIndex = overlay?.Shadow != true
+                ? 0 : style.Endfield?.Shadow == true ? 2 : 1;
         }
         finally
         {

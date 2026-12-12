@@ -36,7 +36,7 @@ namespace MirrorpondHUD.Tests;
 /// M2 热键页：目录注册 <c>hotkeys.global</c>（Title=全局 / Order=10）与扁平
 /// <c>hotkeys.cards</c>（Order=20 / IsFlat=true）；录制 / 清空立即写回 <c>Settings.Hotkeys</c>，
 /// Reload 换树后仍写进当前副本；卡片动作面板按当前卡片 Kind 重建，写回走 <c>Hotkeys.SetCardAction</c>。
-/// M4b 外观页：<c>appearance.motion</c>（Order 60）与 <c>appearance.endfield</c>（70）接在
+/// M4b 外观页：<c>appearance.motion</c>（Order 60）与 <c>appearance.details</c>（70）接在
 /// 「高级」（M4e 起 90）之前；两分区只走 <c>AppearanceChanged</c>。
 /// M4c 外观页：背景（30）/ 装饰（40）/ 等高线（50）三个分区；背景图选择走宿主回调、配色镜像通过
 /// <c>context.RegisterColorSource</c> 登记（M4e 起改为 <c>context.Colors</c> 注册表），
@@ -1468,7 +1468,7 @@ public sealed class SettingsSectionsTests
         Assert.Equal("网卡 B", settings.Data.NetworkAdapter);
     });
 
-    // ==================== 外观页（M4a 高级 / M4b 动效 + 终末地视觉） ====================
+    // ==================== 外观页（M4a 高级 / M4b 动效 + 卡片细节） ====================
 
     [Fact]
     public void CatalogRegistersAppearancePageWithMarkdownInVisualOrder()
@@ -1555,8 +1555,8 @@ public sealed class SettingsSectionsTests
             },
             section =>
             {
-                Assert.Equal("appearance.endfield", section.Id);
-                Assert.Equal("终末地视觉", section.Title);
+                Assert.Equal("appearance.details", section.Id);
+                Assert.Equal("卡片细节", section.Title);
                 Assert.Equal(70, section.Order);
                 Assert.False(section.IsFlat);
             },
@@ -1586,7 +1586,7 @@ public sealed class SettingsSectionsTests
                          "appearance.theme", "appearance.palette", "appearance.cards", "appearance.layout",
                          "appearance.text", "appearance.markdown", "appearance.cli", "appearance.background",
                          "appearance.decoration", "appearance.contour",
-                         "appearance.endfield", "appearance.advanced",
+                         "appearance.details", "appearance.advanced",
                      },
                      page.Sections.Select(host => host.Section.Id).ToArray());
         Assert.All(page.Sections, host => Assert.IsType<SettingsSectionHost>(host));
@@ -2128,15 +2128,13 @@ public sealed class SettingsSectionsTests
     });
 
     [Fact]
-    public void AppearanceEndfieldWritesBackAndReloadsFlagsAndStyles() => RunSta(() =>
+    public void AppearanceCardDetailWritesBackAndReloadsFlagsAndStyles() => RunSta(() =>
     {
         var settings = new Settings();
         settings.Style.Endfield = new EndfieldStyleSettings
         {
-            Shadow = true,
             SelectionBar = false,
             Buttons = true,
-            SegmentProgress = false,
             Meta = true,
             CornerBrackets = false,
             CutCorners = true,
@@ -2152,27 +2150,23 @@ public sealed class SettingsSectionsTests
             appearanceChanged: () => appearanceChanges++);
         var page = new SettingsPageHost(
             SettingsSectionCatalog.Find(SettingsSectionCatalog.AppearancePageId), context);
-        DependencyObject endfield = SectionBody(page, "appearance.endfield");
+        DependencyObject details = SectionBody(page, "appearance.details");
 
-        List<CardToggle> toggles = FindAll<CardToggle>(endfield).ToList();
-        Assert.Equal(7, toggles.Count);
-        CardToggle shadow = ToggleByText(endfield, "环境阴影");
-        CardToggle selection = ToggleByText(endfield, "选中左条");
-        CardToggle buttons = ToggleByText(endfield, "工业按钮");
-        CardToggle segment = ToggleByText(endfield, "分段进度");
-        CardToggle meta = ToggleByText(endfield, "编号与页脚");
-        CardToggle brackets = ToggleByText(endfield, "角括号");
-        CardToggle cut = ToggleByText(endfield, "切角");
-        ComboBox scrollbar = FindAll<ComboBox>(endfield).Single(combo => Math.Abs(combo.Width - 120) < 0.1);
-        ComboBox bracket = FindAll<ComboBox>(endfield).Single(combo => Math.Abs(combo.Width - 150) < 0.1);
-        TextBox footer = FindAll<TextBox>(endfield).Single(box => Math.Abs(box.Width - 360) < 0.1);
-        CardFormRow footerRow = RowByLabel(endfield, "页脚内容");
+        List<CardToggle> toggles = FindAll<CardToggle>(details).ToList();
+        Assert.Equal(5, toggles.Count);
+        CardToggle selection = ToggleByText(details, "选中左条");
+        CardToggle buttons = ToggleByText(details, "实心按钮");
+        CardToggle meta = ToggleByText(details, "编号与页脚");
+        CardToggle brackets = ToggleByText(details, "角括号");
+        CardToggle cut = ToggleByText(details, "按钮切角");
+        ComboBox scrollbar = FindAll<ComboBox>(details).Single(combo => Math.Abs(combo.Width - 120) < 0.1);
+        ComboBox bracket = FindAll<ComboBox>(details).Single(combo => Math.Abs(combo.Width - 150) < 0.1);
+        TextBox footer = FindAll<TextBox>(details).Single(box => Math.Abs(box.Width - 360) < 0.1);
+        CardFormRow footerRow = RowByLabel(details, "页脚内容");
 
-        // 初始装载：七个开关 / 两套皮肤 / 页脚文案都跟随设置树。
-        Assert.True(shadow.IsChecked);
+        // 初始装载：五个开关 / 两套皮肤 / 页脚文案都跟随设置树。
         Assert.False(selection.IsChecked);
         Assert.True(buttons.IsChecked);
-        Assert.False(segment.IsChecked);
         Assert.True(meta.IsChecked);
         Assert.False(brackets.IsChecked);
         Assert.True(cut.IsChecked);
@@ -2182,15 +2176,11 @@ public sealed class SettingsSectionsTests
         Assert.True(EffectiveVisible(footerRow));
 
         // 开关 / 下拉 / 页脚文案 → 写回 Style.Endfield / ScrollbarStyle / BracketStyle；
-        // 终末地属于外观，只走 AppearanceChanged（C-1）。
-        shadow.IsChecked = false;
-        Assert.False(settings.Style.Endfield.Shadow);
+        // 卡片细节属于外观，只走 AppearanceChanged（C-1）。
         selection.IsChecked = true;
         Assert.True(settings.Style.Endfield.SelectionBar);
         buttons.IsChecked = false;
         Assert.False(settings.Style.Endfield.Buttons);
-        segment.IsChecked = true;
-        Assert.True(settings.Style.Endfield.SegmentProgress);
         brackets.IsChecked = true;
         Assert.True(settings.Style.Endfield.CornerBrackets);
         cut.IsChecked = false;
@@ -2216,10 +2206,8 @@ public sealed class SettingsSectionsTests
         var next = new Settings();
         next.Style.Endfield = new EndfieldStyleSettings
         {
-            Shadow = false,
             SelectionBar = false,
             Buttons = false,
-            SegmentProgress = false,
             Meta = false,
             CornerBrackets = false,
             CutCorners = false,
@@ -2229,10 +2217,8 @@ public sealed class SettingsSectionsTests
         next.Style.BracketStyle = "Chat";
         page.Reload(next);
 
-        Assert.False(shadow.IsChecked);
         Assert.False(selection.IsChecked);
         Assert.False(buttons.IsChecked);
-        Assert.False(segment.IsChecked);
         Assert.False(meta.IsChecked);
         Assert.False(brackets.IsChecked);
         Assert.False(cut.IsChecked);
@@ -2243,27 +2229,27 @@ public sealed class SettingsSectionsTests
         Assert.Equal("x{code}", settings.Style.Endfield.FooterText);  // 旧树保持原值
 
         // Reload 后继续编辑必须写进新树，而不是保存前的旧树。
-        shadow.IsChecked = true;
-        Assert.True(next.Style.Endfield.Shadow);
-        Assert.False(settings.Style.Endfield.Shadow);
+        cut.IsChecked = true;
+        Assert.True(next.Style.Endfield.CutCorners);
+        Assert.False(settings.Style.Endfield.CutCorners);
 
-        // 外观·终末地没有额外校验规则：保存前 Validate 不挡保存。
+        // 外观·卡片细节没有额外校验规则：保存前 Validate 不挡保存。
         Assert.Null(page.Validate(next));
     });
 
     [Fact]
-    public void AppearanceEndfieldReloadToleratesMissingFlags() => RunSta(() =>
+    public void AppearanceCardDetailReloadToleratesMissingFlags() => RunSta(() =>
     {
         var settings = new Settings();
         settings.Style.Endfield = null;
 
         var page = new SettingsPageHost(
             SettingsSectionCatalog.Find(SettingsSectionCatalog.AppearancePageId), CreateContext(settings));
-        DependencyObject endfield = SectionBody(page, "appearance.endfield");
+        DependencyObject details = SectionBody(page, "appearance.details");
 
         // 旧 LoadEndfieldUi 在 Endfield 为空时按「全部开启」兜底，不把异常甩给打开设置窗的调用方。
-        Assert.All(FindAll<CardToggle>(endfield), toggle => Assert.True(toggle.IsChecked));
-        CardFormRow footerRow = RowByLabel(endfield, "页脚内容");
+        Assert.All(FindAll<CardToggle>(details), toggle => Assert.True(toggle.IsChecked));
+        CardFormRow footerRow = RowByLabel(details, "页脚内容");
         Assert.True(EffectiveVisible(footerRow));
     });
 
@@ -2343,7 +2329,8 @@ public sealed class SettingsSectionsTests
         Assert.Equal(2, shapes.Count);
         CardToggle edgeBar = ToggleByText(background, "边缘条");
         CardToggle edgeWipe = ToggleByText(background, "擦入出场");
-        CardToggle shadow = ToggleByText(background, "显示投影");
+        ComboBox projection = FindAll<ComboBox>(background).Single(combo => combo.Items.OfType<ComboBoxItem>()
+            .Any(item => string.Equals(item.Tag as string, "Soft", StringComparison.Ordinal)));
 
         // 初始装载：控件跟随设置树。
         Assert.Equal("#101110", bgColor.Value);
@@ -2353,7 +2340,7 @@ public sealed class SettingsSectionsTests
         Assert.Equal(7, cornerRadius.Value);
         Assert.False(edgeBar.IsChecked);
         Assert.False(edgeWipe.IsEnabled);
-        Assert.True(shadow.IsChecked);
+        Assert.Equal(2, projection.SelectedIndex);   // 默认「柔和」：总开关开 + 环境阴影样式
         Assert.False(EffectiveVisible(stretch));   // 没填背景图时选项组收起
 
         // 背景色 / 不透明度 / 图片路径 / 拉伸 / 图片不透明度 → 写回 Style。
@@ -2405,8 +2392,16 @@ public sealed class SettingsSectionsTests
         Assert.Equal(5, settings.Style.EdgeBarWidth);
         edgeColor.InnerTextBox.Text = "#445566";
         Assert.Equal("#445566", settings.Style.EdgeBarColor);
-        shadow.IsChecked = false;
+        // 投影三态：关闭 = 总开关关；标准 / 柔和 = 总开关开，后者追加环境阴影样式。
+        projection.SelectedIndex = 0;
         Assert.False(settings.Overlay.Shadow);
+        Assert.False(settings.Style.Endfield.Shadow);
+        projection.SelectedIndex = 1;
+        Assert.True(settings.Overlay.Shadow);
+        Assert.False(settings.Style.Endfield.Shadow);
+        projection.SelectedIndex = 2;
+        Assert.True(settings.Overlay.Shadow);
+        Assert.True(settings.Style.Endfield.Shadow);
 
         // 外观字段只走 AppearanceChanged，不叠加 Changed（阶段 2 修复 C-1）。
         Assert.Equal(0, changes);
@@ -2464,7 +2459,7 @@ public sealed class SettingsSectionsTests
         Assert.Equal(8, edgeWidth.Value);
         Assert.Equal("#AABBCC", edgeColor.Value);
         Assert.True(edgeWipe.IsChecked);
-        Assert.True(shadow.IsChecked);
+        Assert.Equal(2, projection.SelectedIndex);
         Assert.Equal("#223344", settings.Style.Background);   // 旧树保持原值
 
         // Reload 后继续编辑必须写进新树，而不是保存前的旧树。

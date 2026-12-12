@@ -39,7 +39,7 @@ public partial class SettingsWindow
     /// <summary>
     /// 外观页宿主（阶段 2 M4a–M4e）。M4e 起 11 个分区全部迁完：页 XAML 只留
     /// <see cref="AppearancePageContent"/> 容器，不再有 legacy 子树；主题 / 配色方案
-    /// 与卡片 / 文字 / CLI / 背景 / 装饰 / 等高线 / 动效 / 终末地视觉 / 高级一起按 Order 创建。
+    /// 与卡片 / 文字 / CLI / 背景 / 装饰 / 等高线 / 动效 / 卡片细节 / 高级一起按 Order 创建。
     /// </summary>
     SettingsPageHost _appearancePage;
     SettingsPageHost _motionPage;

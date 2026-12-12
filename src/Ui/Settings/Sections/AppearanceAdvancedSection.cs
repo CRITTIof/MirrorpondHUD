@@ -52,7 +52,7 @@ internal sealed class AppearanceAdvancedSection : SettingsSectionBase
 
     /// <summary>
     /// 外观页最后一个分区（迁移前页底位置）。M4e 起 11 个分区全部迁完，Order 90 仍排在
-    /// 「终末地视觉」（70）之后，留出 100 的余量给将来的新分区。
+    /// 「卡片细节」（70）之后，留出 100 的余量给将来的新分区。
     /// </summary>
     public override int Order => 90;
 

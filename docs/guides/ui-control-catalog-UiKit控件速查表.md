@@ -230,7 +230,7 @@
 | --- | --- | --- | --- | --- | --- |
 | `CardPalette` | `CliUi.cs:18` | 颜色/画刷/字体/圆角的唯一解析入口（含冻结画刷） | `TryColor`、`WithAlpha`、`Brush`、`ResolveFont`、`Corner` | 🟢 | **优先复用**（不要自己 `new SolidColorBrush`） |
 | `HudFont` | `HudFont.cs:15` | 内嵌字体族解析（默认 Noto Sans SC） | `Default`、`Resolve`、`DefaultName`、`DisplayName` | 🟢 | 优先复用 |
-| `EndfieldVisuals` | `EndfieldVisuals.cs:13` | 终末地视觉开关读取（阴影/选中条/按钮/分段/页脚…） | `Shadow`、`SelectionBar`、`Buttons`、`SegmentProgress`、`Meta`、`CornerBrackets`、`CutCorners`、`FooterText` | 🟢 | 优先复用（别直接读 `Style.Endfield`） |
+| `EndfieldVisuals` | `EndfieldVisuals.cs:13` | 卡片细节开关读取（阴影/选中条/按钮/分段/页脚…） | `Shadow`、`SelectionBar`、`Buttons`、`SegmentProgress`、`Meta`、`CornerBrackets`、`CutCorners`、`FooterText` | 🟢 | 优先复用（别直接读 `Style.Endfield`） |
 | `HudMenuStyle` | `HudMenuStyle.cs:16` | 原生 `ContextMenu` 主题化（系统右键菜单） | `Apply(menu, dark)` | 🟢 | 优先复用 |
 | `CardIcon` | `CardIcon.cs:17` | 图标控件（见 §5） | — | 🟢 | — |
 
@@ -257,7 +257,7 @@
 
 由宿主 `--selftest` 调用；新增控件应补一条自检，命名沿用 `Card<域>SelfTest`。
 
-## 12. 本轮新增 / 形态令牌（已落地，非规划）
+## 12. 形态令牌
 
 | 项 | 位置 | 说明 |
 | --- | --- | --- |

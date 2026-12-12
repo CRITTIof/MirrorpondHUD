@@ -6,17 +6,20 @@ using MirrorpondHUD.Ui.Controls;
 
 namespace MirrorpondHUD.Ui;
 
-// ==================== 外观 → 终末地视觉 ====================
+// ==================== 外观 → 卡片细节 ====================
 
 /// <summary>
-/// 外观 ·「终末地视觉」分区（阶段 2 M4b）：M2–M8 七个可分别关闭的终末地开关、滚动条 / 角括号
-/// 两套皮肤、页脚内容与页脚行显隐。
+/// 外观 ·「卡片细节」分区：卡片组件自身的开关（选中左条 / 实心按钮 / 编号与页脚 / 角括号 /
+/// 按钮切角）、滚动条与角括号两套皮肤、页脚内容与页脚行显隐。
 ///
-/// 几何照抄迁移前 XAML：顶部说明（下边距 8）、110 缩进的 WrapPanel（每项右 18 / 下 8）、
-/// 110 缩进的两组下拉（下边距 8）、110 缩进的说明（下边距 10）、页脚行（下边距 10，
-/// 内容列里输入框 360 + 下方 4px 间距的占位符说明）。
+/// 卡片外框的圆角 / 切角在「背景 → 角处理」，投影在「背景 → 投影」：这些选项会改变整个
+/// 卡片轮廓，不属于组件细节。原先混在同一分组里的「环境阴影」已并入「投影」三选，
+/// 「分段进度」由「背景 → 进度条」的“分段”直接表达，不在这里重复。
 ///
-/// 写回 <c>Style.Endfield</c>（七开关 + 页脚文案）与 <c>Style.ScrollbarStyle</c> /
+/// 几何照抄迁移前 XAML：110 缩进的 WrapPanel（每项右 18 / 下 8）、110 缩进的两组下拉
+/// （下边距 8）、页脚行（下边距 10，内容列里输入框 360）。
+///
+/// 写回 <c>Style.Endfield</c>（开关 + 页脚文案）与 <c>Style.ScrollbarStyle</c> /
 /// <c>Style.BracketStyle</c>，全部走 <see cref="SettingsSectionContext.AppearanceChanged"/>
 /// （外观改动：标脏 + 清主题身份 + 重建预览）。窗口不再持有这些控件。
 ///
@@ -24,14 +27,12 @@ namespace MirrorpondHUD.Ui;
 /// <c>UpdateEndfieldUiState</c> 的语义）。收起只改可见性，页脚文案仍保留在设置树里，
 /// 重新打开后原样回来。
 /// </summary>
-internal sealed class AppearanceEndfieldSection : SettingsSectionBase
+internal sealed class AppearanceCardDetailSection : SettingsSectionBase
 {
     SettingsSectionContext _context;
 
-    CardToggle _shadow;
     CardToggle _selection;
     CardToggle _buttons;
-    CardToggle _segment;
     CardToggle _meta;
     CardToggle _brackets;
     CardToggle _cutCorners;
@@ -44,9 +45,9 @@ internal sealed class AppearanceEndfieldSection : SettingsSectionBase
     /// <summary>正在程序化套值（Reload）：此时控件事件不是用户操作，不写树、不标脏。</summary>
     bool _syncing;
 
-    public override string Id => "appearance.endfield";
+    public override string Id => "appearance.details";
 
-    public override string Title => "终末地视觉";
+    public override string Title => "卡片细节";
 
     /// <summary>排在「动效」（60）之后、「高级」（90）之前，与迁移前页面顺序一致。</summary>
     public override int Order => 70;
@@ -57,13 +58,11 @@ internal sealed class AppearanceEndfieldSection : SettingsSectionBase
         var form = new CardSettingsForm { Profile = SettingsFormProfile.SettingsPage };
 
         var flagPanel = new WrapPanel { Margin = new Thickness(110, 0, 0, 8) };
-        _shadow = AddFlag(flagPanel, "环境阴影", "M2：零偏移的四周均匀阴影；关闭后回到从上方打光的投影。");
-        _selection = AddFlag(flagPanel, "选中左条", "M3：列表左缘 2px；大/中图标下缘 3px；关闭后只保留强调色淡底。");
-        _buttons = AddFlag(flagPanel, "工业按钮", "M4：实心主行动、深色次行动、4px 微圆角；关闭后回到描边按钮。");
-        _segment = AddFlag(flagPanel, "分段进度", "M5：28 段直角进度块；关闭后回到 3px 半圆端头。");
-        _meta = AddFlag(flagPanel, "编号与页脚", "M6：卡片编号 / 页脚；信息与文本卡始终不显示。");
-        _brackets = AddFlag(flagPanel, "角括号", "M7：错误 / 警告状态的角括号，以及媒体异常时的四角记号。");
-        _cutCorners = AddFlag(flagPanel, "切角", "M8：主行动按钮与角标的 45° 切角；关闭后保留圆角矩形。");
+        _selection = AddFlag(flagPanel, "选中左条", "列表左缘 2px 竖条；大/中图标改为下缘 3px；关闭后只保留强调色淡底。");
+        _buttons = AddFlag(flagPanel, "实心按钮", "主行动实心、次行动深色、4px 微圆角；关闭后回到描边按钮。");
+        _meta = AddFlag(flagPanel, "编号与页脚", "卡片编号与底部页脚；信息与文本卡始终不显示。");
+        _brackets = AddFlag(flagPanel, "角括号", "错误 / 警告状态的角括号，以及媒体异常时的四角记号。");
+        _cutCorners = AddFlag(flagPanel, "按钮切角", "主行动按钮与角标的 45° 切角；卡片外框的切角在「背景 → 角处理」。");
         form.Children.Add(flagPanel);
 
         var styleRow = new StackPanel
@@ -84,7 +83,7 @@ internal sealed class AppearanceEndfieldSection : SettingsSectionBase
         styleRow.Children.Add(_scrollbar);
         styleRow.Children.Add(new TextBlock
         {
-            Text = "角括号",
+            Text = "角括号样式",
             VerticalAlignment = VerticalAlignment.Center,
             Margin = new Thickness(18, 0, 8, 0),
         });
@@ -95,26 +94,21 @@ internal sealed class AppearanceEndfieldSection : SettingsSectionBase
         styleRow.Children.Add(_bracket);
         form.Children.Add(styleRow);
 
-        // 页脚行：旧 Grid 的 110 标签列 + 内容列（输入框 360、下方 4px 的占位符说明）。
-        var footerContent = new StackPanel();
+        // 页脚行：旧 Grid 的 110 标签列 + 内容列（输入框 360）。占位符只在用户输入时才有
+        // 意义，收进 ToolTip，不再占一行小字。
         _footerText = SettingsSectionControls.HostText(360, new Thickness(0));
         _footerText.HorizontalAlignment = HorizontalAlignment.Left;
-        _footerText.ToolTip = "空 = 默认 v{version} · MON {monitor}";
+        _footerText.ToolTip = "留空 = 默认 v{version} · MON {monitor}；可用 {version} {monitor} {code} {name}";
         _footerText.TextChanged += (sender, e) => FooterTextChanged();
-        footerContent.Children.Add(_footerText);
-        TextBlock footerHint = SettingsSectionControls.HostHint(
-            "占位符：{version} 版本、{monitor} 显示器序号、{code} 卡片编号、{name} 卡片名。",
-            new Thickness(0, 4, 0, 0));
-        footerContent.Children.Add(footerHint);
 
-        _footerRow = form.AddRow("页脚内容", footerContent);
+        _footerRow = form.AddRow("页脚内容", _footerText);
         _footerRow.Margin = new Thickness(0, 0, 0, 10);
 
         Reload(context.Settings);
         return form;
     }
 
-    /// <summary>WrapPanel 里的一个 M2–M8 开关：整行控件由 WrapPanel 排版，间距落在自身外边距上。</summary>
+    /// <summary>WrapPanel 里的一个卡片细节开关：整行控件由 WrapPanel 排版，间距落在自身外边距上。</summary>
     CardToggle AddFlag(Panel host, string text, string toolTip)
     {
         CardToggle toggle = SettingsSectionControls.HostToggle(text);
@@ -135,10 +129,8 @@ internal sealed class AppearanceEndfieldSection : SettingsSectionBase
         if (style is null) return;
 
         EndfieldStyleSettings flags = style.Endfield ??= new EndfieldStyleSettings();
-        flags.Shadow = _shadow?.IsChecked == true;
         flags.SelectionBar = _selection?.IsChecked == true;
         flags.Buttons = _buttons?.IsChecked == true;
-        flags.SegmentProgress = _segment?.IsChecked == true;
         flags.Meta = _meta?.IsChecked == true;
         flags.CornerBrackets = _brackets?.IsChecked == true;
         flags.CutCorners = _cutCorners?.IsChecked == true;
@@ -182,16 +174,14 @@ internal sealed class AppearanceEndfieldSection : SettingsSectionBase
     public override void Reload(Settings settings)
     {
         StyleSettings style = settings?.Style;
-        if (style is null || _shadow is null) return;
+        if (style is null || _selection is null) return;
 
         EndfieldStyleSettings flags = style.Endfield ?? new EndfieldStyleSettings();
         _syncing = true;
         try
         {
-            _shadow.IsChecked = flags.Shadow;
             _selection.IsChecked = flags.SelectionBar;
             _buttons.IsChecked = flags.Buttons;
-            _segment.IsChecked = flags.SegmentProgress;
             _meta.IsChecked = flags.Meta;
             _brackets.IsChecked = flags.CornerBrackets;
             _cutCorners.IsChecked = flags.CutCorners;

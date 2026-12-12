@@ -724,20 +724,21 @@ string ResolveEdgeBarSide(string configured, string mode, string hAnchor, string
 - 自动方向的判据必须复用布局已 resolved 的 H/V（`OverlaySurface` 现有 `SetResolvedCardAlignment` 就是这条通道的雏形，`OverlaySurface.cs:378-421`），不要另算一遍，否则边缘条与布局对不上。
 - C6 描述的「边缘条自动状态两种（左右/上下）由单卡决定」：单卡在自由模式下带自己的 `CardPlacement.EdgeBarSide`，布局侧不参与。
 
+实现补充（task-19 落地）：`StyleSettings.EdgeBarSide` 已加，取值 `Auto/Left/Right/Top/Bottom`，`Settings.NormalizeEdgeBarSide` 归一（未知 → Auto）。解析函数签名与设计一致：`Settings.ResolveEdgeBarSide(configured, layoutMode, hAnchor, vAnchor, cardCenterX, workWidth)`。表面层 `OverlaySurface.ResolveEdgeBarSide` 调用它，`ApplyEdgeBarSide` 负责竖条（固定 `Width`、`Height=NaN`）与横条（固定 `Height`、`Width=NaN`）的两种几何；`CardShapeGeometry.Build` 的第四个参数从 `bool barRight` 改为 `string barSide`，四向直角/切角都做了闭合。设置页在「外观 › 背景 › 边缘条」组里加「方向」下拉，仅边缘条开启时可见，默认「跟随布局」。
+
 ### 11.3 C23（全局尺寸开关 + 拖边缘改大小）
 
 接口原则：**布局不认识 C23 的字段，只调用一个统一的尺寸函数**。
 
 ```csharp
-// 布局侧唯一读取卡片尺寸的入口（新方法，放 CardLayoutCoordinator 或 SettingsApplier）；
-// C23 只改这个函数的实现，不改布局算法。
-(double width, double height) EffectiveCardSize(CardSlot slot, StyleSettings style)
-{
-    // C23 目标实现：
-    //   style.UseGlobalGeometry == true  -> 用现有外观值（FixedWidth / 内容自适应）
-    //   style.UseGlobalGeometry == false -> 用 slot.Config.SizeOverride（本卡覆盖值，可空）
-    // 当前实现等价于现状：宽度 = slot.CardWidth，高度 = slot.BodyHeight > 0 ? BodyHeight : CardHeight
-}
+// 布局侧唯一读取卡片尺寸的入口（契约层，C23 已落地，见 src/Contracts/Core/Settings.cs）：
+//   Settings.EffectiveCardSize(card, style, useGlobal, measuredWidth, measuredHeight, out width, out height)
+//     useGlobal            = Overlay.UseGlobalGeometry（true = 全部使用全局设定）
+//     宽度：!useGlobal 且 card.WidthOverride > 0 -> 覆盖值；否则 measuredWidth（<=0 时回落 style.FixedWidth）
+//     高度：!useGlobal 且 card.HeightOverride > 0 -> 覆盖值；否则 measuredHeight
+// 字段：CardSettings.WidthOverride / HeightOverride（0 = 未覆盖，归一时 clamp 宽 120..4000、高 40..4000）
+// 开关放 OverlaySettings.UseGlobalGeometry 而不是 StyleSettings：外观包快照只重置 Style 字段，
+// 放 Style 里会被换包/应用外观连带重置（与布局三字段同理，见 §3.1）。
 ```
 
 拖边缘改大小的归属：

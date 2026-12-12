@@ -111,7 +111,7 @@ internal sealed class AppearanceMotionSection : SettingsSectionBase, ISettingsSe
     public override string Title => "动效";
 
     /// <summary>
-    /// 自下而上迁移：排在「终末地视觉」（70）之前、「等高线」等仍在 legacy 子树里的分组之后，
+    /// 自下而上迁移：排在「卡片细节」（70）之前、「等高线」等仍在 legacy 子树里的分组之后，
     /// 与迁移前页面顺序一致；「高级」保持 100。
     /// </summary>
     public override int Order => 60;

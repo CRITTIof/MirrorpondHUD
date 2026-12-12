@@ -90,7 +90,7 @@ internal static class SettingsSectionCatalog
         _ => new AppearanceBackgroundSection(),
         _ => new AppearanceDecorationSection(),
         _ => new AppearanceContourSection(),
-        _ => new AppearanceEndfieldSection(),
+        _ => new AppearanceCardDetailSection(),
         _ => new AppearanceAdvancedSection());
 
     /// <summary>

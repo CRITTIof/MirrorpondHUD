@@ -20,7 +20,7 @@ public enum CardButtonTone
 /// <summary>
 /// 卡片里的按钮：颜色、字体、圆角都跟着卡片本身走，不依赖设置窗口那套浅色资源字典。
 ///
-/// 2.36.0 起受「终末地视觉 → 工业按钮 / 切角」两个开关控制：
+/// 2.36.0 起受「卡片细节 → 实心按钮 / 按钮切角」两个开关控制：
 /// - 开启（默认）：主行动实心强调色 + 右上切角，次级行动深色块，全部 4px 微圆角；
 /// - 关闭：回到 2.34 的细描边按钮，主 / 危险只染描边与文字，圆角跟随卡片。
 ///
@@ -373,7 +373,7 @@ public class CardButton : Button
 
     /// <summary>
     /// 2.34 旧模板：细描边底 + 内容；悬停 / 按下叠淡色，焦点换强调色描边。
-    /// 只在「工业按钮」开关关闭时使用。
+    /// 只在「实心按钮」开关关闭时使用。
     /// </summary>
     static ControlTemplate BuildLegacyTemplate(double radius, Color hover, Color pressed, Color focus)
     {

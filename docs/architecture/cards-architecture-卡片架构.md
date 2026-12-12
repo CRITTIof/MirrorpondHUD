@@ -246,7 +246,7 @@ InfoText 提供 3 张（系统信息 / 时钟 / 按键），Command 与 Media �
 |---|---|---|
 | `CardList` | 主题化列表：行模板、悬停 / 选中、空状态、双击 / 回车激活 | 用 `ItemTemplate` 或直接放控件；虚拟化需要给固定 / 最大高度；`SelectionMode` 可选 `Extended` |
 | `CardStatus` | 状态行：图标 + 文字 + 进度 + 转圈 + 错误态 | `SetText` / `SetBusy` / `SetProgress`；进度由内嵌 `CardProgressBar` 绘制 |
-| `CardProgressBar` | 进度条唯一实现：直角分段 / 3px 连续两种形态 | `Value` + `ApplyStyle`；颜色取 `ThemeTokens.Progress`（空 = 强调色，显式指定覆盖成功 / 错误状态色）；「终末地视觉 → 分段进度」控制形态 |
+| `CardProgressBar` | 进度条唯一实现：直角分段 / 3px 连续两种形态 | `Value` + `ApplyStyle`；颜色取 `ThemeTokens.Progress`（空 = 强调色，显式指定覆盖成功 / 错误状态色）；「背景 → 进度条」的分段形态（Auto 时回落到旧的分段开关）控制形态 |
 | `CardParticleText` | 帧内“粒子聚字”：文字采样成点集后收拢 | `Play(text, color)` 返回不可用 / 首池 / 播放中；收敛触发 `Settled`，调用方恢复原文；用 `Visibility.Hidden` 保留布局 |
 | `CardHeader` + `CardToolbar` | 标题 + 徽标 + 右侧动作按钮 | `Actions.Add("清空", handler)`；按钮是细描边幽灵样式，危险语气只染描边 / 文字 |
 | `CardInput` | 输入框：占位符、Enter / Ctrl+Enter 提交、错误描边 | 多行构造 `new CardInput(true)`；`TextChanged` 可做实时搜索 |

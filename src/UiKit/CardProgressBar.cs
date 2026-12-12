@@ -13,7 +13,7 @@ namespace MirrorpondHUD.Ui.Controls;
 /// </summary>
 public enum CardMeterShape
 {
-    /// <summary>跟随全局令牌与旧开关：进度条看「终末地视觉 → 分段进度」，圆环沿用旧线帽。</summary>
+    /// <summary>跟随全局令牌与旧开关：进度条看「外观 → 背景 → 进度条」，圆环沿用旧线帽。</summary>
     Auto,
     /// <summary>实心直角（方角端头 / 方角环）。</summary>
     Square,
@@ -236,7 +236,7 @@ public sealed class CardProgressBar : Grid
     }
 
     /// <summary>
-    /// 按卡片样式刷新：分段开关取「终末地视觉 → 分段进度」，轨道按前景色派生，
+    /// 按卡片样式刷新：分段形态取全局进度形态（Auto 时回落到旧的分段开关），轨道按前景色派生，
     /// 填充取进度条颜色令牌（空配置时等于强调色）。
     /// </summary>
     public void ApplyStyle(StyleSettings style)
@@ -255,7 +255,7 @@ public sealed class CardProgressBar : Grid
     }
 
     /// <summary>
-    /// 把「显式 Shape / 强制分段 / 全局令牌 / 终末地开关」解析成实际形态。
+    /// 把「显式 Shape / 强制分段 / 全局令牌 / 旧分段开关」解析成实际形态。
     /// 优先级：显式 <see cref="Shape"/> &gt; <see cref="ForcedSegmented"/> &gt; 全局令牌 &gt; 旧开关。
     /// </summary>
     CardMeterShape ResolveShape()
