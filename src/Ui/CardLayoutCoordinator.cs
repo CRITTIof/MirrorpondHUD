@@ -68,6 +68,35 @@ internal sealed class CardLayoutCoordinator
     /// <summary>横向整行仍然塞不进工作区（横向不换行、不滚动，只能告警）。</summary>
     readonly LogThrottle _rowWidthLog = new("横向排列超出工作区", 30000);
 
+    /// <summary>
+    /// E1（J4-A2）：DIP 夹取之后又按物理像素夹回时打点。正常混合 DPI 下会零星出现
+    /// （DIP→物理要取整两次），每 30s 汇总一条即可，不能每帧写日志。
+    /// </summary>
+    readonly LogThrottle _boundsLog = new("卡片外接矩形超出工作区", 30000);
+
+    // ==================== J4-A2：逐卡串行动效 / 松手复位 ====================
+
+    /// <summary>E3：松手复位时长（ease-out），与验收口径一致。</summary>
+    internal const int SnapBackDurationMs = 180;
+
+    /// <summary>串行队列的一项：卡片 + 这一步的动画时长。</summary>
+    struct MotionStep
+    {
+        public CardSlot Slot;
+        public int DurationMs;
+    }
+
+    readonly List<MotionStep> _motionQueue = new();
+    DispatcherTimer _motionTimer;
+    /// <summary>串行播放进度（只用于日志与验收取证：第几张 / 共几张）。</summary>
+    int _motionPlayed;
+    int _motionTotal;
+
+    /// <summary>E3：松手复位进行中——常规布局写入全部挂起，只记一笔待补跑。</summary>
+    bool _snapBackActive;
+    bool _snapBackPending;
+    DispatcherTimer _snapBackTimer;
+
     /// <summary>C6.2 自由布局：播种 / 应用 / 落位 / 回收 / Z 序都交给它，本类只做分发。</summary>
     readonly FreeLayoutHost _freeHost;
 
@@ -80,7 +109,14 @@ internal sealed class CardLayoutCoordinator
     internal GridLayerHost GridLayer => _gridLayer;
 
     /// <summary>宿主关闭时收掉网格窗口（隐藏态窗口不会自己退出）。</summary>
-    internal void ShutdownGridLayer() => _gridLayer.Dispose();
+    internal void ShutdownGridLayer()
+    {
+        // J4-A2：逐卡 / 复位计时器挂在 Dispatcher 上，进程退出前必须停掉，
+        // 否则最后一帧回调可能在窗口已释放后再写一次位置。
+        ClearMotionQueue();
+        StopSnapBack();
+        _gridLayer.Dispose();
+    }
 
     public CardLayoutCoordinator(IList<CardSlot> cards, Func<Settings> settings,
                                  Func<bool> disposed, Dispatcher dispatcher)
@@ -117,6 +153,8 @@ internal sealed class CardLayoutCoordinator
     public void Layout()
     {
         if (_suspended) return;
+        // E3：复位动画期间不接受新的布局写入，否则每帧写入会把 180ms 复位拽回原处。
+        if (_snapBackActive) { _snapBackPending = true; return; }
         LayoutCore(false, null);
     }
 
@@ -130,6 +168,9 @@ internal sealed class CardLayoutCoordinator
     {
         _focus = slot;
         _alignOverride = null;
+        // 新一轮拖动先清掉上一轮的串行队列与复位挂起：手里抓着的卡片必须立刻跟手。
+        ClearMotionQueue();
+        StopSnapBack();
         _suspended = true;
         SyncHeights();
         LayoutCore(false, null);
@@ -166,6 +207,277 @@ internal sealed class CardLayoutCoordinator
     }
 
     /// <summary>
+    /// E3（J4-A2）：拖动松手复位。拖动中被拖卡片允许临时越出工作区（甚至跨屏），
+    /// 松手后才用 180ms ease-out 回到合法位置。复位期间挂起常规布局写入：按钮悬停、
+    /// 内容变高、SizeChanged 都会触发布局，若每条都写窗口位置，复位动画会被反复拽回原处。
+    /// </summary>
+    public void EndDragSnapBack(CardSlot slot, string resolvedAlign)
+    {
+        // 全局动效关闭时没有"复位动画"可言，直接按最终位置落位。
+        if (!CardMotion.Enabled)
+        {
+            StopSnapBack();
+            EndDrag(slot, resolvedAlign);
+            return;
+        }
+
+        ClearMotionQueue();
+        BeginSnapBack();
+        try
+        {
+            EndDrag(slot, resolvedAlign);
+        }
+        finally
+        {
+            // EndDrag 已经按 _snapBackActive 把整叠同步发到 180ms 动画上；
+            // 这里只负责在动画结束后解除挂起，并把期间攒下的布局请求补跑一次。
+            ArmSnapBackEnd();
+        }
+    }
+
+    void BeginSnapBack()
+    {
+        StopSnapBack();
+        _snapBackActive = true;
+        _snapBackPending = false;
+    }
+
+    void ArmSnapBackEnd()
+    {
+        StopSnapBackTimer();
+        var timer = new DispatcherTimer(DispatcherPriority.Render, _dispatcher)
+        {
+            // 动画时长 + 两帧余量：确保最后一帧已经落地才恢复写入，避免尾帧被后续布局覆盖。
+            Interval = TimeSpan.FromMilliseconds(SnapBackDurationMs + CardMotion.FrameIntervalMs * 2)
+        };
+        _snapBackTimer = timer;
+        timer.Tick += (s, e) =>
+        {
+            StopSnapBackTimer();
+            _snapBackActive = false;
+            if (!_snapBackPending) return;
+            _snapBackPending = false;
+            if (_disposed() || _suspended) return;
+            // 复位期间到达的布局请求（显隐 / 尺寸 / 锚点改动）在这里补跑一次，仍然带动画。
+            LayoutCore(true, null, false);
+        };
+        timer.Start();
+    }
+
+    void StopSnapBackTimer()
+    {
+        DispatcherTimer timer = _snapBackTimer;
+        _snapBackTimer = null;
+        if (timer is null) return;
+        SafeRelease.Run(timer.Stop, "松手复位计时器");
+    }
+
+    void StopSnapBack()
+    {
+        StopSnapBackTimer();
+        _snapBackActive = false;
+        _snapBackPending = false;
+    }
+
+    /// <summary>
+    /// D4：逐卡动画开关（行为 → 窗口）。关掉就退回原来的并行补位。
+    /// 直接读设置树而不是缓存：设置窗保存后立刻生效，不需要等下一次布局。
+    /// </summary>
+    bool SequentialMotion
+    {
+        get
+        {
+            BehaviorSettings behavior = _settings()?.Behavior;
+            return behavior is null || behavior.SequentialCardMotion;
+        }
+    }
+
+    /// <summary>
+    /// 这张卡这一帧该用多长动画。0 = 直接到位（全局动效关 / 单卡动效关），
+    /// 其它值统一取当前动效档位的布局时长（Cut 90 / Industrial 120 / 默认 180）。
+    /// </summary>
+    static int ResolveMotionDuration(CardSlot slot)
+    {
+        if (!CardMotion.Enabled) return 0;
+        if (slot?.Config is not null && !slot.Config.Animation) return 0;
+        return CardMotion.LayoutDurationMs;
+    }
+
+    /// <summary>
+    /// 串行播放：同一帧里多张卡都要动时，按 <see cref="_cards"/> 顺序排队，一次只动一张，
+    /// 每张之间等它的布局时长。同一张卡已在队列里就不再入队 —— 这是"避免每帧重新触发"的关键：
+    /// 布局每帧都会重算落点，但队列只认"还没到目标位"的卡。
+    /// </summary>
+    void EnqueueMotion(CardSlot slot, int durationMs)
+    {
+        if (slot?.Window is null) return;
+
+        // 单卡静音不占档期：它应该立刻到位，而不是把整条队列拖慢一个时长。
+        if (durationMs <= 0)
+        {
+            slot.Window.ApplyPosition(true, 0);
+            return;
+        }
+
+        foreach (MotionStep step in _motionQueue)
+        {
+            if (ReferenceEquals(step.Slot, slot)) return;
+        }
+
+        // 已经在目标位（误差 1px）就不再触发：显隐 / 尺寸变化反复调布局时，
+        // 静止的卡片不该反复占据串行档期。
+        if (IsAtAnchorTarget(slot)) return;
+
+        int queued = _motionQueue.Count;
+        _motionTotal = Math.Max(_motionPlayed + queued + 1, _motionTotal);
+        _motionQueue.Add(new MotionStep { Slot = slot, DurationMs = durationMs });
+        PumpMotion();
+    }
+
+    void PumpMotion()
+    {
+        if (_motionTimer is not null) return;   // 上一步还在播：等它的计时器回来
+        if (_motionQueue.Count == 0) return;
+        if (_disposed())
+        {
+            ClearMotionQueue();
+            return;
+        }
+
+        MotionStep step = _motionQueue[0];
+        _motionQueue.RemoveAt(0);
+        CardSlot slot = step.Slot;
+        if (slot?.Window is null || !slot.Shown)
+        {
+            // 队列里的卡被藏起来了：跳过，且不占序号。
+            PumpMotion();
+            return;
+        }
+
+        _motionPlayed++;
+        if (!slot.Window.TryGetPhysicalPosition(out int fromX, out int fromY)) { fromX = 0; fromY = 0; }
+        slot.Window.ApplyPosition(true, step.DurationMs);
+
+        if (!TryGetAnchorTargetPhysical(slot, out int toX, out int toY)) { toX = fromX; toY = fromY; }
+        Log.Info($"逐卡动效 {_motionPlayed}/{Math.Max(_motionTotal, _motionPlayed)}：「{slot.Config?.Name}」 "
+                 + $"时长={step.DurationMs}ms 起点=({fromX},{fromY}) 目标=({toX},{toY}) 剩余={_motionQueue.Count}");
+        StartMotionDelay(step.DurationMs);
+    }
+
+    void StartMotionDelay(int durationMs)
+    {
+        StopMotionTimer();
+        var timer = new DispatcherTimer(DispatcherPriority.Render, _dispatcher)
+        {
+            // 单卡间隔 ≈ 该卡布局时长；多加一帧让上一张的最后一帧先落地，视觉上确实是"一张一张"。
+            Interval = TimeSpan.FromMilliseconds(Math.Max(1, durationMs) + CardMotion.FrameIntervalMs)
+        };
+        _motionTimer = timer;
+        timer.Tick += (s, e) =>
+        {
+            StopMotionTimer();
+            PumpMotion();
+        };
+        timer.Start();
+    }
+
+    void StopMotionTimer()
+    {
+        DispatcherTimer timer = _motionTimer;
+        _motionTimer = null;
+        if (timer is null) return;
+        SafeRelease.Run(timer.Stop, "逐卡动效计时器");
+    }
+
+    void ClearMotionQueue()
+    {
+        StopMotionTimer();
+        _motionQueue.Clear();
+        _motionPlayed = 0;
+        _motionTotal = 0;
+    }
+
+    /// <summary>这张卡按当前 Dialog 落点换算出的物理目标（与 ApplyPosition 同一套公式）。</summary>
+    bool TryGetAnchorTargetPhysical(CardSlot slot, out int left, out int top)
+    {
+        left = 0;
+        top = 0;
+        OverlaySettings overlay = slot?.Dialog?.Overlay;
+        if (overlay is null) return false;
+
+        try
+        {
+            ScreenInfo screen = ScreenGeometry.Get(overlay.Monitor, overlay.MonitorDevice);
+            if (screen is null || screen.ScaleX <= 0.1 || screen.ScaleY <= 0.1) return false;
+            left = screen.WorkLeft + (int)Math.Round(overlay.X * screen.ScaleX);
+            top = screen.WorkTop + (int)Math.Round(overlay.Y * screen.ScaleY);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            Log.Warn($"逐卡动效：读取目标显示器失败: {ex.Message}");
+            return false;
+        }
+    }
+
+    bool IsAtAnchorTarget(CardSlot slot) =>
+        slot?.Window is not null
+        && TryGetAnchorTargetPhysical(slot, out int left, out int top)
+        && slot.Window.IsAtPhysical(left, top);
+
+    /// <summary>
+    /// E1（J4-A2）：DIP 夹取之后再按目标屏物理像素夹一次。混合 DPI 下 DIP 侧算不准
+    /// （DIP→物理取整两次、卡片宽按 DIP 取整、投影留白按 20 DIP 估算），窗口外接矩形可能
+    /// 压出工作区 1~2px。这里夹的是「含投影留白的外接矩形」，与验收探针口径一致。
+    /// </summary>
+    void ClampSlotToWorkArea(ref double x, ref double y, CardSlot slot, Settings settings, double cardWidth)
+    {
+        OverlaySettings overlay = settings.Overlay;
+        if (overlay is null) return;
+
+        ScreenInfo screen;
+        try
+        {
+            screen = ScreenGeometry.Get(overlay.Monitor, overlay.MonitorDevice);
+        }
+        catch (Exception ex)
+        {
+            Log.Warn($"读取工作区失败，跳过落点夹取: {ex.Message}");
+            return;
+        }
+        if (screen is null || screen.ScaleX <= 0.1 || screen.ScaleY <= 0.1) return;
+        if (screen.WorkWidth < 40 || screen.WorkHeight < 40) return;
+
+        double dipWidth = slot.Window is not null && slot.Window.ActualWidth > 1
+            ? slot.Window.ActualWidth
+            : cardWidth + (overlay.Shadow ? 20 : 0);
+        double dipHeight = slot.Window is not null && slot.Window.ActualHeight > 1
+            ? slot.Window.ActualHeight
+            : (slot.BodyHeight > 0 ? slot.BodyHeight : cardWidth) + (overlay.Shadow ? 20 : 0);
+
+        int left = DipToPhysical(x, screen.ScaleX, screen.WorkLeft);
+        int top = DipToPhysical(y, screen.ScaleY, screen.WorkTop);
+        int width = Math.Max(1, (int)Math.Round(dipWidth * screen.ScaleX));
+        int height = Math.Max(1, (int)Math.Round(dipHeight * screen.ScaleY));
+        int maxLeft = screen.WorkLeft + Math.Max(0, screen.WorkWidth - width);
+        int maxTop = screen.WorkTop + Math.Max(0, screen.WorkHeight - height);
+
+        int clampedLeft = Math.Clamp(left, screen.WorkLeft, maxLeft);
+        int clampedTop = Math.Clamp(top, screen.WorkTop, maxTop);
+        if (clampedLeft == left && clampedTop == top)
+        {
+            _boundsLog.Success();
+            return;
+        }
+
+        _boundsLog.Failure(
+            $"卡片「{slot.Config?.Name}」落点越出工作区，按物理像素夹回 ({left},{top})→({clampedLeft},{clampedTop})，"
+            + $"外接 {width}x{height}，工作区 {screen.WorkLeft},{screen.WorkTop} {screen.WorkWidth}x{screen.WorkHeight}");
+        x = PhysicalToDip(clampedLeft, screen.ScaleX, screen.WorkLeft);
+        y = PhysicalToDip(clampedTop, screen.ScaleY, screen.WorkTop);
+    }
+
+    /// <summary>
     /// 带动画的补位：已显示的卡片从当前位置 ease-out 到新位置；
     /// appearing 不为空时，这张新卡直接落到目标位（内容由呼出动画负责），
     /// 避免它从窗口默认位置「飞」到锚点。
@@ -174,6 +486,7 @@ internal sealed class CardLayoutCoordinator
     public void LayoutAnimated(CardSlot appearing = null)
     {
         if (_suspended) return;
+        if (_snapBackActive) { _snapBackPending = true; return; }
         LayoutCore(true, appearing, true);
     }
 
@@ -514,6 +827,10 @@ internal sealed class CardLayoutCoordinator
                 if (x > maxX) x = maxX;
             }
         }
+
+        // E1：DIP 侧夹完再按物理像素夹一次（混合 DPI 的取整误差），保证外接矩形完整在屏内。
+        ClampSlotToWorkArea(ref x, ref y, slot, settings, cardWidth);
+
         _knownX[slot] = x;
 
         slot.Dialog.Overlay.X = x;
@@ -526,7 +843,35 @@ internal sealed class CardLayoutCoordinator
         slot.Window.SetResolvedCardAlignment(resolvedAlign);
         // C6.3：非自由布局一律清掉逐卡边缘条覆盖，回到「跟随对齐 / 设置」的常规解析。
         slot.Window.SetResolvedEdgeBarSide(null);
-        slot.Window.ApplyPosition(animate && !ReferenceEquals(slot, appearing));
+
+        // D4 / E3（J4-A2）：这一帧怎么动，由「复位中 / 串行开关 / 单卡动效」决定，
+        // 不再一律 ApplyPosition(true) 并行起飞。
+        if (!animate || ReferenceEquals(slot, appearing)) slot.Window.ApplyPosition(false);
+        else DispatchMotion(slot);
+    }
+
+    /// <summary>
+    /// 把"这张卡要动"分派到三条路径之一：复位同步 / 逐卡串行 / 并行补位。
+    /// 时长只看单卡动效与当前档位，所以 Cut 档（90ms）下串行间隔也会跟着变短。
+    /// </summary>
+    void DispatchMotion(CardSlot slot)
+    {
+        int duration = ResolveMotionDuration(slot);
+
+        // 复位期间整叠同步回位：再逐卡排队会把"松手就回位"拖成 N × 时长。
+        if (_snapBackActive)
+        {
+            slot.Window.ApplyPosition(true, duration);
+            return;
+        }
+
+        if (SequentialMotion)
+        {
+            EnqueueMotion(slot, duration);
+            return;
+        }
+
+        slot.Window.ApplyPosition(true, duration);
     }
 
     /// <summary>

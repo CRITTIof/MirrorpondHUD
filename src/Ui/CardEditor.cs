@@ -146,6 +146,7 @@ public sealed class CardEditor : INotifyPropertyChanged
         Raise("RecoverVisibility");
         Raise("Spacing");
         Raise("SpacingText");
+        Raise("Animation");
         Raise("Summary");
     }
 
@@ -414,6 +415,21 @@ public sealed class CardEditor : INotifyPropertyChanged
             Raise("HotkeyEnabled");
             Raise("RecoverVisibility");
             Raise("Summary");
+        }
+    }
+
+    /// <summary>
+    /// 这张卡自己的动效开关（J4-A2 E3/D4）：关掉后补位 / 呼出 / 松手复位一律直接到位，
+    /// 但别的卡片仍然照常播动画 —— 单卡静音不改变整叠的动效节奏。
+    /// </summary>
+    public bool Animation
+    {
+        get => _config.Animation;
+        set
+        {
+            if (_config.Animation == value) return;
+            _config.Animation = value;
+            Raise("Animation");
         }
     }
 

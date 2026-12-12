@@ -76,6 +76,11 @@ public sealed class Settings
     public const string GridDisplayFull = "full";
     public const string GridDisplayFollow = "follow";
 
+    /// <summary>D3 后台节省性能：关闭 / 只停动效 / 全部停止。</summary>
+    public const string BackgroundSavingOff = "Off";
+    public const string BackgroundSavingAnimations = "Animations";
+    public const string BackgroundSavingAll = "All";
+
 
     /// <summary>叠层锚点：所有卡片从坐标 (X, Y) 开始，按顺序向下堆叠。</summary>
     public OverlaySettings Overlay = new();
@@ -182,6 +187,7 @@ public sealed class Settings
         Behavior.DataMeterDurationMs = (int)Clamp(Behavior.DataMeterDurationMs, 80, 1000);
         Behavior.CursorStyle = NormalizeCursor(Behavior.CursorStyle);
         Behavior.CardSlide = NormalizeCardSlide(Behavior.CardSlide);
+        Behavior.BackgroundSaving = NormalizeBackgroundSaving(Behavior.BackgroundSaving);
         Behavior.SettingsTheme = NormalizeSettingsTheme(Behavior.SettingsTheme);
         Behavior.LogLevel = NormalizeLogLevel(Behavior.LogLevel);
         if (!IsHexColor(Behavior.SettingsPreviewBg))
@@ -913,6 +919,25 @@ public sealed class Settings
         }
     }
 
+    /// <summary>D3 后台节省性能：Off / Animations / All；未知值回落 Off（不悄悄改用户行为）。</summary>
+    public static string NormalizeBackgroundSaving(string value)
+    {
+        switch ((value ?? "").Trim().ToLowerInvariant())
+        {
+            case "animations":
+            case "animation":
+            case "motion":
+            case "仅动效":
+                return BackgroundSavingAnimations;
+            case "all":
+            case "everything":
+            case "全部":
+                return BackgroundSavingAll;
+            default:
+                return BackgroundSavingOff;
+        }
+    }
+
     public static bool IsCardSlide(string value)
     {
         string text = (value ?? "").Trim();
@@ -1445,6 +1470,18 @@ public sealed class BehaviorSettings
     /// </summary>
     public bool SettingsPageMotion = true;
 
+    /// <summary>
+    /// D3 后台节省性能：Off / Animations / All。
+    /// Animations = 卡片被其他窗口完全遮住时停动效与装饰动画；All = 再停视频、数据刷新等一切活动。
+    /// </summary>
+    public string BackgroundSaving = "Off";
+
+    /// <summary>
+    /// D4 逐卡动效：多卡同时换边 / 整体显隐时按顺序一张一张播放；
+    /// 单卡仍可用 <see cref="CardSettings.Animation"/> 静音。
+    /// </summary>
+    public bool SequentialCardMotion = true;
+
     /// <summary>数据卡片进度条与圆环数值变化时平滑过渡；减少动效与 Off 档优先关闭。</summary>
     public bool DataMeterMotion = true;
     public int DataMeterDurationMs = 220;
@@ -1599,6 +1636,9 @@ public sealed class CardSettings
     public string Hotkey = "";
     /// <summary>与上一张可见卡片的间距（DIP）。</summary>
     public double Spacing = 12;
+
+    /// <summary>D4 该卡自己的动效开关：关闭后换边 / 显隐 / 补位都瞬时完成。</summary>
+    public bool Animation = true;
 
     /// <summary>
     /// C23 每卡宽度覆盖（DIP）。0 = 未覆盖（跟随外观页 / 内容自适应）；

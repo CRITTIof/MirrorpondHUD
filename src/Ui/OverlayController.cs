@@ -40,6 +40,7 @@ public sealed class OverlayController : IDisposable
     readonly SettingsApplier _settingsApplier;
     readonly OverlayIntro _intro;
     readonly CommandModeController _command;
+    readonly BackgroundSavingService _backgroundSaving;
 
     /// <summary>把控制器的公开 / 私有动作暴露给 HotkeyRouter，避免把 CardSlot 抬成公开契约。</summary>
     sealed class HotkeyHostAdapter : IHotkeyHost
@@ -225,6 +226,9 @@ public sealed class OverlayController : IDisposable
                                   _render.RenderCardText, _layout.SyncHeight, _layout.Layout,
                                   _render.RenderNow, Dispatcher.CurrentDispatcher);
         _command = new CommandModeController(new CommandHostAdapter(this));
+        // D3：后台节省只在叠层真的被别的进程窗口盖住时生效，巡检读的是当前 Settings 树，
+        // 所以设置窗改档位后下一轮（≤500ms）就换档，不需要额外的应用钩子。
+        _backgroundSaving = new BackgroundSavingService(_cards, () => _settings, Dispatcher.CurrentDispatcher);
 
         // S-18：趁启动阶段把系统字体表在后台枚举掉（独立 STA 线程），
         // 首次打开设置窗就不再在 UI 线程付那几百毫秒；失败只影响下拉框内容，绝不拖累启动。
@@ -289,6 +293,7 @@ public sealed class OverlayController : IDisposable
         Log.Info($"卡片已创建，数量={_cards.Count}，可见={_overlayVisible}，显示模式={_settings.Overlay.DisplayMode}，锁定={_settings.Overlay.Locked}");
 
         _render.Start();
+        Safe("后台节省巡检", _backgroundSaving.Start);
         Safe("叠层置顶调度", StartTopmostScheduler);
 
         Safe("键盘钩子", StartKeyboardHook);
@@ -1336,6 +1341,8 @@ public sealed class OverlayController : IDisposable
         // 「对象已释放 / 状态已失效」记 Debug，其余异常记 Warn，不再用空 catch 吞掉。
         SafeRelease.Run(_render.Dispose, "渲染调度");
         SafeRelease.Run(_intro.Dispose, "入场动画");
+        // 巡检定时器必须先停：卡片窗口随后关闭，再让它跑一轮会碰到半拆的窗口。
+        SafeRelease.Run(_backgroundSaving.Dispose, "后台节省巡检");
 
         foreach (CardSlot slot in _cards)
         {

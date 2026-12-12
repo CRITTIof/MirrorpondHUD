@@ -421,9 +421,13 @@ internal sealed class SettingsApplier
         if (!_dragStartPhys.TryGetValue(slot, out (int X, int Y) draggedStart)) return;
         if (!slot.Window.TryGetDragTarget(out int rawX, out int rawY)) return;
 
-        (int targetX, int targetY) = ClampDragTarget(slot, rawX, rawY);
+        // E3（J4-A2）：布局演奏模式下被拖卡先跟手——允许临时压住任务栏 / 跨出屏幕，
+        // 松手后统一由 EndDragSnapBack 用 180ms 复位回合法落点。
+        // 自由布局没有"整叠锚点"这一步，其本体约束（C6.2）继续在拖动中生效。
+        bool free = Settings.IsFreeLayout(_host.Settings.Overlay?.LayoutMode);
+        (int targetX, int targetY) = free ? ClampDragTarget(slot, rawX, rawY) : (rawX, rawY);
 
-        if (Settings.IsFreeLayout(_host.Settings.Overlay?.LayoutMode))
+        if (free)
         {
             // C6.2：自由布局里每张卡各自为政——被拖的这张跟手，其余卡片绝不能被刚性带走。
             slot.Window.MoveToPhysical(targetX, targetY);
@@ -432,9 +436,9 @@ internal sealed class SettingsApplier
         }
         else
         {
-            // 被拖窗口此时已被 OverlayWindow 摆到 raw 位置；这里按夹取后的绝对位置
-            // 把整叠（含被拖卡片）重新摆一次。不能用增量累加：被工作区挡住时
-            // 增量与实际位移不一致，其余卡片会越跟越偏。
+            // 被拖窗口此时已被 OverlayWindow 摆到 raw 位置；这里按绝对位置
+            // 把整叠（含被拖卡片）重新摆一次。不能用增量累加：多次回调累积误差会让其余卡片越跟越偏。
+            // 落点允许越界（E3），整叠外侧部分会在松手复位时被收回。
             foreach (CardSlot card in _host.Cards)
             {
                 if (!card.Shown || card.Window is null) continue;
@@ -705,7 +709,9 @@ internal sealed class SettingsApplier
                       + $"整叠={plan.StackHeight:0.#} 工作区={workWidth:0}x{workHeight:0} 对齐={align}");
         }
 
-        _layout.EndDrag(slot, align);
+        // E3（J4-A2）：松手后的落点从这里开始用 180ms ease-out 复位，
+        // 而不是让窗口停在松手瞬间的越界位置再被下一帧 Layout 硬拽回去。
+        _layout.EndDragSnapBack(slot, align);
         if (persist) SaveSettings();
 
         _host.SyncSettingsWindowAnchor(settings.Overlay.X, settings.Overlay.Y, settings.Overlay.Monitor);

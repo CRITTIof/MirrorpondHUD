@@ -25,6 +25,8 @@ internal sealed class BehaviorWindowSection : SettingsSectionBase, ISettingsAnch
 {
     SettingsSectionContext _context;
     ComboBox _displayMode;
+    ComboBox _backgroundSaving;
+    CardToggle _sequentialMotion;
     ComboBox _monitor;
     StackPanel _anchorRow;
     TextBox _xBox;
@@ -45,6 +47,15 @@ internal sealed class BehaviorWindowSection : SettingsSectionBase, ISettingsAnch
         var form = new CardSettingsForm { Profile = SettingsFormProfile.SettingsPage };
 
         SettingsSectionControls.AddWholeRow(form, BuildDisplayModeRow(), new Thickness(0, 0, 0, 8));
+        SettingsSectionControls.AddWholeRow(form, BuildBackgroundSavingRow(), new Thickness(0, 0, 0, 8));
+
+        // J4-A2 D4：逐卡串行。与「动效」总开关（外观 → 动效）是两层：总开关关掉则整叠不动，
+        // 这里只决定多卡同时改位置时是一起动还是一张一张动；单卡还能用卡片页的「动效」静音。
+        _sequentialMotion = SettingsSectionControls.HostToggle("逐卡动画");
+        _sequentialMotion.ToolTip = "卡片换边或整体显隐时按顺序一张一张播放，不再同时动";
+        _sequentialMotion.Checked += (sender, e) => WriteSequentialMotion();
+        _sequentialMotion.Unchecked += (sender, e) => WriteSequentialMotion();
+        SettingsSectionControls.AddWholeRow(form, _sequentialMotion, new Thickness(0, 0, 0, 8));
 
         SettingsSectionControls.AddWholeRow(form, BuildAnchorRow(), new Thickness(0, 4, 0, 0));
         TextBlock anchorHint = form.AddDescription("第一张卡片对齐锚点，其余按间距向下。");
@@ -84,6 +95,43 @@ internal sealed class BehaviorWindowSection : SettingsSectionBase, ISettingsAnch
         });
         row.Children.Add(_displayMode);
         return row;
+    }
+
+    FrameworkElement BuildBackgroundSavingRow()
+    {
+        _backgroundSaving = SettingsSectionControls.HostCombo(160);
+        _backgroundSaving.Items.Add(SettingsSectionControls.HostItem("关闭"));
+        _backgroundSaving.Items.Add(SettingsSectionControls.HostItem("仅动效"));
+        _backgroundSaving.Items.Add(SettingsSectionControls.HostItem("全部"));
+        _backgroundSaving.ToolTip = "卡片被其他窗口完全遮住时：仅动效停动画，全部连视频与数据刷新一起停。";
+        _backgroundSaving.SelectionChanged += (sender, e) =>
+        {
+            if (_syncing || _context?.Settings?.Behavior is null) return;
+            _context.Settings.Behavior.BackgroundSaving = _backgroundSaving.SelectedIndex switch
+            {
+                1 => Settings.BackgroundSavingAnimations,
+                2 => Settings.BackgroundSavingAll,
+                _ => Settings.BackgroundSavingOff
+            };
+            _context.Changed?.Invoke();
+        };
+
+        var row = new StackPanel { Orientation = Orientation.Horizontal };
+        row.Children.Add(new TextBlock
+        {
+            Text = "后台节省",
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0, 0, 12, 0),
+        });
+        row.Children.Add(_backgroundSaving);
+        return row;
+    }
+
+    void WriteSequentialMotion()
+    {
+        if (_syncing || _context?.Settings?.Behavior is null) return;
+        _context.Settings.Behavior.SequentialCardMotion = _sequentialMotion.IsChecked == true;
+        _context.Changed?.Invoke();
     }
 
     FrameworkElement BuildAnchorRow()
@@ -237,7 +285,7 @@ internal sealed class BehaviorWindowSection : SettingsSectionBase, ISettingsAnch
 
     public override void Reload(Settings settings)
     {
-        if (settings?.Overlay is null || settings.Style is null || _displayMode is null) return;
+        if (settings?.Overlay is null || settings.Style is null || _displayMode is null || _sequentialMotion is null) return;
 
         _syncing = true;
         try
@@ -249,6 +297,13 @@ internal sealed class BehaviorWindowSection : SettingsSectionBase, ISettingsAnch
                 Settings.DisplayModeNormal => 1,
                 _ => 2
             };
+            _backgroundSaving.SelectedIndex = Settings.NormalizeBackgroundSaving(settings.Behavior.BackgroundSaving) switch
+            {
+                Settings.BackgroundSavingAnimations => 1,
+                Settings.BackgroundSavingAll => 2,
+                _ => 0
+            };
+            _sequentialMotion.IsChecked = settings.Behavior is null || settings.Behavior.SequentialCardMotion;
             FillMonitors(settings.Overlay.Monitor);
             // DPI 换算后的锚点包含小数；回填必须能无损读回，否则首次预览就会制造位置修改。
             _xBox.Text = settings.Overlay.X.ToString("R", CultureInfo.CurrentCulture);

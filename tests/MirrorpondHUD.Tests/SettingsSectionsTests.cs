@@ -524,7 +524,9 @@ public sealed class SettingsSectionsTests
                 devices: new StubDeviceSource(2)));
 
         ComboBox[] combos = FindAll<ComboBox>(page).ToArray();
-        ComboBox display = combos.Single(combo => combo.Items.Count == 3 && combo.Items[0] is ComboBoxItem);
+        // 行为页现在有两个三档下拉（显示模式 / 后台节省），按首项文案区分。
+        ComboBox display = combos.Single(combo => combo.Items.Count == 3
+            && ((ComboBoxItem)combo.Items[0]).Content as string == "仅桌面");
         ComboBox logLevel = combos.Single(combo => combo.Items.Count == 4);
         ComboBox monitor = combos.Single(combo => combo.Items.Count == 2 && combo.Items[0] is string);
 
@@ -662,14 +664,22 @@ public sealed class SettingsSectionsTests
             CreateContext(settings, () => changed++));
 
         List<ComboBox> combos = FindAll<ComboBox>(page).ToList();
-        Assert.Equal(3, combos.Count);
-        ComboBox display = combos.Single(combo => combo.Items.Count == 3);
+        Assert.Equal(4, combos.Count);
+        ComboBox display = combos.Single(combo => combo.Items.Count == 3
+            && ((ComboBoxItem)combo.Items[0]).Content as string == "仅桌面");
+        ComboBox backgroundSaving = combos.Single(combo => combo.Items.Count == 3
+            && ((ComboBoxItem)combo.Items[0]).Content as string == "关闭");
         ComboBox logLevel = combos.Single(combo => combo.Items.Count == 4);
-        ComboBox monitor = combos.Single(combo => !ReferenceEquals(combo, display) && !ReferenceEquals(combo, logLevel));
+        ComboBox monitor = combos.Single(combo => !ReferenceEquals(combo, display) && !ReferenceEquals(combo, logLevel)
+            && !ReferenceEquals(combo, backgroundSaving));
 
-        // 显示模式 / 日志等级 / 显示器：改下拉就直接写回工作副本。
+        // 显示模式 / 后台节省 / 日志等级 / 显示器：改下拉就直接写回工作副本。
         display.SelectedIndex = 1;
         Assert.Equal(Settings.DisplayModeNormal, settings.Overlay.DisplayMode);
+        backgroundSaving.SelectedIndex = 1;
+        Assert.Equal(Settings.BackgroundSavingAnimations, settings.Behavior.BackgroundSaving);
+        backgroundSaving.SelectedIndex = 2;
+        Assert.Equal(Settings.BackgroundSavingAll, settings.Behavior.BackgroundSaving);
         logLevel.SelectedIndex = 3;
         Assert.Equal("Error", settings.Behavior.LogLevel);
         monitor.SelectedIndex = monitor.Items.Count - 1;
@@ -677,10 +687,18 @@ public sealed class SettingsSectionsTests
 
         // 启动：三个开关 + 托盘关闭时「启动后最小化」禁用。
         List<CardToggle> toggles = FindAll<CardToggle>(page).ToList();
-        Assert.Equal(3, toggles.Count);
+        Assert.Equal(4, toggles.Count);
         CardToggle autoStart = toggles.Single(toggle => toggle.Text == "开机自动启动");
         CardToggle startMin = toggles.Single(toggle => toggle.Text == "启动后最小化到托盘");
         CardToggle tray = toggles.Single(toggle => toggle.Text == "显示托盘图标");
+        CardToggle sequential = toggles.Single(toggle => toggle.Text == "逐卡动画");
+
+        // D4：逐卡动画开关写回工作副本（默认开，关掉即退回并行补位）。
+        Assert.True(sequential.IsChecked);
+        sequential.IsChecked = false;
+        Assert.False(settings.Behavior.SequentialCardMotion);
+        sequential.IsChecked = true;
+        Assert.True(settings.Behavior.SequentialCardMotion);
 
         tray.IsChecked = true;
         Assert.True(settings.Behavior.TrayEnabled);
@@ -721,9 +739,12 @@ public sealed class SettingsSectionsTests
         next.Behavior.AutoStart = true;
         next.Behavior.StartMinimized = false;
         next.Behavior.TrayEnabled = true;
+        next.Behavior.BackgroundSaving = Settings.BackgroundSavingAnimations;
+        next.Behavior.SequentialCardMotion = false;
 
         page.Reload(next);
         Assert.Equal(0, display.SelectedIndex);
+        Assert.Equal(1, backgroundSaving.SelectedIndex);
         Assert.Equal(2, logLevel.SelectedIndex);
         Assert.Equal("7", anchorBoxes[0].Text);
         Assert.Equal("8", anchorBoxes[1].Text);
@@ -733,6 +754,7 @@ public sealed class SettingsSectionsTests
         Assert.False(startMin.IsChecked);
         Assert.True(tray.IsChecked);
         Assert.True(startMin.IsEnabled);
+        Assert.False(sequential.IsChecked);
 
         // Reload 必须把上下文重绑到新工作副本：否则保存后的模块编辑会写进已被丢弃的旧树。
         logLevel.SelectedIndex = 0;

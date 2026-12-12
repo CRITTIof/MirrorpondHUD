@@ -81,6 +81,7 @@
 - [未规划大型项实施计划（2026-12-09）](planning/plans/2026-12-09-remaining-large-items-plan-未规划大型项实施计划.md)
 - [J2 外观与布局地基实施计划（2026-12-12）](planning/plans/2026-12-12-j2-appearance-layout-plan-J2外观与布局地基实施计划.md)
 - [J3 动效与自由布局实施计划（2026-12-12）](planning/plans/2026-12-12-j3-motion-free-layout-plan-J3动效与自由布局实施计划.md)
+- [J4 性能与录屏实施计划（2026-12-13）](planning/plans/2026-12-13-j4-performance-recording-plan-J4性能与录屏实施计划.md)
 - [设置搜索与修改页计划（2026-11-29）](planning/plans/2026-11-29-settings-results-plan-设置搜索与修改页计划.md)
 - [体验与 Markdown 设计（2026-11-29）](planning/specs/2026-11-29-experience-markdown-design-体验与Markdown设计.md)
 - [体验与 Markdown 计划（2026-11-29）](planning/plans/2026-11-29-experience-markdown-plan-体验与Markdown计划.md)

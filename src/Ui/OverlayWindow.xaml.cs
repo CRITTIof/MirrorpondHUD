@@ -49,6 +49,8 @@ public partial class OverlayWindow : Window
     /// 拖动 / 补位会高频调用它，失败按状态转移 + 60 秒补记节流，不刷屏（成功时打点用于记录恢复）。
     /// </summary>
     static readonly LogThrottle _windowPosFailure = new("卡片窗口定位", 60000);
+    // E1：外接矩形被物理像素夹回说明 DIP 侧没算准（混合 DPI 常见），按分钟汇总一条就够。
+    static readonly LogThrottle _workAreaClampLog = new("卡片外接矩形夹取", 60000);
 
     /// <summary>G-18：拖放判定回调由卡片实现，拖动中每帧都会调用，失败同样走节流。</summary>
     static readonly LogThrottle _dropCheckFailure = new("卡片拖放判定", 60000);
@@ -250,6 +252,7 @@ public partial class OverlayWindow : Window
         Surface.ClearContent();
         Surface.SetCardMeta(config);
         Surface.Apply(settings, text, false);
+        SyncTitle(config);
         ApplyCardSize();
         if (_handleReady) _glassRuntime.UpdateGlassCapture();
         ApplyDisplayMode();
@@ -265,6 +268,8 @@ public partial class OverlayWindow : Window
         Surface.SetCardMeta(null);
         Surface.Apply(settings, "");
         Surface.SetContent(content);
+        // 富内容卡片没有 card meta，标题仍按这张卡的配置（CardConfig 由布局协调器注入）。
+        SyncTitle(null);
         ApplyCardSize();
         if (_handleReady) _glassRuntime.UpdateGlassCapture();
         ApplyDisplayMode();
@@ -279,6 +284,8 @@ public partial class OverlayWindow : Window
     public void RefreshSettings(Settings settings)
     {
         _settings = settings;
+        // E2：改名只改 CardSettings.Name（引用不变），标题必须在这条轻量路径上也跟一次。
+        SyncTitle(null);
         UpdateClickThrough();
         UpdateMenuHeaders();
     }
@@ -292,6 +299,7 @@ public partial class OverlayWindow : Window
     {
         _settings = settings;
         Surface.Apply(settings, Surface.Text);
+        SyncTitle(null);
         ApplyCardSize();
         if (_handleReady) _glassRuntime.UpdateGlassCapture();
     }
@@ -379,10 +387,16 @@ public partial class OverlayWindow : Window
         !string.Equals(Settings.NormalizeLayoutMode(layoutMode), Settings.LayoutModeFree, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
-    /// 按当前 Dialog / Settings 摆窗口。animate=true 时走 180ms ease-out 的补位动画，
+    /// 按当前 Dialog / Settings 摆窗口。animate=true 时走补位动画（默认 <see cref="CardMotion.LayoutDurationMs"/>），
     /// 用于松手后的自动对齐翻边、显隐后的补位；启动 / 截图 / 拖动中一律 animate=false。
     /// </summary>
-    public void ApplyPosition(bool animate)
+    public void ApplyPosition(bool animate) => ApplyPosition(animate, CardMotion.LayoutDurationMs);
+
+    /// <summary>
+    /// 带时长的版本（J4-A2）：逐卡串行播放按单卡时长走，E3 松手复位固定 180ms。
+    /// durationMs&lt;=0 表示这一帧直接到位（单卡「动效」关闭 / 全局动效关闭）。
+    /// </summary>
+    public void ApplyPosition(bool animate, int durationMs)
     {
         if (!_handleReady) return;
         if (!ShouldApplyAnchor(_settings?.Overlay?.LayoutMode)) return;
@@ -395,11 +409,12 @@ public partial class OverlayWindow : Window
 
         int left = 0;
         int top = 0;
+        ScreenInfo screen;
 
         try
         {
             // G-14：设备名优先，避免热插拔 / 枚举顺序变化后把卡片放到另一台屏。
-            ScreenInfo screen = ScreenGeometry.Get(_settings.Overlay.Monitor, _settings.Overlay.MonitorDevice);
+            screen = ScreenGeometry.Get(_settings.Overlay.Monitor, _settings.Overlay.MonitorDevice);
             if (screen is null) return;
 
             // 锚点是「目标工作区左上角起的 DIP」；物理位置必须按目标屏自己的 DPI 换算。
@@ -413,9 +428,14 @@ public partial class OverlayWindow : Window
             return;
         }
 
-        if (animate && CardMotion.Enabled && IsVisible && !_closed)
+        // E1 最后一道关：DIP 侧的夹取在混合 DPI 下会漏 1~2px（DIP→物理两次取整），
+        // 这里按物理像素再夹一次，保证窗口外接矩形完整落在工作区内；动画目标也是夹过的点，
+        // 否则复位 / 串行播完还会落在工作区外。
+        ClampIntoWorkArea(ref left, ref top, screen);
+
+        if (animate && CardMotion.Enabled && IsVisible && !_closed && durationMs > 0)
         {
-            AnimateTo(left, top, CardMotion.LayoutDurationMs);
+            AnimateTo(left, top, durationMs);
         }
         else
         {
@@ -426,6 +446,59 @@ public partial class OverlayWindow : Window
         _glassRuntime.UpdateBackdrop();
 
         if (_settings.Style.Acrylic) _glassRuntime.CaptureGlass();
+    }
+
+    /// <summary>
+    /// E1（J4-A2）：把物理落点夹进目标屏工作区。窗口外接矩形用 ActualWidth/ActualHeight ×
+    /// 目标屏 DPI —— 这两个值来自 <see cref="Window"/>，已经包含 Surface.Margin 的投影留白，
+    /// 所以夹的是「看得见的外接矩形」而不是卡片内容区。窗口比工作区还大时贴左上角。
+    /// </summary>
+    void ClampIntoWorkArea(ref int left, ref int top, ScreenInfo screen)
+    {
+        if (screen is null || screen.WorkWidth < 40 || screen.WorkHeight < 40) return;
+
+        double scaleX = screen.ScaleX > 0.1 ? screen.ScaleX : 1.0;
+        double scaleY = screen.ScaleY > 0.1 ? screen.ScaleY : 1.0;
+        int width = (int)Math.Round(Math.Max(1.0, ActualWidth) * scaleX);
+        int height = (int)Math.Round(Math.Max(1.0, ActualHeight) * scaleY);
+
+        int maxLeft = screen.WorkLeft + Math.Max(0, screen.WorkWidth - width);
+        int maxTop = screen.WorkTop + Math.Max(0, screen.WorkHeight - height);
+        int clampedLeft = Math.Clamp(left, screen.WorkLeft, maxLeft);
+        int clampedTop = Math.Clamp(top, screen.WorkTop, maxTop);
+
+        if (clampedLeft == left && clampedTop == top)
+        {
+            _workAreaClampLog.Success();
+            return;
+        }
+
+        _workAreaClampLog.Failure(
+            $"落点越出工作区按物理像素夹回 ({left},{top})→({clampedLeft},{clampedTop})，外接 {width}x{height}，" +
+            $"工作区 {screen.WorkLeft},{screen.WorkTop} {screen.WorkWidth}x{screen.WorkHeight}，DPI={scaleX:0.##}/{scaleY:0.##}");
+        left = clampedLeft;
+        top = clampedTop;
+    }
+
+    /// <summary>物理位置是否已停在给定点（串行队列据此跳过「本来就在目标位」的卡）。</summary>
+    internal bool IsAtPhysical(int x, int y)
+    {
+        if (!TryGetPhysicalPosition(out int currentX, out int currentY)) return false;
+        return Math.Abs(currentX - x) <= 1 && Math.Abs(currentY - y) <= 1;
+    }
+
+    /// <summary>
+    /// E2（J4-A2）：窗口标题 = 「MirrorpondHUD · 卡片名」。卡片名改动后宿主会走 Apply /
+    /// RefreshSurface / RefreshSettings，这里跟着重算；只改叠层卡片窗，设置窗与托盘文案不动。
+    /// </summary>
+    void SyncTitle(CardSettings config)
+    {
+        CardSettings card = config ?? CardConfig;
+        string name = (card?.Name ?? "").Trim();
+        string title = name.Length == 0 ? "MirrorpondHUD" : "MirrorpondHUD · " + name;
+        if (string.Equals(Title, title, StringComparison.Ordinal)) return;
+        Title = title;
+        Log.Debug($"卡片标题：{title}");
     }
 
     /// <summary>
@@ -1407,6 +1480,7 @@ public partial class OverlayWindow : Window
         if (Surface is null || _settings?.Overlay is null || _resizing) return;
         bool useGlobal = _settings.Overlay.UseGlobalGeometry;
         CardSettings card = CardConfig;
+        SyncTitle(card);
         double width = !useGlobal && card is not null && card.WidthOverride > 0 ? card.WidthOverride : 0;
         double height = !useGlobal && card is not null && card.HeightOverride > 0 ? card.HeightOverride : 0;
         Surface.Width = width > 0 ? width : double.NaN;

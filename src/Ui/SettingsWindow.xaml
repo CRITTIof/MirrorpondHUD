@@ -559,6 +559,7 @@
                                                                         <ColumnDefinition Width="88" />
                                                                         <ColumnDefinition Width="*" />
                                                                         <ColumnDefinition Width="Auto" />
+                                                                        <ColumnDefinition Width="Auto" />
                                                                     </Grid.ColumnDefinitions>
                                                                     <TextBlock Text="名称" VerticalAlignment="Center" />
                                                                     <TextBox Grid.Column="1" Margin="0,0,20,0"
@@ -568,6 +569,11 @@
                                                                               IsEnabled="{Binding ResidentEnabled}"
                                                                               VerticalAlignment="Center"
                                                                               ToolTip="常驻：叠层显示时一直在屏幕上；关闭后需要用呼出热键打开" />
+                                                                    <!-- J4-A2：单卡动效静音，只影响这张卡自己的补位 / 呼出 / 松手复位。 -->
+                                                                    <CheckBox Grid.Column="3" Content="动效" Margin="16,0,0,0"
+                                                                              IsChecked="{Binding Animation}"
+                                                                              VerticalAlignment="Center"
+                                                                              ToolTip="关闭后这张卡换边、呼出和松手复位都直接到位，不播动画" />
                                                                 </Grid>
 
                                                                 <Grid Margin="0,0,0,10">

@@ -106,6 +106,13 @@ public sealed class OverlaySurface : Border
     /// </summary>
     long _particleMaskStaleTicks;
 
+    /// <summary>
+    /// D3 后台节省：卡片被其它进程窗口完全盖住时由宿主置位。
+    /// 只停会持续唤醒 UI 线程 / 合成器的动效（等高线定时器、粒子层、循环层）；
+    /// 文字与数据刷新照常落到画布上，用户移开遮挡时看到的就是最新值。
+    /// </summary>
+    bool _backgroundSaving;
+
     BitmapImage _image;
     string _imagePath;
     // G-7：路径 + 最后写入时间 + 长度做缓存键；失败不再永久缓存（30s 后重试）。
@@ -261,6 +268,13 @@ public sealed class OverlaySurface : Border
     void FlushParticlePending()
     {
         if (!_particlePending) return;
+        // D3：后台节省期间卡片刚好显示出来时也不能补一轮粒子，等恢复后再按新文本播。
+        if (_backgroundSaving)
+        {
+            _particlePending = false;
+            _particleRetries = 0;
+            return;
+        }
         if (!ParticleEnabled())
         {
             _particlePending = false;
@@ -487,6 +501,17 @@ public sealed class OverlaySurface : Border
         if (_lastSettings is null) return;
 
         string current = text ?? "";
+
+        // D3 后台节省：卡片被完全遮住时不播粒子（本轮已经停掉）。只更新画布文字，
+        // 并把"已播到这句"记下来，恢复时不会因为文本没变又补一轮。
+        if (_backgroundSaving)
+        {
+            _deferredText = null;
+            if (_particleLayer.IsPlaying) _particleLayer.Stop();
+            _lastParticleText = current;
+            _particlePending = false;
+            return;
+        }
         if (!ParticleEnabled())
         {
             _deferredText = null;
@@ -1217,6 +1242,29 @@ public sealed class OverlaySurface : Border
     }
 
     /// <summary>
+    /// 清掉循环层 / 扫光带的全部动画并折叠，同时停等高线定时器。
+    /// 常规「关动效」、切样式与 D3 后台节省共用，避免三处各写一遍（漏清一处就会留下动画时钟）。
+    /// </summary>
+    void StopLoopMotion()
+    {
+        _loopLayer.BeginAnimation(UIElement.OpacityProperty, null);
+        _loopLayer.Opacity = 0;
+        _loopLayer.Background = null;
+        _loopLayer.BorderBrush = null;
+        _loopLayer.BorderThickness = new Thickness(0);
+        _loopLayer.Visibility = Visibility.Collapsed;
+
+        _loopBand.BeginAnimation(UIElement.OpacityProperty, null);
+        _loopBand.Opacity = 0;
+        _loopBand.Background = null;
+        _loopBand.Visibility = Visibility.Collapsed;
+        if (_loopBand.RenderTransform is TranslateTransform bandTransform)
+            bandTransform.BeginAnimation(TranslateTransform.YProperty, null);
+
+        StopContourLoop();
+    }
+
+    /// <summary>
     /// M7 循环动效：None / Breath（整卡明暗） / Scanline（横线扫过） / Pulse（描边明暗） /
     /// Contour（等高线相位漂移）。
     ///
@@ -1231,20 +1279,11 @@ public sealed class OverlaySurface : Border
     void ApplyLoopMotion(StyleSettings style, ThemeTokens tokens)
     {
         _loopLayer.CornerRadius = new CornerRadius(0);
-        _loopLayer.BeginAnimation(UIElement.OpacityProperty, null);
-        _loopLayer.Opacity = 0;
-        _loopLayer.Background = null;
-        _loopLayer.BorderBrush = null;
-        _loopLayer.BorderThickness = new Thickness(0);
-        _loopLayer.Visibility = Visibility.Collapsed;
+        StopLoopMotion();
 
-        _loopBand.BeginAnimation(UIElement.OpacityProperty, null);
-        _loopBand.Opacity = 0;
-        _loopBand.Background = null;
-        _loopBand.Visibility = Visibility.Collapsed;
-        var bandTransform = _loopBand.RenderTransform as TranslateTransform;
-        if (bandTransform is not null) bandTransform.BeginAnimation(TranslateTransform.YProperty, null);
-        StopContourLoop();
+        // D3：后台节省期间样式照常记录，但不重建任何常驻动画；
+        // 恢复时由 SetBackgroundSaving(false) 用同一份样式重新起。
+        if (_backgroundSaving) return;
 
         string effect = Settings.NormalizeLoopEffect(style.LoopEffect, style.LoopMotion);
         if (effect == "None" || !CardMotion.Enabled) return;
@@ -1267,7 +1306,7 @@ public sealed class OverlaySurface : Border
             _loopBand.Opacity = amplitude;
             _loopBand.Visibility = Visibility.Visible;
 
-            if (bandTransform is not null)
+            if (_loopBand.RenderTransform is TranslateTransform bandTransform)
             {
                 // 固定 800 DIP 的行程覆盖常见卡片高度；超出部分在窗口外，不可见。
                 var sweep = new DoubleAnimation(-4, 800, TimeSpan.FromMilliseconds(durationMs))
@@ -1303,6 +1342,7 @@ public sealed class OverlaySurface : Border
 
     void StartContourLoop(double styleSpeed)
     {
+        if (_backgroundSaving) return;
         if (_contourHost.Visibility != Visibility.Visible) return;
 
         // 原地形变：phase 只改变两套固定地形场的混合权重，不移动噪声坐标。
@@ -1410,6 +1450,37 @@ public sealed class OverlaySurface : Border
         if (_loopBand.RenderTransform is TranslateTransform band)
             band.BeginAnimation(TranslateTransform.YProperty, null);
     }
+
+    /// <summary>
+    /// D3 后台节省：卡片被其它进程窗口完全盖住时，由宿主切换这一档。
+    ///
+    /// 只停动效，不碰文字、数据与可视树：数据刷新、SetText 与布局都照常执行，
+    /// 移开遮挡时画布上已经是最新值，不需要补一帧。恢复按最近一次 Apply 的样式重起循环动效；
+    /// 粒子不重放——那句话已完整显示，重播只是再抖一次。全程不调用任何 Dispose。
+    /// </summary>
+    internal void SetBackgroundSaving(bool saving)
+    {
+        if (_backgroundSaving == saving) return;
+        _backgroundSaving = saving;
+
+        if (saving)
+        {
+            // 先置位再停：粒子层 Stop() 会同步回发 Finished，
+            // OnParticleFinished 里的 MaybePlayParticle 必须看到「已省电」才不会再起一轮。
+            StopLoopMotion();
+            _particlePending = false;
+            _particleLayer.Stop();
+            _canvas.ClearHiddenChars();
+            return;
+        }
+
+        _lastParticleText = _canvas.Text;
+        if (_lastSettings is null) return;
+        ApplyLoopMotion(_lastSettings.Style, ThemeResolver.Resolve(_lastSettings.Style));
+    }
+
+    /// <summary>当前是否处于后台节省档（宿主与自检用来核对状态，不参与绘制）。</summary>
+    internal bool BackgroundSaving => _backgroundSaving;
 
     /// <summary>武陵纸纹固定种子：纹样只生成一次并冻结，固定种子保证每次打开/重启都一致。</summary>
     const int WulingPaperSeed = 0x57554C;   // "WUL"
