@@ -94,16 +94,15 @@ public sealed class Settings
         Style.LineHeight = ClampLogged("Style.LineHeight", Style.LineHeight, 0, 120);
         Style.Markdown ??= new MarkdownStyleSettings();
         Style.Markdown.Normalize();
-        // C7：默认字体改为 Maple Mono NF CN（等宽 + 中文，OFL）。两代旧默认值都要迁移：
-        // 微软雅黑（有版权风险）与思源黑体（C7 之前的默认）。用户显式选择的其它字体保留；
-        // 思源仍随包分发，但只在 Maple 资源加载失败时由 HudFont 当回退用，不再作为默认值。
+        // 默认字体回到 Noto Sans SC（随包分发，OFL）。旧配置里的微软雅黑 / 思源 /
+        // Maple Mono NF CN（已从仓库移除）都迁到新默认；用户显式选择的其它字体保留。
         string font = Style.FontFamily?.Trim();
         bool legacyDefault = string.Equals(font, "Microsoft YaHei UI", StringComparison.OrdinalIgnoreCase)
                              || string.Equals(font, "微软雅黑", StringComparison.OrdinalIgnoreCase)
-                             || string.Equals(font, "Noto Sans SC", StringComparison.OrdinalIgnoreCase)
                              || string.Equals(font, "思源黑体", StringComparison.OrdinalIgnoreCase)
-                             || string.Equals(font, "Source Han Sans SC", StringComparison.OrdinalIgnoreCase);
-        Style.FontFamily = string.IsNullOrWhiteSpace(font) || legacyDefault ? "Maple Mono NF CN" : font;
+                             || string.Equals(font, "Source Han Sans SC", StringComparison.OrdinalIgnoreCase)
+                             || string.Equals(font, "Maple Mono NF CN", StringComparison.OrdinalIgnoreCase);
+        Style.FontFamily = string.IsNullOrWhiteSpace(font) || legacyDefault ? "Noto Sans SC" : font;
         Style.OutlineThickness = ClampLogged("Style.OutlineThickness", Style.OutlineThickness, 0.2, 10);
         Style.FixedWidth = ClampLogged("Style.FixedWidth", Style.FixedWidth, 0, 4000);
         Style.ImageOpacity = ClampLogged("Style.ImageOpacity", Style.ImageOpacity, 0, 1);
@@ -184,19 +183,19 @@ public sealed class Settings
         if (!IsHexColor(Style.Foreground))
         {
             // P1-3：静默回落会让用户不知道为什么前景色没变成设置里写的值，必须留日志。
-            Log.Warn($"样式 foreground 不合法（\"{(Style.Foreground ?? "")}\"），已回落默认 #1D1D1F（只接受 7 位 #RRGGBB）");
-            Style.Foreground = "#1D1D1F";
+            Log.Warn($"样式 foreground 不合法（\"{(Style.Foreground ?? "")}\"），已回落默认 #F5F5F7（只接受 7 位 #RRGGBB）");
+            Style.Foreground = "#F5F5F7";
         }
         if (!IsHexColor(Style.Background))
         {
-            Log.Warn($"样式 background 不合法（\"{(Style.Background ?? "")}\"），已回落默认 #FFFFFF（只接受 7 位 #RRGGBB，透明度请用 backgroundOpacity）");
-            Style.Background = "#FFFFFF";
+            Log.Warn($"样式 background 不合法（\"{(Style.Background ?? "")}\"），已回落默认 #000000（只接受 7 位 #RRGGBB，透明度请用 backgroundOpacity）");
+            Style.Background = "#000000";
         }
 
         // 外观令牌：非法值回落到默认 / 派生，避免主题文件写坏后整块外观失效。
-        // 2.52：兜底色随现代包基线一起换成近黑 / Apple 红；空串仍表示按前景派生。
-        Style.Accent = NormalizeColorToken(Style.Accent, "#1D1D1F");
-        Style.Danger = NormalizeColorToken(Style.Danger, "#D70015");
+        // 2.53：兜底色随现代黑卡基线换成 Apple 暗色白 / 红；空串仍表示按前景派生。
+        Style.Accent = NormalizeColorToken(Style.Accent, "#F5F5F7");
+        Style.Danger = NormalizeColorToken(Style.Danger, "#FF453A");
         Style.Success = NormalizeColorToken(Style.Success, "");
         Style.Warning = NormalizeColorToken(Style.Warning, "");
         Style.Muted = NormalizeColorToken(Style.Muted, "");
@@ -954,15 +953,15 @@ public sealed class StyleSettings
 {
     /// <summary>Markdown 独立排版，不改变命令行原始输出与其它卡片的文字。</summary>
     public MarkdownStyleSettings Markdown = new();
-    public string FontFamily = "Maple Mono NF CN";
+    public string FontFamily = "Noto Sans SC";
     public double FontSize = 15;
     public bool Bold = false;
-    /// <summary>文字颜色（7 位 #RRGGBB）；默认 Apple 近黑（现代包白底黑字，不是纯黑）。粒子聚字颜色跟随它。</summary>
-    public string Foreground = "#1D1D1F";
-    /// <summary>背景色：现代包白底；透明度不在这里，走 <see cref="BackgroundOpacity"/>。</summary>
-    public string Background = "#FFFFFF";
-    /// <summary>背景不透明度 0~1（窗口本身始终不透明，避免文字发虚）。现代包 0.72 = 高透但仍能读字。</summary>
-    public double BackgroundOpacity = 0.72;
+    /// <summary>文字颜色（7 位 #RRGGBB）；默认 Apple 暗色白。粒子聚字颜色跟随它。</summary>
+    public string Foreground = "#F5F5F7";
+    /// <summary>背景色：现代包黑底；透明度不在这里，走 <see cref="BackgroundOpacity"/>。</summary>
+    public string Background = "#000000";
+    /// <summary>背景不透明度 0~1。现代包 0.45 = 高透黑卡，配合桌面取样毛玻璃。</summary>
+    public double BackgroundOpacity = 0.45;
     public double Padding = 16;
     public double LineHeight = 0;
 
@@ -1036,7 +1035,7 @@ public sealed class StyleSettings
     public double IconScale = 1.10;
 
     /// <summary>毛玻璃背景：抓取窗口后面的桌面并模糊。背景不透明度决定玻璃厚度。</summary>
-    public bool Acrylic = false;
+    public bool Acrylic = true;
 
     /// <summary>
     /// 毛玻璃模糊强度（像素，按原始分辨率算；取样图缩到 1/2 后再按 1/2 半径模糊）。
@@ -1054,7 +1053,7 @@ public sealed class StyleSettings
     /// Compat = 截屏取样 + CPU 模糊（v2.1 的 PrintWindow 路线，可调半径 / 帧率）。
     /// 系统不支持（远程桌面 / 接口失效）时自动退回 Compat。
     /// </summary>
-    public string GlassMode = "System";
+    public string GlassMode = "DesktopFeed";
 
     /// <summary>
     /// 桌面取样（<see cref="GlassMode"/> = DesktopFeed）取屏幕像素的后端：
@@ -1068,39 +1067,39 @@ public sealed class StyleSettings
     // 颜色为空 = 按前景色派生（派生值等于旧代码里的 alpha 常量，所以默认观感不变）。
     // 软色（Muted / Border / Panel / Scrollbar / ScrollbarHot）要半透明时写 #AARRGGBB。
 
-    /// <summary>强调色：主操作按钮、选中态、滑块热区。现代包强调 = 按钮 = 近黑。</summary>
-    public string Accent = "#1D1D1F";
+    /// <summary>强调色：主操作按钮、选中态、滑块热区。现代包强调 = 按钮 = 暗色白。</summary>
+    public string Accent = "#F5F5F7";
 
-    /// <summary>危险色：危险按钮 / 错误文字。默认 Apple 红。</summary>
-    public string Danger = "#D70015";
+    /// <summary>危险色：危险按钮 / 错误文字。默认 Apple 暗色红。</summary>
+    public string Danger = "#FF453A";
 
     /// <summary>
     /// 成功色（M3）：CardStatus.Success / 进度条。空 = 沿用强调色。
     /// 现代包显式给 Apple 绿；只建议用在「一个点 / 一条线」上，不做大面积色块。
     /// </summary>
-    public string Success = "#34C759";
+    public string Success = "#32D74B";
 
     /// <summary>警告色（M3）：CardStatus.Warning。空 = 前景色 0.9。现代包显式给 Apple 橙。</summary>
-    public string Warning = "#FF9500";
+    public string Warning = "#FF9F0A";
 
     /// <summary>
-    /// 软色默认值是按现代前景 #1D1D1F 预先算出的 #AARRGGBB（0.55 / 0.10 / 0.04 / 0.18 / 0.32），
+    /// 软色默认值是按现代前景 #F5F5F7 预先算出的 #AARRGGBB（0.55 / 0.10 / 0.04 / 0.18 / 0.32），
     /// 与「空 = 按前景派生」等价但更明确：自检可以逐字段断言「字段默认 == 现代包物理值」。
     /// 旧配置里留空的这些字段仍然按用户自己的前景派生，不会被这里覆盖。
     /// </summary>
-    public string Muted = "#8C1D1D1F";
+    public string Muted = "#8CF5F5F7";
 
     /// <summary>面板 / 输入框描边（前景 0.10）。</summary>
-    public string Border = "#1A1D1D1F";
+    public string Border = "#1AF5F5F7";
 
     /// <summary>内部小面板底色（前景 0.04）。</summary>
-    public string Panel = "#0A1D1D1F";
+    public string Panel = "#0AF5F5F7";
 
     /// <summary>滚动条常态（前景 0.18）。</summary>
-    public string Scrollbar = "#2E1D1D1F";
+    public string Scrollbar = "#2EF5F5F7";
 
     /// <summary>滚动条悬停 / 拖动（前景 0.32）。</summary>
-    public string ScrollbarHot = "#521D1D1F";
+    public string ScrollbarHot = "#52F5F5F7";
 
     /// <summary>
     /// 2.47.0：进度条填充。空 = 跟随 Accent（默认观感不变）；成功 / 错误状态仍会覆盖。

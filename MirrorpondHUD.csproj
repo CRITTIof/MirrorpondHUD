@@ -131,9 +131,7 @@
     <Resource Include="assets\keycaps\ReiconFont-Regular.ttf" />
     <!-- Lucide 图标字体（ISC）；见 assets/icons/README.md。 -->
     <Resource Include="assets\icons\Lucide.ttf" />
-    <!-- Maple Mono NF CN 正体/斜体（OFL 1.1）是默认界面字体；同一 family 两个文件，混合排版靠真斜体。 -->
-    <Resource Include="assets\fonts\MapleMono-NF-CN-Regular.ttf" />
-    <Resource Include="assets\fonts\MapleMono-NF-CN-Italic.ttf" />
+    <!-- Noto Sans SC（OFL 1.1）是默认界面字体。 -->
     <Resource Include="assets\fonts\NotoSansSC-VF.ttf" />
   </ItemGroup>
 

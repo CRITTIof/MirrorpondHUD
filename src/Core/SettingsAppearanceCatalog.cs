@@ -21,10 +21,10 @@ public sealed class SettingsAppearancePack
     public string Description = "";
 
     /// <summary>
-    /// 设置页正文 / 控件字体族。默认 = 2.52 的全局字体 Maple Mono NF CN（C7）；
-    /// 与 Theme.xaml 的 AppFontFamily 默认值一致，避免「设置窗是 Noto、卡片是 Maple」的双轨。
+    /// 设置页正文 / 控件字体族。默认 = 随包分发的 Noto Sans SC；
+    /// 与 Theme.xaml 的 AppFontFamily 默认值一致，避免设置窗与卡片字体双轨。
     /// </summary>
-    public string FontFamily = "Maple Mono NF CN";
+    public string FontFamily = "Noto Sans SC";
 
     public double WindowRadius = 22;
     public double InnerRadius = 7;

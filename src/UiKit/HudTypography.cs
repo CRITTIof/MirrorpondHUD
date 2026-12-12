@@ -18,7 +18,7 @@ namespace MirrorpondHUD.Ui.Controls;
 ///   2) XAML 里给自有 TextBlock 设附加属性 <see cref="MixedTextProperty"/>。
 /// 代码 / CLI 文本不调用本类（或传 upright: true），保持直立等宽语义。
 ///
-/// 斜体依赖 Maple Mono NF CN Italic 的真字形；用户自定义字体没有斜体面时由 WPF 合成倾斜。
+/// 斜体优先用字体自带的 Italic 字形；用户自定义字体没有斜体面时由 WPF 合成倾斜。
 /// </summary>
 public static class HudTypography
 {

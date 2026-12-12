@@ -61,7 +61,7 @@ internal sealed class AboutSection : SettingsSectionBase
         _context = context;
         _entries.Clear();
 
-        // 把「按关键词定位」挂到共享上下文：配色分区的「到关于查看」由窗口切页，
+        // 把「按关键词定位」挂到共享上下文：配色分区的「关于」由窗口切页，
         // 再由这里过滤并滚动——窗口不需要持有本页实例（页宿主不暴露分区列表）。
         context.AboutTopicHandler = ShowTopic;
 
@@ -278,7 +278,7 @@ internal sealed class AboutSection : SettingsSectionBase
     // ==================== 本页搜索 / 跨页定位 ====================
 
     /// <summary>
-    /// 跨页定位入口（J2 C13）：配色分区的「到关于查看」把关键词交给页宿主导航，
+    /// 跨页定位入口（J2 C13）：配色分区的「关于」把关键词交给页宿主导航，
     /// 窗口切到本页后调用这里——预填搜索框、展开分区、滚到首条命中的说明。
     /// 只做可见性切换与滚动，不修改任何设置值。
     /// </summary>

@@ -134,7 +134,7 @@ public sealed class SettingsFormProfileTests
             Assert.Null(byDefault.HintSpacing);
             Assert.Equal(8.0, overridden.HintSpacing);
 
-            // Maple 混排把文案拆进了 Inlines，TextBlock.Text 读回空串；按可见文本内容匹配。
+            // 混排把文案拆进了 Inlines，TextBlock.Text 读回空串；按可见文本内容匹配。
             TextBlock defaultHint = byDefault.Children.OfType<TextBlock>()
                 .Single(t => TextOf(t) == "默认说明");
             TextBlock overriddenHint = overridden.Children.OfType<TextBlock>()

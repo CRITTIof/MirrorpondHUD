@@ -716,7 +716,7 @@ public sealed class TextCanvas : FrameworkElement
         public double Width;
         public RunKind Kind;
         public string Source;
-        /// <summary>拉丁字母 run：真斜体字形（Maple Mono NF CN Italic）；中文 / 数字 / 标点恒为 false。</summary>
+        /// <summary>拉丁字母 run：真斜体字形；中文 / 数字 / 标点恒为 false。</summary>
         public bool Italic;
         /// <summary>相对统一基线的额外垂直偏移：图标 / 键帽按「墨迹中心」对齐正文，而不是按字体基线。</summary>
         public double OffsetY;

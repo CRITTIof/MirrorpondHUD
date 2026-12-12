@@ -164,7 +164,7 @@ public partial class SettingsWindow
     /// 关于页的两条运行时契约（J2 C12/C13），靠真实窗口而不是注释保证：
     /// 1) 全局设置搜索扫不到关于页——页内没有 CardFormRow，旧式「Grid 标签 + 只读框」行也没有，
     ///    所以 <see cref="SearchableRows"/> 的结果里不会出现该页；用只属于关于页的 "Apache" 验证。
-    /// 2) 配色分区的「到关于查看」真的切到关于页并预填搜索（不是原地展开），定位后条目被过滤。
+    /// 2) 配色分区的「关于」真的切到关于页并预填搜索（不是原地展开），定位后条目被过滤。
     /// 任何一条改回普通设置行，这里都会红，不需要靠审阅者记性。
     /// </summary>
     static bool ProbeAboutIsolation(SettingsWindow window)

@@ -25,6 +25,8 @@
     <SolidColorBrush x:Key="DisabledText" Color="#5E666B" />
     <SolidColorBrush x:Key="SelectedBg" Color="#22260F" />
     <SolidColorBrush x:Key="SelectedStrongBg" Color="#2E3313" />
+    <SolidColorBrush x:Key="NavSelectedBg" Color="#F2E900" />
+    <SolidColorBrush x:Key="NavSelectedText" Color="#111111" />
     <SolidColorBrush x:Key="InputBg" Color="#0E1113" />
     <SolidColorBrush x:Key="PopupBg" Color="#121517" />
     <SolidColorBrush x:Key="PreviewBg" Color="#0B1020" />
@@ -49,9 +51,9 @@
     <!-- ReiconFont：只保留键帽字形（U+E000–U+E056）；卡片内容里的键帽仍由 TextCanvas 直接加载 -->
     <FontFamily x:Key="ReiconFont">pack://application:,,,/assets/keycaps/#ReiconFont</FontFamily>
 
-    <!-- 2.52：嵌入 Maple Mono NF CN（SIL OFL 1.1，正体 + 斜体）作为全局界面字体（C7）。
+    <!-- 嵌入 Noto Sans SC（SIL OFL 1.1）作为全局界面字体。
          带 pack URI 才会加载嵌入副本；自定义字体仍走系统字体，见 HudFont.Resolve。 -->
-    <FontFamily x:Key="AppFontFamily">pack://application:,,,/assets/fonts/#Maple Mono NF CN</FontFamily>
+    <FontFamily x:Key="AppFontFamily">pack://application:,,,/assets/fonts/#Noto Sans SC</FontFamily>
     <!-- 2.52：设置页外观令牌。默认值 = 现代包基线（§6.4）；运行时由 SettingsAppearanceRuntime 覆盖。 -->
     <CornerRadius x:Key="SettingsWindowRadius">20</CornerRadius>
     <CornerRadius x:Key="SettingsInnerRadius">10</CornerRadius>

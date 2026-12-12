@@ -96,7 +96,7 @@ internal sealed class SettingsSectionContext
     /// <summary>
     /// 跳到「关于」页并按关键词定位说明（J2 C12/C13）：参数是预填进关于页搜索框的关键词。
     /// 宿主负责切页 / 展开分区，关于页负责过滤与滚动；无宿主（测试桩 / 无头）为 null，
-    /// 调用方据此禁用「到关于查看」按钮，而不是假装跳转成功。
+    /// 调用方据此禁用「关于」按钮，而不是假装跳转成功。
     /// </summary>
     public Action<string> OpenAboutTopic { get; init; }
 

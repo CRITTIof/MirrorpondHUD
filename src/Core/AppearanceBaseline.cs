@@ -22,10 +22,10 @@ public sealed class CardAppearance
     public string ScrollbarStyle = "Default";
     public string BracketStyle = "Default";
 
-    public bool Acrylic;
+    public bool Acrylic = true;
     public int BlurRadius = 18;
     public int BlurFps = 10;
-    public string GlassMode = "System";
+    public string GlassMode = "DesktopFeed";
     public string GlassSource = "Auto";
 
     public string BackgroundImage = "";
@@ -34,7 +34,7 @@ public sealed class CardAppearance
 
     /// <summary>
     /// 七开关。现代包取 shadow / buttons = true、其余五项 false：
-    /// 白卡靠柔和环境遮蔽与 modern 按钮族分层，但取消铭牌 / 角括号 / 切角 / 选中竖条 / 分段进度
+    /// 黑卡靠柔和环境遮蔽与 modern 按钮族分层，但取消铭牌 / 角括号 / 切角 / 选中竖条 / 分段进度
     /// （Meta=false 的代价见 <see cref="AppearanceCatalog"/> 里现代包的注释）。
     /// </summary>
     public EndfieldStyleSettings Endfield = new()

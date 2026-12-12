@@ -29,7 +29,7 @@
                         <Grid Height="46">
                             <Border x:Name="HoverFill" Background="{DynamicResource HoverBg}" CornerRadius="7"
                                     Margin="14,3,18,3" Opacity="0" />
-                            <Border x:Name="Fill" Background="{DynamicResource Accent}" Opacity="0"
+                            <Border x:Name="Fill" Background="{DynamicResource NavSelectedBg}" Opacity="0"
                                     CornerRadius="7" Margin="14,3,18,3" />
                             <Border x:Name="Bg" Background="Transparent" CornerRadius="7"
                                     Margin="14,3,18,3" Padding="14,0,10,0">
@@ -46,7 +46,7 @@
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsSelected" Value="True">
                                 <!-- W4-10：与 Theme.xaml 的导航模板同源，跟随主题 / 外观包的强调色前景。 -->
-                                <Setter Property="Foreground" Value="{DynamicResource AccentText}" />
+                                <Setter Property="Foreground" Value="{DynamicResource NavSelectedText}" />
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>

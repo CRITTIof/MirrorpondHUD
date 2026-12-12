@@ -150,7 +150,7 @@ public static class AppearanceCatalog
     static IEnumerable<AppearancePack> BuildPacks()
     {
         yield return Make(ModernId, "现代",
-            "白卡黑字、Apple 连续曲率、细边框与网格底纹；不带铭牌编号。",
+            "黑卡白字、桌面取样毛玻璃、Apple 连续曲率；不带铭牌编号。",
             ModernId, SettingsPagePacks.Modern(), new CardAppearance());
 
         yield return Make("endfield", "终末地",
@@ -165,6 +165,7 @@ public static class AppearanceCatalog
                 ScrollbarStyle = "Default",
                 BracketStyle = "Default",
                 Acrylic = false,
+                GlassMode = "System",
                 BackgroundImage = "",
                 Endfield = new EndfieldStyleSettings
                 {
@@ -184,6 +185,8 @@ public static class AppearanceCatalog
             {
                 // 硬边观感来自主题里的小圆角（cardRadius 2），不是 45° 切角；切角是终末地 / 武陵的语汇。
                 CornerStyle = "Round",
+                Acrylic = false,
+                GlassMode = "System",
                 Endfield = new EndfieldStyleSettings
                 {
                     Shadow = false,
@@ -202,6 +205,8 @@ public static class AppearanceCatalog
             {
                 // 同上：纸片感来自 4px 小圆角，不用切角。
                 CornerStyle = "Round",
+                Acrylic = false,
+                GlassMode = "System",
                 Endfield = new EndfieldStyleSettings
                 {
                     Shadow = false,

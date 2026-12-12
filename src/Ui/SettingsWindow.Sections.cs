@@ -378,7 +378,7 @@ public partial class SettingsWindow
         // 网卡「刷新」按钮已经让 provider 后台重查；这里只把「稍后回填」的轮询挂上。
         ScheduleDeviceSnapshot = () => _devicePump?.Begin(),
         Devices = SettingsDeviceSource.Shared,
-        // 跨页导航（J2 C13）：配色分区的「到关于查看」把关键词交回来，
+        // 跨页导航（J2 C13）：配色分区的「关于」把关键词交回来，
         // 窗口只负责切页，定位由关于分区登记的 AboutTopicHandler 完成。
         OpenAboutTopic = NavigateToAboutTopic,
     };
@@ -394,7 +394,7 @@ public partial class SettingsWindow
         int index = PageIndexOf(AboutPageContent);
         if (index < 0)
         {
-            Log.Warn("关于页标签缺失，无法执行「到关于查看」");
+            Log.Warn("关于页标签缺失，无法执行「关于」跳转");
             StatusText.Text = "关于页未加载，暂时无法跳到说明（详情见日志）";
             return;
         }
@@ -404,7 +404,7 @@ public partial class SettingsWindow
         Action<string> locate = _sectionContext?.AboutTopicHandler;
         if (locate is null)
         {
-            Log.Warn("关于页尚未登记定位回调，「到关于查看」只完成了切页");
+            Log.Warn("关于页尚未登记定位回调，「关于」只完成了切页");
             return;
         }
 

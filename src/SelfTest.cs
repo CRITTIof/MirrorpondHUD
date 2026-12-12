@@ -446,10 +446,10 @@ internal static class SelfTest
         try
         {
             // 外观令牌（P1）：默认派生值必须等于旧 alpha 常量，非法值要被归一化掉。
-            // 2.52 W2：默认 = 现代包（近黑强调 + iOS 红），不再是旧蓝金。
+            // 2.52：默认 = 现代包（暗色白强调 + iOS 红），不再是旧蓝金。
             ThemeTokens defaults = ThemeResolver.Resolve(new StyleSettings());
-            bool defaultOk = defaults.Accent == System.Windows.Media.Color.FromRgb(0x1D, 0x1D, 0x1F)
-                          && defaults.Danger == System.Windows.Media.Color.FromRgb(0xD7, 0x00, 0x15);
+            bool defaultOk = defaults.Accent == System.Windows.Media.Color.FromRgb(0xF5, 0xF5, 0xF7)
+                          && defaults.Danger == System.Windows.Media.Color.FromRgb(0xFF, 0x45, 0x3A);
 
             // 派生路径单独测：显式清空软色 + 白前景，才能测到「按前景派生」而不是读到写死令牌。
             System.Windows.Media.Color fg = System.Windows.Media.Color.FromRgb(0xFF, 0xFF, 0xFF);
@@ -475,9 +475,9 @@ internal static class SelfTest
                          && derived.ScrollbarHot.A == (byte)Math.Round(0.40 * 255);
 
             // M3：状态色令牌为空时仍按旧规则派生（Success=Accent，Warning=前景 0.9）；
-            // 现代包写死了 #34C759 / #FF9500，所以用 derived 测派生、用 defaults 测包值。
-            bool statusOk = defaults.Success == System.Windows.Media.Color.FromRgb(0x34, 0xC7, 0x59)
-                         && defaults.Warning == System.Windows.Media.Color.FromRgb(0xFF, 0x95, 0x00)
+            // 现代包写死了 #32D74B / #FF9F0A，所以用 derived 测派生、用 defaults 测包值。
+            bool statusOk = defaults.Success == System.Windows.Media.Color.FromRgb(0x32, 0xD7, 0x4B)
+                         && defaults.Warning == System.Windows.Media.Color.FromRgb(0xFF, 0x9F, 0x0A)
                          && derived.Success == derived.Accent
                          && derived.Warning == ThemeResolver.WithAlpha(fg, 0.9);
             ThemeTokens customStatus = ThemeResolver.Resolve(new StyleSettings
@@ -699,8 +699,8 @@ internal static class SelfTest
                 }
             };
             bad.Normalize();
-            // 2.52 W2：v8 起字段默认 = 现代包基线，非法强调色回落近黑而不是旧蓝。
-            bool normalizeOk = bad.Style.Accent == "#1D1D1F" && bad.Style.Muted == ""
+            // v8 起字段默认 = 现代包基线；现代黑卡强调色是暗色白，非法值回落它而不是旧蓝。
+            bool normalizeOk = bad.Style.Accent == "#F5F5F7" && bad.Style.Muted == ""
                             && bad.Style.Success == "" && bad.Style.Warning == ""
                             && bad.Style.Progress == ""
                             && bad.Style.Decoration == "None";
@@ -719,12 +719,12 @@ internal static class SelfTest
             bool fallbackOk = OverlaySurface.ParseColor("nope", fg) == fg
                            && badToken.Muted == ThemeResolver.WithAlpha(fg, 0.45)
                            && badToken.Accent == OverlaySurface.ParseColor(ThemeResolver.DefaultAccent, fg);
-            // 默认 StyleSettings 的强调色 / 危险色 = 现代包（近黑 + iOS 红），主题令牌必须吃这组默认。
+            // 默认 StyleSettings 的强调色 / 危险色 = 现代包（暗色白 + Apple 红），主题令牌必须吃这组默认。
             ThemeTokens modernToken = ThemeResolver.Resolve(new StyleSettings());
-            bool modernTokenOk = modernToken.Accent == System.Windows.Media.Color.FromRgb(0x1D, 0x1D, 0x1F)
-                              && modernToken.Danger == System.Windows.Media.Color.FromRgb(0xD7, 0x00, 0x15)
-                              && modernToken.Muted == System.Windows.Media.Color.FromArgb(0x8C, 0x1D, 0x1D, 0x1F)
-                              && modernToken.Border == System.Windows.Media.Color.FromArgb(0x1A, 0x1D, 0x1D, 0x1F);
+            bool modernTokenOk = modernToken.Accent == System.Windows.Media.Color.FromRgb(0xF5, 0xF5, 0xF7)
+                              && modernToken.Danger == System.Windows.Media.Color.FromRgb(0xFF, 0x45, 0x3A)
+                              && modernToken.Muted == System.Windows.Media.Color.FromArgb(0x8C, 0xF5, 0xF5, 0xF7)
+                              && modernToken.Border == System.Windows.Media.Color.FromArgb(0x1A, 0xF5, 0xF5, 0xF7);
 
             // 2.47.0：进度条颜色为空 = 跟随强调色；显式指定时覆盖成功 / 错误状态色。
             ThemeTokens progressDefault = ThemeResolver.Resolve(new StyleSettings());
@@ -1501,7 +1501,8 @@ internal static class SelfTest
                    && !swap.Style.EdgeBar
                    && string.Equals(swap.Style.ScrollbarStyle, "Default", StringComparison.Ordinal)
                    && string.Equals(swap.Style.BracketStyle, "Default", StringComparison.Ordinal)
-                   && !swap.Style.Acrylic
+                   && swap.Style.Acrylic
+                   && string.Equals(swap.Style.GlassMode, "DesktopFeed", StringComparison.Ordinal)
                    && swap.Style.BackgroundImage.Length == 0
                    && !swap.Style.Endfield.Meta
                    && !swap.Style.Endfield.CutCorners
@@ -1535,12 +1536,14 @@ internal static class SelfTest
         AppearanceRuntime.TryApply(replay, modern, out _);
         replay.Style.CornerStyle = "Cut";
         replay.Style.EdgeBar = true;
-        replay.Style.Acrylic = true;
+        replay.Style.Acrylic = false;
+        replay.Style.GlassMode = "System";
         replay.Style.BackgroundImage = "leak.png";
         replay.Cli.MaxWidth = 123;
         int replayed = AppearanceStartup.Reapply(replay).Count;
         Check(replayed > 0 && string.Equals(replay.Style.CornerStyle, "Apple", StringComparison.Ordinal)
-              && !replay.Style.EdgeBar && !replay.Style.Acrylic
+              && !replay.Style.EdgeBar && replay.Style.Acrylic
+              && string.Equals(replay.Style.GlassMode, "DesktopFeed", StringComparison.Ordinal)
               && replay.Style.BackgroundImage.Length == 0
               && replay.Cli.MaxWidth == modern.CliSnapshot.MaxWidth,
             "启动重放没有把被手改的字段写回 modern 包值");

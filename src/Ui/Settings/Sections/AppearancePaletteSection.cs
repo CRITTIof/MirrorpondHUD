@@ -24,7 +24,7 @@ namespace MirrorpondHUD.Ui;
 /// 预览底色存在 <c>Behavior.SettingsPreviewBg</c>（不是 Style），由主题分区的取色器提供原控件。
 ///
 /// C13 分组：把同一批行按使用频率拆成「常用」7 行与「高级」8 行两段，每段自带标题与
-/// 「跳到说明」按钮（展开本段说明并滚到它）。分组只改**摆放**：行仍由
+/// 「说明」按钮（展开本段说明并滚到它）。分组只改**摆放**：行仍由
 /// <see cref="SettingsColorRegistry"/> 创建一次，标题文字是注册键，不新增第二套颜色控件，
 /// 也不改读写委托——所以颜色同步、判脏回收与外观包皮肤都沿用原路径。
 ///
@@ -71,7 +71,7 @@ internal sealed class AppearancePaletteSection : SettingsSectionBase, ISettingsC
 
         // 组标题行 →（折叠的）说明块 → 行；说明块默认收起，点标题右侧按钮才展开，
         // 这样默认高度只比迁移前多两条组标题，不会把 15 行推得太远。
-        // 标题行还有一个「到关于查看」：真跳到关于页并按关键词定位说明（J2 C13），
+        // 标题行还有一个「关于」：真跳到关于页并按关键词定位说明（J2 C13），
         // 不再是「就地展开一段字」的假跳转；原地说明保留，只是不再是唯一出口。
         _commonNote = BuildNote(CommonNote);
         root.Children.Add(BuildGroupHeader("常用",
@@ -182,13 +182,13 @@ internal sealed class AppearancePaletteSection : SettingsSectionBase, ISettingsC
     };
 
     /// <summary>
-    /// 组标题 + 「到关于查看」+「跳到说明」。标题复用宿主 <c>SectionTitle</c> 资源（12px 半粗次级色），
+    /// 组标题 + 「关于」+「说明」。标题复用宿主 <c>SectionTitle</c> 资源（12px 半粗次级色），
     /// 不新增 UiKit 类型，也不新增 <c>Settings*</c> 样式 key——组标题不是被外观包替换的控件，
     /// 加 key 反而要同步五处 + 测试。
     ///
     /// 两个按钮语义不同：<paramref name="openAbout"/> 由宿主切到「关于」页并预填搜索（跨页），
     /// <paramref name="reveal"/> 只展开本页这一段说明（原地）。宿主没给导航回调时
-    /// 「到关于查看」置灰并说明原因，绝不假装点得动。
+    /// 「关于」置灰并说明原因，绝不假装点得动。
     /// </summary>
     static StackPanel BuildGroupHeader(string title, Action reveal, Action openAbout,
                                        Thickness margin, out Button toggle)
@@ -212,7 +212,7 @@ internal sealed class AppearancePaletteSection : SettingsSectionBase, ISettingsC
 
         toggle = new Button
         {
-            Content = "跳到说明",
+            Content = "说明",
             VerticalAlignment = VerticalAlignment.Center,
             Margin = new Thickness(8, 0, 0, 0),
             Padding = new Thickness(8, 1, 8, 1),
@@ -221,7 +221,7 @@ internal sealed class AppearancePaletteSection : SettingsSectionBase, ISettingsC
 
         var about = new Button
         {
-            Content = "到关于查看",
+            Content = "关于",
             VerticalAlignment = VerticalAlignment.Center,
             Margin = new Thickness(8, 0, 0, 0),
             Padding = new Thickness(8, 1, 8, 1),
@@ -244,7 +244,7 @@ internal sealed class AppearancePaletteSection : SettingsSectionBase, ISettingsC
     }
 
     /// <summary>
-    /// 生成「到关于查看」的点击动作；本分区不知道自己是不是当前页，也不直接切 Tabs——
+    /// 生成「关于」的点击动作；本分区不知道自己是不是当前页，也不直接切 Tabs——
     /// 切页归宿主（<see cref="SettingsSectionContext.OpenAboutTopic"/>），本分区只交关键词。
     /// </summary>
     Action CreateAboutJump(string query)
@@ -280,7 +280,7 @@ internal sealed class AppearancePaletteSection : SettingsSectionBase, ISettingsC
 
         bool show = note.Visibility != Visibility.Visible;
         note.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
-        toggle.Content = show ? "收起说明" : "跳到说明";
+        toggle.Content = show ? "收起" : "说明";
 
         if (show)
             note.Dispatcher.BeginInvoke(new Action(() => note.BringIntoView()), DispatcherPriority.Loaded);

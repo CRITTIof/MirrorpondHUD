@@ -22,7 +22,7 @@
 |---|---|---|---|
 | 主题层 | `ThemeDocument`（.mptheme，schema 1）`src/Core/ThemeFile.cs:135` | `StyleSettings` / `OverlaySettings` / `CliSettings` | 颜色、排版、形状、描边、CLI 面板几何、工业纹理/等高线、动效 |
 | 卡片层 | `EndfieldStyleSettings`（七开关 + 页脚文案），由 `AppearancePack.Chrome` 携带 `src/Core/AppearanceCatalog.cs:32` | 卡片 chrome 开关 | 只有七开关；**有真实渲染消费**，见 §1.3 的调用点清单 |
-| 设置页层 | `SettingsAppearancePack` `src/Core/SettingsAppearanceCatalog.cs:13` | `Application.Resources` 的 Settings* 令牌与 15 个 recipe `src/Ui/SettingsAppearanceRuntime.cs:81` | 设置窗几何、组件 recipe、分组标记、背景纹理、明暗两套 33 键调色板 |
+| 设置页层 | `SettingsAppearancePack` `src/Core/SettingsAppearanceCatalog.cs:13` | `Application.Resources` 的 Settings* 令牌与 15 个 recipe `src/Ui/SettingsAppearanceRuntime.cs:81` | 设置窗几何、组件 recipe、分组标记、背景纹理、明暗两套 35 键调色板 |
 
 一个用户可见包目前只把它们**拼**起来：`AppearancePack{ Id, Name, Description, ThemeId, SettingsAppearanceId, Chrome }` `src/Core/AppearanceCatalog.cs:19`，`AppearanceRuntime.TryApply` 先 `theme.Document.ApplyTo(settings)`（增量），再**整块替换** `Style.Endfield` `src/Core/AppearanceCatalog.cs:198`。
 
@@ -59,7 +59,7 @@
 |---|---|---|---|
 | 主题层（.mptheme 同构） | “这套风格的颜色/排版/质感是什么” | 令牌色、软色派生、字体族、字号、行高、图标缩放、对齐、圆角**数值**、内边距、阴影开关、进度/圆环形状、文字描边、CLI 面板尺寸、纹理图案与密度、等高线、动效开关与参数 | 卡片结构开关（边缘条/滚动条/括号/圆角族）、设置页任何东西、布局与位置 |
 | 卡片层 | “卡片长什么结构” | 圆角族、边缘条（开关/宽度/颜色/擦入）、滚动条形态、括号形态、材质（毛玻璃 5 项）、卡片背景图 3 项、`Endfield` 七开关 + 页脚 | 颜色令牌（→主题层）、设置页几何、布局/尺寸/位置 |
-| 设置页层 | “设置窗长什么结构” | 设置窗 9 个几何值、导航/标题 recipe、15 个部件 recipe、分组标记、背景纹理与密度、明暗两套 33 键调色板 | 卡片任何字段、明暗开关本身、表单字号/行距/间距（归 `SettingsFormProfile`） |
+| 设置页层 | “设置窗长什么结构” | 设置窗 9 个几何值、导航/标题 recipe、15 个部件 recipe、分组标记、背景纹理与密度、明暗两套 35 键调色板 | 卡片任何字段、明暗开关本身、表单字号/行距/间距（归 `SettingsFormProfile`） |
 
 ### 2.2 owner 唯一规则（本设计的核心约束）
 
@@ -91,20 +91,20 @@ pack(id, schema, version)
 
 | 参数 | JSON 键 | 目标字段 | 现默认 | 基线(H) | 区间/取值 | reset | 进包 | 现代值 |
 |---|---|---|---|---|---|---|---|---|
-| 前景 | `colors.foreground` | `Style.Foreground` | `#FFFFFF` | `#1D1D1F` | 严格 7 位 `#RRGGBB` | H | 是 | `#1D1D1F` |
-| 背景 | `colors.background` | `Style.Background` | `#0D1117` | `#FFFFFF` | 严格 7 位 | H | 是 | `#FFFFFF` |
-| 背景不透明度 | `colors.backgroundOpacity` | `Style.BackgroundOpacity` | 0.86 | 0.72 | 0–1 | H | 是 | 0.72 |
-| 强调色 | `colors.accent` | `Style.Accent` | `#2F6FEB` | `#1D1D1F` | 7/9 位 | H | 是 | `#1D1D1F` |
-| 危险色 | `colors.danger` | `Style.Danger` | `#D14343` | `#D70015` | 7/9 位 | H | 是 | `#D70015` |
-| 成功色 | `colors.success` | `Style.Success` | `""` | `#34C759` | 7/9 位；空=默认 | H | 是 | `#34C759` |
-| 警告色 | `colors.warning` | `Style.Warning` | `""` | `#FF9500` | 7/9 位；空=默认 | H | 是 | `#FF9500` |
+| 前景 | `colors.foreground` | `Style.Foreground` | `#FFFFFF` | `#F5F5F7` | 严格 7 位 `#RRGGBB` | H | 是 | `#F5F5F7` |
+| 背景 | `colors.background` | `Style.Background` | `#0D1117` | `#000000` | 严格 7 位 | H | 是 | `#000000` |
+| 背景不透明度 | `colors.backgroundOpacity` | `Style.BackgroundOpacity` | 0.86 | 0.45 | 0–1 | H | 是 | 0.45 |
+| 强调色 | `colors.accent` | `Style.Accent` | `#2F6FEB` | `#F5F5F7` | 7/9 位 | H | 是 | `#F5F5F7` |
+| 危险色 | `colors.danger` | `Style.Danger` | `#D14343` | `#FF453A` | 7/9 位 | H | 是 | `#FF453A` |
+| 成功色 | `colors.success` | `Style.Success` | `""` | `#32D74B` | 7/9 位；空=默认 | H | 是 | `#32D74B` |
+| 警告色 | `colors.warning` | `Style.Warning` | `""` | `#FF9F0A` | 7/9 位；空=默认 | H | 是 | `#FF9F0A` |
 | 进度色 | `colors.progress` | `Style.Progress` | `""` | `""` | 7/9 位；空=跟随 Accent | H | 是 | `""` |
-| 次要文字 | `colors.muted` | `Style.Muted` | `""` | 0.55 | 数字 0–1（按前景派生）或 9 位色 | H/D | 是 | 0.55 |
-| 描边 | `colors.border` | `Style.Border` | `""` | 0.10 | 同上 | H/D | 是 | 0.10 |
-| 内面板 | `colors.panel` | `Style.Panel` | `""` | 0.04 | 同上 | H/D | 是 | 0.04 |
-| 滚动条 | `colors.scrollbar` | `Style.Scrollbar` | `""` | 0.18 | 同上 | H/D | 是 | 0.18 |
-| 滚动条悬停 | `colors.scrollbarHot` | `Style.ScrollbarHot` | `""` | 0.32 | 同上 | H/D | 是 | 0.32 |
-| 正文字体 | `typography.fontFamily` | `Style.FontFamily` | `Maple Mono NF CN`（C7.1 已改 `src/Contracts/Core/Settings.cs:699`） | `Maple Mono NF CN` | 字体名 | H | 是 | `Maple Mono NF CN` |
+| 次要文字 | `colors.muted` | `Style.Muted` | `""` | `#8CF5F5F7` | 数字 0–1（按前景派生）或 9 位色 | H/D | 是 | `#8CF5F5F7` |
+| 描边 | `colors.border` | `Style.Border` | `""` | `#1AF5F5F7` | 同上 | H/D | 是 | `#1AF5F5F7` |
+| 内面板 | `colors.panel` | `Style.Panel` | `""` | `#0AF5F5F7` | 同上 | H/D | 是 | `#0AF5F5F7` |
+| 滚动条 | `colors.scrollbar` | `Style.Scrollbar` | `""` | `#2EF5F5F7` | 同上 | H/D | 是 | `#2EF5F5F7` |
+| 滚动条悬停 | `colors.scrollbarHot` | `Style.ScrollbarHot` | `""` | `#52F5F5F7` | 同上 | H/D | 是 | `#52F5F5F7` |
+| 正文字体 | `typography.fontFamily` | `Style.FontFamily` | `Noto Sans SC`（C7.1 已改 `src/Contracts/Core/Settings.cs:699`） | `Noto Sans SC` | 字体名 | H | 是 | `Noto Sans SC` |
 | 等宽字体 | `typography.monoFont` | `Style.MonoFont` | `""` | `""` | 逗号分隔字体栈；空=继承 | H | 是 | `""` |
 | 字号 | `typography.fontSize` | `Style.FontSize` | 15 | 15 | 6–96 | H | 是 | 15 |
 | 加粗 | `typography.bold` | `Style.Bold` | false | false | bool | H | 是 | false |
@@ -150,10 +150,10 @@ pack(id, schema, version)
 | 边缘条擦入 | `cards.edgeBar.wipe` | `Style.EdgeBarWipe` | false | false | bool | H | 是 | false |
 | 滚动条形态 | `cards.scrollbarStyle` | `Style.ScrollbarStyle` | `Default` | `Default` | `Default/Chat` | H | 是 | `Default` |
 | 括号形态 | `cards.bracketStyle` | `Style.BracketStyle` | `Default` | `Default` | `Default/Chat` | H | 是 | `Default` |
-| 毛玻璃开关 | `cards.material.acrylic` | `Style.Acrylic` | false | false | bool | H | 是 | false |
+| 毛玻璃开关 | `cards.material.acrylic` | `Style.Acrylic` | false | true | bool | H | 是 | true |
 | 模糊半径 | `cards.material.blurRadius` | `Style.BlurRadius` | 18 | 18 | 0–60 | H | 是 | 18 |
 | 模糊帧率 | `cards.material.blurFps` | `Style.BlurFps` | 10 | 10 | 2–30 | H | 是 | 10 |
-| 玻璃模式 | `cards.material.glassMode` | `Style.GlassMode` | `System` | `System` | `System/DesktopFeed/Compat` | H | 是 | `System` |
+| 玻璃模式 | `cards.material.glassMode` | `Style.GlassMode` | `System` | `DesktopFeed` | `System/DesktopFeed/Compat` | H | 是 | `DesktopFeed` |
 | 玻璃源 | `cards.material.glassSource` | `Style.GlassSource` | `Auto` | `Auto` | 现有枚举 | H | 是 | `Auto` |
 | 背景图 | `cards.backgroundImage.path` | `Style.BackgroundImage` | `""` | `""` | 相对路径/空 | H | 是 | `""` |
 | 背景图透明度 | `cards.backgroundImage.opacity` | `Style.ImageOpacity` | 1.0 | 1.0 | 0–1 | H | 是 | 1.0 |
@@ -175,7 +175,7 @@ pack(id, schema, version)
 
 | 参数 | JSON 键 | 目标资源键 | 现默认 | 基线(H) | 区间 | reset | 进包 | 现代值 |
 |---|---|---|---|---|---|---|---|---|
-| 字体族 | `settings.fontFamily` | `AppFontFamily` | `Noto Sans SC`（`src/Core/SettingsAppearanceCatalog.cs:18`，C7.1 未覆盖设置页） | `Maple Mono NF CN` | 字体名 | H | 是 | `Maple Mono NF CN`（I.2 实现时把字段默认与 `Theme.xaml` 的 `AppFontFamily` 一起改，否则 H≠现代值） |
+| 字体族 | `settings.fontFamily` | `AppFontFamily` | `Noto Sans SC`（`src/Core/SettingsAppearanceCatalog.cs:18`，C7.1 未覆盖设置页） | `Noto Sans SC` | 字体名 | H | 是 | `Noto Sans SC`（I.2 实现时把字段默认与 `Theme.xaml` 的 `AppFontFamily` 一起改，否则 H≠现代值） |
 | 窗口圆角 | `settings.windowRadius` | `SettingsWindowRadius` | 22 | 20 | 0–40 | H | 是 | 20 |
 | 内层圆角 | `settings.innerRadius` | `SettingsInnerRadius` | 7 | 10 | 0–24 | H | 是 | 10 |
 | 卡片圆角 | `settings.cardRadius` | `SettingsCardRadius` | 8 | 12 | 0–24 | H | 是 | 12 |
@@ -191,7 +191,7 @@ pack(id, schema, version)
 | 分组标记 | `settings.sectionMarker` | `SettingsSectionMarker` | `//` | `·` | 任意短串（空=`//`） | H | 是 | `·` |
 | 设置页纹理 | `settings.texture` | `SettingsTextureBrush` | `None` | `None` | `None/Grid/Scanline/Hatch/Halftone/Wuling/WulingBrick` | H | 是 | `None` |
 | 纹理密度 | `settings.textureDensity` | 同上（画刷 tile） | 0.5 | 0.5 | 0–2 | H | 是 | 0.5 |
-| 暗色调色板 | `settings.dark.*` | `SettingsTheme` 33 键 | 终末地黄基线 | 现代暗色基线（§6.4） | 33 键子集，键名必须存在 | H | 是（内置包写全） | 见 §6.4 |
+| 暗色调色板 | `settings.dark.*` | `SettingsTheme` 35 键 | 终末地黄基线 | 现代暗色基线（§6.4） | 35 键子集，键名必须存在 | H | 是（内置包写全） | 见 §6.4 |
 | 亮色调色板 | `settings.light.*` | 同上 | 终末地黄基线 | 现代亮色基线（§6.4） | 同上 | H | 是（内置包写全） | 见 §6.4 |
 
 > 设置页表单的字号/行距/标签间距**不进包**：它们归 `SettingsFormProfile`，recipe 只允许换字体族/前景/背景/叶子模板，Style 内写 `FontSize/Margin/Padding` 会压过 Profile（`src/Core/SettingsAppearanceCatalog.cs:39`，棘轮见 AGENTS §4.1 第 5 条）。
@@ -217,11 +217,11 @@ pack(id, schema, version)
 | CornerStyle | 卡片层 | `Style.CornerStyle` | `Apple` | 同上 |
 | Scrollbar | 卡片层 | `Style.ScrollbarStyle` | `Default` | 同上 |
 | Bracket | 卡片层 | `Style.BracketStyle` | `Default` | 同上 |
-| Font | 主题层（卡片/CLI）+ 设置页层（设置窗） | `Style.FontFamily/MonoFont`、`SettingsAppearancePack.FontFamily` | `Maple Mono NF CN` / `""` / `Noto Sans SC` | 两层字体互不影响；设置页侧随 C7.1 统一 |
+| Font | 主题层（卡片/CLI）+ 设置页层（设置窗） | `Style.FontFamily/MonoFont`、`SettingsAppearancePack.FontFamily` | `Noto Sans SC` / `""` / `Noto Sans SC` | 两层字体互不影响；设置页侧随 C7.1 统一 |
 | Shadow | 主题层（`Overlay.Shadow`）；卡片层 `Endfield.Shadow` 为兼容块 | `shape.shadow` / `cards.endfield.shadow` | true / false | 两值可独立取值 |
 | Radius | 主题层（卡片 `Overlay.CornerRadius`）+ 设置页层（4 个半径） | `shape.cornerRadius`、`window/inner/card/navItem/buttonRadius` | 22 / 20,10,12,10,10 | 卡片与设置窗半径互不影响 |
 | Texture | 主题层（卡片 `Style.Decoration`+密度）+ 设置页层（`Texture/TextureDensity`） | 同名不同实例 | `Grid`0.35 / `None`0.5 | 卡片纹理不写设置页资源 |
-| 调色板 | 主题层（卡片 13 个色）+ 设置页层（明/暗各 33 键） | 同名不同实例 | §6.2 / §6.4 | 改卡片前景不改设置页 `TextPrimary` |
+| 调色板 | 主题层（卡片 13 个色）+ 设置页层（明/暗各 35 键） | 同名不同实例 | §6.2 / §6.4 | 改卡片前景不改设置页 `TextPrimary` |
 | 几何 | 卡片层（圆角族/边缘条/材质框）+ 主题层（半径/内边距/CLI 尺寸）+ 设置页层（9 项） | 见上 | — | — |
 | 字号 | 主题层（`fontSize` + Markdown 八档） | 设置页字号归 `SettingsFormProfile`（不进包） | 15 | — |
 | 行高 | 主题层（`lineHeight`） | 设置页行高归 `SettingsFormProfile` | 0 | — |
@@ -245,10 +245,10 @@ pack(id, schema, version)
   "version": 1,
   "id": "modern",
   "name": "现代",
-  "description": "白底黑按钮的中性外观；Apple 连续圆角、高透、网格纹理、无边缘条。",
+  "description": "黑卡白字、桌面取样毛玻璃；Apple 连续圆角、网格纹理、无边缘条。",
   "theme": { "appearance": { "colors": {}, "typography": {}, "shape": {}, "outline": {}, "cliPanel": {}, "industrial": {}, "motion": {} } },
   "cards": { "cornerStyle": "Apple", "edgeBar": {}, "material": {}, "backgroundImage": {}, "endfield": {} },
-  "settings": { "fontFamily": "Maple Mono NF CN", "windowRadius": 20, "dark": {}, "light": {} }
+  "settings": { "fontFamily": "Noto Sans SC", "windowRadius": 20, "dark": {}, "light": {} }
 }
 ```
 
@@ -280,7 +280,7 @@ pack(id, schema, version)
 | `cards` 整段 | 卡片层全部取 `H` | 不会保留上一次的卡片值 |
 | `cards.edgeBar` / `.material` / `.backgroundImage` / `.endfield` 子段 | 该子段全部取 `H` | 子段内**部分**缺字段也只回落该字段 |
 | `settings` 整段 | 设置页层全部取 `H` + `SettingsTheme` 基线调色板 | 缺 `dark/light` → 用基线两套 |
-| `settings.dark/light` 里少某个键 | 该键回落 `SettingsTheme` 基线（`src/Ui/SettingsTheme.cs:61` 现有语义） | 不要求包写全 33 键 |
+| `settings.dark/light` 里少某个键 | 该键回落 `SettingsTheme` 基线（`src/Ui/SettingsTheme.cs:61` 现有语义） | 不要求包写全 35 键 |
 | `theme` 内某个键 | 该字段取 `H` | 与 .mptheme 的「null=保留当前值」**不同**：包里 null/缺失 = 回到 H |
 | `theme` 引用的内置主题 id 不存在 | **拒绝整包**（不是回落） | 与 `AppearanceCatalog.Load` 现在“跳过坏包”一致 `src/Core/AppearanceCatalog.cs:124` |
 | `id/name` | 拒绝整包 | 包必须有身份 |
@@ -305,7 +305,7 @@ pack(id, schema, version)
 4. `name` 非空（≤64 字符）
 5. `theme`：字符串 → 查 `ThemeCatalog`；对象 → 用 `ThemeFile` 的解析器校验（只校验 `appearance` 段，走同一套 `Range/Color/Bool/Number` 校验）
 6. `cards`：逐字段校验 + 枚举/区间
-7. `settings`：逐字段校验；33 键名必须在 `SettingsTheme.PaletteKeys` 里（未知键 Warn 后忽略，与现有 `SettingsTheme.Apply` 语义一致）
+7. `settings`：逐字段校验；35 键名必须在 `SettingsTheme.PaletteKeys` 里（未知键 Warn 后忽略，与现有 `SettingsTheme.Apply` 语义一致）
 8. recipe 键存在性：不存在只 Warn
 9. 通过 → 产出 `AppearancePackDocument`（纯数据），**不碰设置**
 
@@ -336,7 +336,7 @@ pack(id, schema, version)
 
 ### 5.3 重置 vs 保留
 
-**全部重置**（切包时无条件写包值/基线）：§3.1 全部 48 行、§3.2 全部 24 行、§3.3 全部 19 行；其中 §3.3 的「15 个部件 recipe」一行对应 15 个 `Settings*` 资源键，两行调色板对应明暗各 33 键（共 66 键）。这是「切包 = 全参数快照」的最小完备集合。
+**全部重置**（切包时无条件写包值/基线）：§3.1 全部 48 行、§3.2 全部 24 行、§3.3 全部 19 行；其中 §3.3 的「15 个部件 recipe」一行对应 15 个 `Settings*` 资源键，两行调色板对应明暗各 35 键（共 70 键）。这是「切包 = 全参数快照」的最小完备集合。
 
 **保留**（切包不碰）：卡片列表与顺序、每张卡片的内容与位置尺寸、热键、数据源与缓冲区、`Behavior` 除 `SettingsAppearanceId` 外全部（含明暗与预览底色）、`Overlay` 除 `CornerRadius/Shadow` 外全部、`Style.ShowValidityMark`、`Style.CardAlign/FixedWidth/CardSlide`、`Style.Markdown` 里包未写的档位（回落 H）。
 
@@ -371,25 +371,25 @@ pack(id, schema, version)
 
 ### 6.1 意图
 
-外部弹窗（安装器 / 关于）已经是白底黑按钮的中性外观；现代包让卡片与设置页统一到同一套中性语言：白底、黑（或近黑）按钮、Apple 连续圆角、高透、网格纹理、无边缘条。它同时是默认包。
+现代包让卡片与设置页统一到中性语言：卡片黑底白字、高透明并默认开启桌面取样毛玻璃，设置页亮色白底黑按钮 / 暗色黑底灰按钮，Apple 连续圆角、网格纹理、无边缘条。它同时是默认包。
 
 ### 6.2 主题层（内联，`modern.mpack` 的 `theme`）
 
 | 键 | 值 | 说明 |
 |---|---|---|
-| `colors.foreground` | `#1D1D1F` | Apple 近黑（不是纯黑，避免“打印机黑”） |
-| `colors.background` | `#FFFFFF` | 白底 |
-| `colors.backgroundOpacity` | 0.72 | 高透：桌面透出可见但不糊字 |
-| `colors.accent` | `#1D1D1F` | 强调=按钮=黑 |
-| `colors.danger` | `#D70015` | Apple 红 |
-| `colors.success` | `#34C759` | Apple 绿 |
-| `colors.warning` | `#FF9500` | Apple 橙 |
+| `colors.foreground` | `#F5F5F7` | 暗色白字 |
+| `colors.background` | `#000000` | 纯黑底 |
+| `colors.backgroundOpacity` | 0.45 | 高透：桌面取样玻璃透出明显但不糊字 |
+| `colors.accent` | `#F5F5F7` | 强调=暗色白 |
+| `colors.danger` | `#FF453A` | iOS 暗色红 |
+| `colors.success` | `#32D74B` | iOS 暗色绿 |
+| `colors.warning` | `#FF9F0A` | iOS 暗色橙 |
 | `colors.progress` | 不写 | 跟随 `Accent` |
-| `colors.muted` / `border` / `panel` / `scrollbar` / `scrollbarHot` | 0.55 / 0.10 / 0.04 / 0.18 / 0.32 | 按 `#1D1D1F` 派生浅灰 |
-| `typography` | `fontFamily: "Maple Mono NF CN"`、`fontSize: 15`、`bold: false`、`iconScale: 1.1`、`lineHeight: 0`、`textAlign: "Left"` | C7.1 的字体名（卡片侧默认已改，见 `src/Contracts/Core/Settings.cs:699`） |
+| `colors.muted` / `border` / `panel` / `scrollbar` / `scrollbarHot` | `#8CF5F5F7` / `#1AF5F5F7` / `#0AF5F5F7` / `#2EF5F5F7` / `#52F5F5F7` | 按 `#F5F5F7` 显式写死软色，避免派生链在黑白之间反转错位 |
+| `typography` | `fontFamily: "Noto Sans SC"`、`fontSize: 15`、`bold: false`、`iconScale: 1.1`、`lineHeight: 0`、`textAlign: "Left"` | C7.1 的字体名（卡片侧默认已改，见 `src/Contracts/Core/Settings.cs:699`） |
 | `shape.cornerRadius` | 22 | Apple 连续圆角的半径基线 |
 | `shape.padding` | 16 | 比终末地松 4 |
-| `shape.shadow` | true | 高透 + 阴影才能“浮起来” |
+| `shape.shadow` | true | 黑卡 + 桌面取样玻璃仍需要投影分层 |
 | `shape.progressShape` / `ringShape` | `Round` | 中性 |
 | `outline.enabled` | false | 无描边 |
 | `cliPanel` | 460 / 420 / 140 / 12 | 不变 |
@@ -410,13 +410,13 @@ pack(id, schema, version)
 | `edgeBar.width/color/wipe` | 3 / `""` / false | 关掉但仍写全，切包后才不会残留 |
 | `scrollbarStyle` | `Default` | 中性细滚动条 |
 | `bracketStyle` | `Default` | 但七开关里 `cornerBrackets=false` 关闭角括号 |
-| `material` | false / 18 / 10 / `System` / `Auto` | 材质走系统档；“高透”由 `backgroundOpacity` 承担，不额外开毛玻璃 |
+| `material` | true / 18 / 10 / `DesktopFeed` / `Auto` | 默认开启桌面取样毛玻璃；“高透”由 `backgroundOpacity` 与玻璃共同承担 |
 | `backgroundImage` | `""` / 1.0 / `UniformToFill` | 无背景图 |
 | `endfield` | `shadow: true`、`buttons: true`、其余 5 项 `false`、`footerText: ""` | 逐项取值理由见下；**不能一把全 false**（§1.3 有消费） |
 
 逐项取值理由（七开关都有渲染后果，见 §1.3）：
 
-- `shadow: true`——白卡靠柔和环境遮蔽（32px / 0.24）分层；关掉会切成硬投影（26px / 0.55），高透白底显脏。
+- `shadow: true`——黑卡靠柔和环境遮蔽（32px / 0.24）分层；关掉会切成硬投影（26px / 0.55），黑底玻璃会贴死在桌面上。
 - `selectionBar: false`——列表、树、数据控件的选中态不再画 3px 竖条。
 - `buttons: true` + `cutCorners: false`——沿用 modern 按钮模板的 4px 微圆角，但主行动不切角，得到 C16 要的「黑按钮 / 灰按钮」而不是终末地切角按钮。
 - `segmentProgress: false`——配合 `progressShape: Round`、`ringShape: Round`，进度条连续无分段格。
@@ -428,7 +428,7 @@ pack(id, schema, version)
 
 几何：`windowRadius 20`、`innerRadius 10`、`cardRadius 12`、`navWidth 224`、`navItemHeight 44`、`navItemRadius 10`、`navBarWidth 3`、`dividerThickness 1`、`buttonRadius 10`、`sectionMarker "·"`、`texture "None"`、`textureDensity 0.5`、recipe 全部默认键。
 
-调色板（33 键，亮色 = 白底黑按钮；暗色 = 黑底灰按钮）：
+调色板（35 键，亮色 = 白底黑按钮；暗色 = 黑底灰按钮）：
 
 | 键 | 亮色（Light） | 暗色（Dark） |
 |---|---|---|
@@ -454,6 +454,8 @@ pack(id, schema, version)
 | DisabledText | `#AEAEB2` | `#636366` |
 | SelectedBg | `#EFEFF0` | `#2C2C2E` |
 | SelectedStrongBg | `#E5E5EA` | `#3A3A3C` |
+| NavSelectedBg | `#E5E5EA` | `#3A3A3C`（灰色选中，避免白色抢眼） |
+| NavSelectedText | `#1D1D1F` | `#F5F5F7` |
 | InputBg | `#FFFFFF` | `#1C1C1E` |
 | PopupBg | `#FFFFFF` | `#2C2C2E` |
 | PreviewBg | `#F2F2F7` | `#1C1C1E` |
@@ -470,9 +472,10 @@ pack(id, schema, version)
 
 | 项 | Endfield（现状默认，`docs/themes/endfield.mptheme`） | 现代 | 差异性质 |
 |---|---|---|---|
-| 卡片背景 | `#101110` 暖黑，透明度 0.555 | `#FFFFFF`，0.72 | 明暗反转 + 更透 |
-| 卡片前景 | `#F5F5F0` 纸白 | `#1D1D1F` 近黑 | 反转 |
-| 强调色 | `#FFFA00` 信号黄 | `#1D1D1F` 黑 | 去信号色 |
+| 卡片背景 | `#101110` 暖黑，透明度 0.555 | `#000000`，0.45 | 更黑 + 更透 |
+| 卡片前景 | `#F5F5F0` 纸白 | `#F5F5F7` 暗色白 | 冷白化 |
+| 强调色 | `#FFFA00` 信号黄 | `#F5F5F7` 暗色白 | 去信号色 |
+| 毛玻璃 | 关 | 开，`DesktopFeed` / 18px / 10fps | 默认桌面取样玻璃 |
 | 卡片圆角 | 7 | 22 | 更大 |
 | 圆角族 | `Round` | `Apple` | 连续曲率 |
 | 阴影 | false | true | 高透需要阴影 |
@@ -493,13 +496,14 @@ pack(id, schema, version)
 | 分组标记 | `//` | `·` | 中性 |
 | 设置页纹理 | `None` | `None` | 不变（纹理只在卡片上） |
 | 设置页强调 | `#F2E900` 信号黄 | `#1D1D1F` / `#F5F5F7` | 黑白 |
+| 设置页导航选中 | 亮底黄字 | 亮色浅灰底黑字 / 暗色 `#3A3A3C` 底白字 | 暗色不再整条纯白 |
 | 设置页主按钮 | 暗底黄字 / 亮底黑字 | 亮底黑按钮 / 暗底灰按钮 | C16 明确要求 |
 
 ### 6.6 “深色反色”的现状约束与预留
 
 - 设置页有明暗两套调色板，`SettingsTheme.Apply(dark, …, pack.Dark/Light)` `src/Ui/SettingsTheme.cs:93` 已经支持；现代包的“深色反色”由 §6.4 的 Dark 列承担。
-- **卡片没有明暗分支**：`StyleSettings` 是单套色，卡片渲染不读 `Behavior.SettingsTheme`（全仓 `SettingsTheme` 只被设置窗与截图使用）。因此现代包在白底卡片上进入系统暗色**也不会**自动变黑底。
-- 本文的处理：**不**在本期给卡片加暗色变体（超出 I.2 范围、会动 `StyleSettings` 语义与全量渲染）。
+- **卡片没有明暗分支**：`StyleSettings` 是单套色，卡片渲染不读 `Behavior.SettingsTheme`（全仓 `SettingsTheme` 只被设置窗与截图使用）。现代包直接把卡片定为黑底白字，因此系统明暗切换时卡片不变，设置页仍各自取明暗调色板。
+- 本文的处理：**不**在本期给卡片加随系统明暗切换的变体（超出 I.2 范围、会动 `StyleSettings` 语义与全量渲染）。
 - 预留写法：`cardsAlt` 顶层段（与 `cards` 同构）在 schema 1 里**不解析**，解析器遇到只 `Log.Warn`「cardsAlt 尚未支持」；未来实现条件写在 `AppearanceBaseline.Build` 的注释里：`StyleSettings` 需要“按明暗选择”的能力（或卡片窗口能拿到 `Behavior.SettingsTheme`）。
 - 缺口登记：R2（§10）。
 
@@ -577,25 +581,25 @@ if (version == 7)
   "version": 1,
   "id": "modern",
   "name": "现代",
-  "description": "白底黑按钮的中性外观；Apple 连续圆角、高透、网格纹理、无边缘条。",
+  "description": "黑卡白字、桌面取样毛玻璃；Apple 连续圆角、网格纹理、无边缘条。",
   "theme": {
     "appearance": {
       "colors": {
-        "foreground": "#1D1D1F",
-        "background": "#FFFFFF",
-        "backgroundOpacity": 0.72,
-        "accent": "#1D1D1F",
-        "danger": "#D70015",
-        "success": "#34C759",
-        "warning": "#FF9500",
-        "muted": 0.55,
-        "border": 0.10,
-        "panel": 0.04,
-        "scrollbar": 0.18,
-        "scrollbarHot": 0.32
+        "foreground": "#F5F5F7",
+        "background": "#000000",
+        "backgroundOpacity": 0.45,
+        "accent": "#F5F5F7",
+        "danger": "#FF453A",
+        "success": "#32D74B",
+        "warning": "#FF9F0A",
+        "muted": "#8CF5F5F7",
+        "border": "#1AF5F5F7",
+        "panel": "#0AF5F5F7",
+        "scrollbar": "#2EF5F5F7",
+        "scrollbarHot": "#52F5F5F7"
       },
       "typography": {
-        "fontFamily": "Maple Mono NF CN",
+        "fontFamily": "Noto Sans SC",
         "monoFont": "",
         "fontSize": 15,
         "bold": false,
@@ -646,10 +650,10 @@ if (version == 7)
     "scrollbarStyle": "Default",
     "bracketStyle": "Default",
     "material": {
-      "acrylic": false,
+      "acrylic": true,
       "blurRadius": 18,
       "blurFps": 10,
-      "glassMode": "System",
+      "glassMode": "DesktopFeed",
       "glassSource": "Auto"
     },
     "backgroundImage": { "path": "", "opacity": 1.0, "stretch": "UniformToFill" },
@@ -660,7 +664,7 @@ if (version == 7)
     }
   },
   "settings": {
-    "fontFamily": "Maple Mono NF CN",
+    "fontFamily": "Noto Sans SC",
     "windowRadius": 20,
     "innerRadius": 10,
     "cardRadius": 12,
@@ -682,6 +686,7 @@ if (version == 7)
       "PressedBg": "#3A3A3C", "AccentHover": "#FFFFFF", "AccentPressed": "#D1D1D6",
       "DisabledBg": "#1C1C1E", "DisabledText": "#636366",
       "SelectedBg": "#2C2C2E", "SelectedStrongBg": "#3A3A3C",
+      "NavSelectedBg": "#3A3A3C", "NavSelectedText": "#F5F5F7",
       "InputBg": "#1C1C1E", "PopupBg": "#2C2C2E", "PreviewBg": "#1C1C1E",
       "PrimaryBg": "#3A3A3C", "PrimaryText": "#FFFFFF", "PrimaryBorder": "#48484A",
       "PrimaryHover": "#48484A", "PrimaryPressed": "#2C2C2E",
@@ -696,6 +701,7 @@ if (version == 7)
       "PressedBg": "#EBEBED", "AccentHover": "#333336", "AccentPressed": "#000000",
       "DisabledBg": "#F2F2F7", "DisabledText": "#AEAEB2",
       "SelectedBg": "#EFEFF0", "SelectedStrongBg": "#E5E5EA",
+      "NavSelectedBg": "#E5E5EA", "NavSelectedText": "#1D1D1F",
       "InputBg": "#FFFFFF", "PopupBg": "#FFFFFF", "PreviewBg": "#F2F2F7",
       "PrimaryBg": "#1D1D1F", "PrimaryText": "#FFFFFF", "PrimaryBorder": "#1D1D1F",
       "PrimaryHover": "#333336", "PrimaryPressed": "#000000",
@@ -711,7 +717,7 @@ if (version == 7)
 
 ### 9.1 顺序与依赖
 
-1. **C7.1 字体资产**（I.3 并行）：卡片侧 `StyleSettings.FontFamily` 默认已是 `Maple Mono NF CN`（`src/Contracts/Core/Settings.cs:699`，`Normalize` 会把旧默认归一到它 `:71`）。I.2 实现时把 `SettingsAppearancePack.FontFamily` 默认与 `Theme.xaml` 的 `AppFontFamily` 一起改成同一字体名，否则 §9.3 第 5 项「H = 现代值」在设置页字体上不成立。若 C7.1 尚未真正打包该字体，`HudFont.Resolve` 会回落——回落后行高/metrics 变化会让截图基线抖动，所以字体文件必须先于本项落地。
+1. **字体资产**（I.3 并行）：卡片侧 `StyleSettings.FontFamily` 默认为 `Noto Sans SC`（`src/Contracts/Core/Settings.cs`，`Normalize` 会把旧默认归一到它）。I.2 实现时把 `SettingsAppearancePack.FontFamily` 默认与 `Theme.xaml` 的 `AppFontFamily` 一起改成同一字体名，否则 §9.3 第 5 项「H = 现代值」在设置页字体上不成立。`assets/fonts/NotoSansSC-VF.ttf` 常驻嵌入；Maple 因体积已移除，`HudFont` 加载失败时回落系统微软雅黑。
 2. 包格式与解析（无 UI 依赖，可先合）。
 3. 基线/快照（依赖 1 的默认值改造）。
 4. 迁移与默认 id。
@@ -779,9 +785,9 @@ if (version == 7)
 - **G1 文档索引未同步**：`docs/README.md` 需加本文件一行，但本任务写域只有本文档，未改（需 Lead 或后续任务补）。
 - **G2 卡片无明暗变体**（§6.6）：现代包的“深色反色”只在设置页生效；卡片层 `cardsAlt` 仅预留，未解析未实现。
 - **G3 未实现完整现代包**：本文只定数据与流程；.mpack 文件、解析器、快照、迁移均未写代码（I.2 明确“不做完整实现”）。
-- **G4 字体依赖 C7.1**：卡片侧默认已切 `Maple Mono NF CN`（`src/Contracts/Core/Settings.cs:699`），设置页侧仍是 `Noto Sans SC`（`src/Core/SettingsAppearanceCatalog.cs:18`）；两侧统一与字体文件打包属 C7.1，本任务只定规则未改代码。
+- **G4 字体依赖 C7.1**：卡片侧默认已切 `Noto Sans SC`（`src/Contracts/Core/Settings.cs:699`），设置页侧仍是 `Noto Sans SC`（`src/Core/SettingsAppearanceCatalog.cs:18`）；两侧统一与字体文件打包属 C7.1，本任务只定规则未改代码。
 - **G5 未评审**：本设计需 Lead 评审后才能进入实现包。
-- **G6 截图基线**：默认外观从深色变白底，`--screenshot-*` 的既有基线图必然变化，属预期；本任务无构建/截图产物，未验证。
+- **G6 截图基线**：默认外观已从暖黑深色变为黑底白字 + 桌面取样毛玻璃，`--screenshot-*` 的既有基线图会变化，属预期。
 
 ## 11. 实现状态（2026-12-12）
 
@@ -793,7 +799,7 @@ if (version == 7)
 |---|---|---|
 | 外观快照（§3 / §5） | `src/Core/AppearanceBaseline.cs` | `AppearancePack.StyleSnapshot` 由 `H ⊕ 主题层 ⊕ 卡片层` 生成；`AppearanceRuntime.TryApply` 与 `AppearanceStartup.Reapply` 走 `AppearanceBaseline.Apply`，整块替换 `Settings.Style`，只搬回 `CardAlign/FixedWidth/ShowValidityMark`（§3.4） |
 | 卡片层（§3.2） | `src/Core/AppearanceBaseline.cs` 的 `CardAppearance` | 16 个字段（含 `Endfield` 七开关 + 页脚模板），默认值 = 现代基线 |
-| 设置页层（§3.3 / §6.4） | `src/Core/SettingsPagePacks.cs` + `AppearancePack.SettingsPage` | 四份设置页包（几何 / 33 键调色板 / 纹理 / recipe）；`SettingsAppearanceCatalog.Load` 改为从 `AppearanceCatalog.Load` 派生，设置页外观与卡片外观共用同一套 id |
+| 设置页层（§3.3 / §6.4） | `src/Core/SettingsPagePacks.cs` + `AppearancePack.SettingsPage` | 四份设置页包（几何 / 35 键调色板 / 纹理 / recipe）；`SettingsAppearanceCatalog.Load` 改为从 `AppearanceCatalog.Load` 派生，设置页外观与卡片外观共用同一套 id |
 | 内置四包 + 默认 modern（§6） | `src/Core/AppearanceCatalog.cs` | `modern`（默认）/ `endfield` / `arknights` / `wuling`；三套旧包保留可切 |
 | 迁移 v7 → v8（§7.2） | `src/Core/SettingsLoader.cs` | `MigrateV7ToV8` 只归一包 id（arknights / wuling 保留，endfield 族 / 空 / 未知 → modern）并写版本号；视觉字段交给启动重放，避免包值与字段默认两处漂移 |
 | 启动重放（§5.4） | `src/Core/AppearanceStartup.cs` + `ConfigStore.Load` | `AppearanceId` 为空不重放；找不到包 `Log.Warn` 后按自定义处理；重放有改动时写 `Log.Info`（最多列 8 个字段名）并把 `migrated` 置真以落盘 |
@@ -819,12 +825,12 @@ if (version == 7)
 
 - `dotnet build -c Release`：0 警告 0 错误（9 个卡片 manifest version=2.51.1 生成 OK）。
 - `bin/Release/MirrorpondHUD.exe --selftest --isolated`：退出码 **0**，日志末行"失败项: 0"；外观相关段落为"外观令牌: OK / 内置主题: OK / 主题文件: OK / 主题文件校验: OK"，并实测到迁移日志"Schema v7→v8：外观包 id「endfield」→ 内置包"与启动重放日志"外观包「现代」在启动时重置了 30 个字段"。
-- 截图：`bin/Release/screenshots/j2-pack/`，其中 `cards.png`（现代白卡、Apple 圆角、网格底纹、无边缘条、无铭牌编号）、`settings.png` + `settings-tab*.png`（现代设置页几何与暗色调色板）、`widgets*.png`（媒体 / Markdown 控件）。默认外观由深色变白底属预期（G6）。
+- 截图：`bin/Release/screenshots/j2-pack/`，其中 `cards.png`（现代黑卡、白字、Apple 圆角、网格底纹、无边缘条、无铭牌编号）、`settings.png` + `settings-tab*.png`（现代设置页几何与暗色调色板、导航灰色选中）、`widgets*.png`（媒体 / Markdown 控件）。
 - 首跑曾因三处旧断言失败（默认令牌仍是旧蓝、modern 设置页 Dark/Light 写反、浮层正文被隐式 TextBlock 样式染成设置窗前景）：按"改断言与默认值、不放宽检查"的原则修正后全绿；第三处同时修了 `CardOverlayControls` 的本地前景落地（见 11.5）。
 
 ### 11.5 顺带修掉的真实缺陷：浮层正文本地前景
 
-`CardModal` / `CardPopover` 原先把前景写在面板的继承属性（`TextElement.SetForeground`）上。WPF 里隐式 `TextBlock` 样式的 Setter 优先级高于继承值，而 `Theme.xaml` 的隐式样式把正文染成设置窗调色板的 `TextPrimary`：旧默认（深色卡片）下恰好同色看不出来，现代白卡会变成白底浅字。现由 `CardOverlayControls.cs` 末尾的 `OverlayText.ApplyForeground` 在 `ApplyStyle` / 打开时给"没有本地值"的 `TextBlock`/`AccessText` 落本地前景，按钮标签等显式配色不受影响；自检的对比度检查（≥3.0）因此恢复有效而不是被放宽。
+`CardModal` / `CardPopover` 原先把前景写在面板的继承属性（`TextElement.SetForeground`）上。WPF 里隐式 `TextBlock` 样式的 Setter 优先级高于继承值，而 `Theme.xaml` 的隐式样式把正文染成设置窗调色板的 `TextPrimary`：旧默认（深色卡片）下恰好同色看不出来，现代白卡时期曾变成白底浅字；现在卡片改为黑底后，仍需要本地前景保证浮层取到卡片前景而不是设置窗前景。现由 `CardOverlayControls.cs` 末尾的 `OverlayText.ApplyForeground` 在 `ApplyStyle` / 打开时给"没有本地值"的 `TextBlock`/`AccessText` 落本地前景，按钮标签等显式配色不受影响；自检的对比度检查（≥3.0）因此恢复有效而不是被放宽。
 
 ## 附录 A：现有代码 → 三层映射（实现时对照）
 
