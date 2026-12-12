@@ -44,8 +44,18 @@ public partial class SettingsWindow
     SettingsPageHost _appearancePage;
     SettingsPageHost _motionPage;
 
+    /// <summary>关于页宿主（J2 C12）：独立顶层页，单分区 about.info。</summary>
+    SettingsPageHost _aboutPage;
+
     /// <summary>
-    /// 已迁移页宿主（保存前校验遍历用）。顺序固定为内容 → 外观 → 数据源 → 行为 → 热键，
+    /// 分区上下文（J2 C13）：只留一份引用，供跨页导航在切页后把关键词交给关于页。
+    /// 上下文是构造页宿主时建的，页宿主重建时随之失效——所以重建入口只有一个
+    /// （<see cref="CreateSettingsPageHosts"/>），这里不额外缓存分区实例。
+    /// </summary>
+    SettingsSectionContext _sectionContext;
+
+    /// <summary>
+    /// 已迁移页宿主（保存前校验遍历用）。顺序固定为内容 → 外观 → 动效 → 数据源 → 行为 → 热键 → 关于，
     /// 与标签页顺序一致；内容页是零分区页，遍历到它没有副作用。
     /// </summary>
     IEnumerable<SettingsPageHost> MigratedPages()
@@ -56,6 +66,7 @@ public partial class SettingsWindow
         if (_dataPage is not null) yield return _dataPage;
         if (_behaviorPage is not null) yield return _behaviorPage;
         if (_hotkeysPage is not null) yield return _hotkeysPage;
+        if (_aboutPage is not null) yield return _aboutPage;
     }
 
     void BuildCollapsibleSections()
@@ -134,12 +145,19 @@ public partial class SettingsWindow
                 Margin = new Thickness(18, 16, 18, 0),
                 TextWrapping = TextWrapping.Wrap,
             };
+            AboutPageContent.Content = new TextBlock
+            {
+                Text = "设置副本不可用，关于页内容无法加载（详情见日志）",
+                Margin = new Thickness(18, 16, 18, 0),
+                TextWrapping = TextWrapping.Wrap,
+            };
             return;
         }
 
-        // 五个页宿主共用同一份上下文：工作副本 / 明暗 / 外观令牌只有一个来源，
-        // 保存后页宿主 Reload 重绑的也是同一个对象。
+        // 七个页宿主共用同一份上下文：工作副本 / 明暗 / 外观令牌只有一个来源，
+        // 保存后页宿主 Reload 重绑的也是同一个对象；跨页导航也靠这份上下文找关于页。
         SettingsSectionContext context = CreateSectionContext();
+        _sectionContext = context;
 
         SettingsPageDefinition content = SettingsSectionCatalog.Find(SettingsSectionCatalog.ContentPageId);
         if (content is null)
@@ -194,6 +212,19 @@ public partial class SettingsWindow
         {
             _behaviorPage = new SettingsPageHost(behavior, context);
             BehaviorPageContent.Content = _behaviorPage;
+        }
+
+        // 关于页（J2 C12）：单分区页，独立于行为页；放在热键之前挂载，
+        // 避免热键目录缺失时的提前 return 把关于页一起跳过。
+        SettingsPageDefinition about = SettingsSectionCatalog.Find(SettingsSectionCatalog.AboutPageId);
+        if (about is null)
+        {
+            Log.Warn("关于页分区目录缺失，关于页保持空白容器");
+        }
+        else
+        {
+            _aboutPage = new SettingsPageHost(about, context);
+            AboutPageContent.Content = _aboutPage;
         }
 
         SettingsPageDefinition hotkeys = SettingsSectionCatalog.Find(SettingsSectionCatalog.HotkeysPageId);
@@ -347,7 +378,51 @@ public partial class SettingsWindow
         // 网卡「刷新」按钮已经让 provider 后台重查；这里只把「稍后回填」的轮询挂上。
         ScheduleDeviceSnapshot = () => _devicePump?.Begin(),
         Devices = SettingsDeviceSource.Shared,
+        // 跨页导航（J2 C13）：配色分区的「到关于查看」把关键词交回来，
+        // 窗口只负责切页，定位由关于分区登记的 AboutTopicHandler 完成。
+        OpenAboutTopic = NavigateToAboutTopic,
     };
+
+    /// <summary>
+    /// 跳到关于页并定位说明（J2 C13）。先按容器引用找 TabItem 的真实下标（不写死数字，
+    /// 页顺序变化时不会跳错页），再走左栏导航把 Tabs 一起同步——两边都改会出现两个选中项。
+    /// 定位本身由关于分区登记的回调执行；回调缺失说明关于页没加载，宁可留在原页并提示，
+    /// 也不假装跳过去。
+    /// </summary>
+    void NavigateToAboutTopic(string query)
+    {
+        int index = PageIndexOf(AboutPageContent);
+        if (index < 0)
+        {
+            Log.Warn("关于页标签缺失，无法执行「到关于查看」");
+            StatusText.Text = "关于页未加载，暂时无法跳到说明（详情见日志）";
+            return;
+        }
+
+        NavList.SelectedIndex = index;
+
+        Action<string> locate = _sectionContext?.AboutTopicHandler;
+        if (locate is null)
+        {
+            Log.Warn("关于页尚未登记定位回调，「到关于查看」只完成了切页");
+            return;
+        }
+
+        locate(query);
+    }
+
+    /// <summary>按页容器的引用取标签页下标；找不到返回 -1（XAML 与接线不一致时宁可报错也不猜）。</summary>
+    internal int PageIndexOf(ContentControl container)
+    {
+        if (container is null) return -1;
+
+        for (int i = 0; i < Tabs.Items.Count; i++)
+        {
+            if (Tabs.Items[i] is TabItem tab && ReferenceEquals(tab.Content, container)) return i;
+        }
+
+        return -1;
+    }
 
     /// <summary>明暗 / 外观令牌变化时同步给页宿主（模块内部控件走 DynamicResource，不重建）。</summary>
     void SyncSectionAppearance()
@@ -358,6 +433,7 @@ public partial class SettingsWindow
         _dataPage?.UpdateAppearance(_settingsDark, _working?.Style);
         _behaviorPage?.UpdateAppearance(_settingsDark, _working?.Style);
         _hotkeysPage?.UpdateAppearance(_settingsDark, _working?.Style);
+        _aboutPage?.UpdateAppearance(_settingsDark, _working?.Style);
     }
 
     /// <summary>叠层实时锚点：页宿主只转发给已创建的行为·窗口分区；未创建时忽略。</summary>

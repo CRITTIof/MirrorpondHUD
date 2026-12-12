@@ -146,9 +146,10 @@ public partial class SettingsWindow
             bool position = ProbeLayoutHandoff(window);
             bool clearance = ProbeScrollClearance(window);
             bool appearanceGroup = ProbeAppearancePackGrouping(window, settings);
-            bool ok = cleanStartup && appearanceGroup && wholeRow && hotkey && search && changedPage && resultEditing && searchExit && dirty && undo && branch && restore && pendingRestore && position && marker && clearance;
+            bool aboutIsolation = ProbeAboutIsolation(window);
+            bool ok = cleanStartup && appearanceGroup && wholeRow && hotkey && search && changedPage && resultEditing && searchExit && dirty && undo && branch && restore && pendingRestore && position && marker && clearance && aboutIsolation;
             Log.Info($"设置修改回归自检：启动无修改={cleanStartup} 外观包折叠与恢复={appearanceGroup}");
-            Log.Info($"设置体验自检：整行搜索={wholeRow} 热键搜索={hotkey} 高亮与归还={search} 修改页={changedPage} 结果内编辑={resultEditing} Esc退出={searchExit} 判脏={dirty} 撤销={undo} 新分支={branch} 单项恢复={restore} 未失焦恢复={pendingRestore} 位置编辑={position} 前置圆点={marker} 底部留白={clearance}");
+            Log.Info($"设置体验自检：整行搜索={wholeRow} 热键搜索={hotkey} 高亮与归还={search} 修改页={changedPage} 结果内编辑={resultEditing} Esc退出={searchExit} 判脏={dirty} 撤销={undo} 新分支={branch} 单项恢复={restore} 未失焦恢复={pendingRestore} 位置编辑={position} 前置圆点={marker} 底部留白={clearance} 关于页隔离与跳转={aboutIsolation}");
             return ok;
         }
         catch (Exception ex)
@@ -157,6 +158,49 @@ public partial class SettingsWindow
             return false;
         }
         finally { window?.CloseForReal(); }
+    }
+
+    /// <summary>
+    /// 关于页的两条运行时契约（J2 C12/C13），靠真实窗口而不是注释保证：
+    /// 1) 全局设置搜索扫不到关于页——页内没有 CardFormRow，旧式「Grid 标签 + 只读框」行也没有，
+    ///    所以 <see cref="SearchableRows"/> 的结果里不会出现该页；用只属于关于页的 "Apache" 验证。
+    /// 2) 配色分区的「到关于查看」真的切到关于页并预填搜索（不是原地展开），定位后条目被过滤。
+    /// 任何一条改回普通设置行，这里都会红，不需要靠审阅者记性。
+    /// </summary>
+    static bool ProbeAboutIsolation(SettingsWindow window)
+    {
+        int aboutIndex = window.PageIndexOf(window.AboutPageContent);
+        bool structure = aboutIndex >= 0
+            && aboutIndex == window.Tabs.Items.Count - 1
+            && window.NavList.Items.Count == window.Tabs.Items.Count + 1
+            && !Descendants(window.AboutPageContent).OfType<CardFormRow>().Any();
+
+        bool rowsExcluded = structure && window.SearchableRows().All(t => t.Page != aboutIndex);
+
+        // 先把焦点挪出结果区：RefreshExperienceResults 在结果区有焦点时会主动跳过，
+        // 否则这里看到的是上一轮结果页的残留，断言会变成假绿。
+        window.GlobalSearch.Focus();
+
+        // "镜潭一览" 只出现在关于页的产品简介条目里；命中即说明隔离契约破了。
+        // 不用 "Apache"：全局搜索是逐字符子序列匹配，短英文串容易在别的提示文案里凑巧命中。
+        window.GlobalSearch.Text = "镜潭一览";
+        bool notSearchable = window._resultTargets.Count == 0
+            && !Descendants(window.ExperienceResults).OfType<CardFormRow>().Any();
+        window.GlobalSearch.Clear();
+
+        int collapsedBefore = Descendants(window.AboutPageContent)
+            .OfType<FrameworkElement>().Count(e => e.Visibility == Visibility.Collapsed);
+        window.NavigateToAboutTopic("配色");
+        TextBox aboutSearch = Descendants(window.AboutPageContent).OfType<TextBox>().FirstOrDefault(t => !t.IsReadOnly);
+        int collapsedAfter = Descendants(window.AboutPageContent)
+            .OfType<FrameworkElement>().Count(e => e.Visibility == Visibility.Collapsed);
+        bool jump = aboutSearch is not null
+            && aboutSearch.Text == "配色"
+            && window.Tabs.SelectedIndex == aboutIndex
+            && collapsedAfter > collapsedBefore;
+        if (aboutSearch is not null) aboutSearch.Clear();
+
+        return structure && rowsExcluded && notSearchable && jump;
     }
 
     static bool ProbeAppearancePackGrouping(SettingsWindow window, Settings settings)

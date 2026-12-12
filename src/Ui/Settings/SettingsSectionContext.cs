@@ -93,6 +93,20 @@ internal sealed class SettingsSectionContext
     /// </summary>
     public SettingsSectionExpansionHub ExpansionHub { get; init; } = new();
 
+    /// <summary>
+    /// 跳到「关于」页并按关键词定位说明（J2 C12/C13）：参数是预填进关于页搜索框的关键词。
+    /// 宿主负责切页 / 展开分区，关于页负责过滤与滚动；无宿主（测试桩 / 无头）为 null，
+    /// 调用方据此禁用「到关于查看」按钮，而不是假装跳转成功。
+    /// </summary>
+    public Action<string> OpenAboutTopic { get; init; }
+
+    /// <summary>
+    /// 关于页在 <see cref="ISettingsSection.CreateView"/> 时登记「按关键词定位」入口。
+    /// 为什么反向登记：窗口不持有分区实例（分区可换壳 / 未创建），页宿主也不在本轮写域内；
+    /// 由分区把能力挂到共享上下文，窗口只负责切页，两边都不需要认识对方的类型。
+    /// </summary>
+    public Action<string> AboutTopicHandler { get; set; }
+
     /// <summary>分区是否处于展开态（页宿主登记；未登记按展开兜底）。</summary>
     public Func<string, bool> IsSectionExpanded => ExpansionHub.IsExpanded;
 

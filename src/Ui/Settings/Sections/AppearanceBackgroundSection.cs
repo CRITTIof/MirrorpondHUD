@@ -263,7 +263,7 @@ internal sealed class AppearanceBackgroundSection : SettingsSectionBase
         // 配色方案的镜像行按标题找原控件；登记后双向同步（未登记时镜像行直接读写设置树）。
         // M4e 起登记表挂在上下文上，配色方案分区是镜像行的唯一拥有者。
         context.Colors?.RegisterSource("背景色", _background, context.Settings, context.Dark);
-        context.Colors?.RegisterSource("边缘条颜色", _edgeColor, context.Settings, context.Dark);
+        context.Colors?.RegisterSource("边缘色", _edgeColor, context.Settings, context.Dark);
         return form;
     }
 

@@ -8,8 +8,10 @@ namespace MirrorpondHUD.Ui;
 /// 设置页分区注册表（设计 §5.3 / §6.3）。显式列出每个页的分区工厂，不从反射扫描：
 /// 反射会让「新增模块忘了注册」变成静默不可见，而显式列表在编译期就能发现类型被删 / 改名。
 ///
-/// 导航按内容、外观、动效、数据源、行为、热键排列。动效独立成页；外观页含 Markdown 十一个分区。
+/// 导航按内容、外观、动效、数据源、行为、热键、关于排列。动效独立成页；外观页含 Markdown 十一个分区。
 /// 内容页是零分区固定页壳，卡片列表与编辑器仍由 XAML 承载。
+/// 「关于」自 J2 C12 返工起是独立顶层页（只含一个分区）：设置项说明需要自己的搜索，
+/// 且其内容刻意不被全局设置搜索索引（见 <c>AboutSection</c> 的隔离契约）。
 /// </summary>
 internal static class SettingsSectionCatalog
 {
@@ -29,15 +31,19 @@ internal static class SettingsSectionCatalog
     public const string AppearancePageId = "appearance";
     public const string MotionPageId = "motion";
 
+    /// <summary>关于页标识；窗口据此取页定义并挂进 <c>AboutPageContent</c>。</summary>
+    public const string AboutPageId = "about";
+
     static readonly SettingsPageDefinition[] PageList =
     {
-        // 顺序即导航扩展顺序，与标签页一致（内容 / 外观 / 动效 / 数据源 / 行为 / 热键）。
+        // 顺序即导航扩展顺序，与标签页一致（内容 / 外观 / 动效 / 数据源 / 行为 / 热键 / 关于）。
         CreateContentPage(),
         CreateAppearancePage(),
         CreateMotionPage(),
         CreateDataPage(),
         CreateBehaviorPage(),
         CreateHotkeysPage(),
+        CreateAboutPage(),
     };
 
     /// <summary>全部已注册页面（只读；顺序即导航扩展顺序）。</summary>
@@ -101,6 +107,7 @@ internal static class SettingsSectionCatalog
         "行为",
         Icons.TabBehavior,
         // 顺序与迁移前 XAML 一致；Order 留出 10 的间隔，将来插分区不必重排全部数字。
+        // J2 C12 返工：关于已提升为独立顶层页（见 CreateAboutPage），这里不再注册，避免同一分区出现两次。
         _ => new BehaviorWindowSection(),
         _ => new BehaviorStartupSection(),
         _ => new BehaviorDiagnosticsSection(),
@@ -137,4 +144,15 @@ internal static class SettingsSectionCatalog
         Icons.TabHotkey,
         _ => new HotkeysGlobalSection(),
         _ => new HotkeysCardsSection());
+
+    /// <summary>
+    /// 关于页（J2 C12）：单分区页，产品简介 / 版本 / 项目地址 / 设置项说明 / 许可证。
+    /// 分区自带搜索框，只过滤本页条目；页内条目刻意不用 <c>CardFormRow</c>，
+    /// 因此全局设置搜索（只索引 CardFormRow 与旧式 Grid 行）搜不到这里——见 <see cref="AboutSection"/>。
+    /// </summary>
+    static SettingsPageDefinition CreateAboutPage() => new(
+        AboutPageId,
+        "关于",
+        Icons.TabAbout,
+        _ => new AboutSection());
 }

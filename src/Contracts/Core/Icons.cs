@@ -43,6 +43,9 @@ public static class Icons
     public const string TabDataSource = LucideIcons.Database;
     public const string TabBehavior = LucideIcons.SlidersHorizontal;
     public const string TabHotkey = LucideIcons.Keyboard;
+    // 关于页用圆形感叹号：它和「行为」的滑杆、「热键」的键盘都不同形，
+    // 左栏导航、TabItem.Tag 与 SettingsSectionCatalog 三处必须同码位（C22 / C12）。
+    public const string TabAbout = LucideIcons.Info;
     public const string Search = LucideIcons.Search;
     public const string Trash = LucideIcons.Trash2;
     public const string Move = LucideIcons.GripVertical;
@@ -81,6 +84,7 @@ public static class Icons
         Register(TabDataSource);
         Register(TabBehavior);
         Register(TabHotkey);
+        Register(TabAbout);
         Register(Search);
         Register(Trash);
         Register(Move);

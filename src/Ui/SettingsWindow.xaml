@@ -321,6 +321,15 @@
                         <TextBlock Text="热键" Style="{x:Null}" FontSize="14" VerticalAlignment="Center" />
                     </StackPanel>
                 </ListBoxItem>
+                <!-- 关于（J2 C12）：与 Tabs 第 7 页一一对应；必须排在「修改」之前，
+                     否则 ShowDraftChanges 里 NavList.SelectedIndex = Tabs.Items.Count 会指错项。 -->
+                <ListBoxItem>
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Text="&#xE0F9;" FontFamily="{StaticResource LucideFont}"
+                                   Style="{x:Null}" FontSize="15" Margin="0,0,12,0" VerticalAlignment="Center" />
+                        <TextBlock Text="关于" Style="{x:Null}" FontSize="14" VerticalAlignment="Center" />
+                    </StackPanel>
+                </ListBoxItem>
                 <ListBoxItem x:Name="DraftChangesButton" ToolTip="查看所有尚未保存的修改">
                     <StackPanel Orientation="Horizontal">
                         <TextBlock Text="&#xE1F9;" FontFamily="{StaticResource LucideFont}"
@@ -681,6 +690,15 @@
                      与 hotkeys.cards（卡片动作，扁平分区）两个分区。页宿主自己就是 ScrollViewer + StackPanel，
                      这里只留一个容器；旧的 SectionTitle / 裸控件 / 卡片热键面板已迁到 src/Ui/Settings/Sections/HotkeysSection.cs。 -->
                 <ContentControl x:Name="HotkeysPageContent"
+                                HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" />
+            </TabItem>
+
+            <!-- ==================== 关于 ==================== -->
+            <!-- J2 C12：常驻导航入口，不再是行为页末尾的分区。页标识 about（SettingsSectionCatalog.AboutPageId），
+                 图标码位 E0F9 与左栏导航、Icons.TabAbout 三处同源；页内条目刻意不用 CardFormRow，
+                 因此全局设置搜索搜不到本页（隔离契约由 SettingsWindow.ExperienceProbe 断言）。 -->
+            <TabItem Header="关于" Tag="&#xE0F9;">
+                <ContentControl x:Name="AboutPageContent"
                                 HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" />
             </TabItem>
 
