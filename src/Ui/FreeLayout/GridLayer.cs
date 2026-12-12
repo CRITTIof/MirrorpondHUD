@@ -391,7 +391,10 @@ internal sealed class GridLayerHost : IDisposable
 {
     readonly Dictionary<string, GridLayerWindow> _windows = new(StringComparer.Ordinal);
     readonly FreeLayoutHost _host;
+    GridHaloWindow _halo;
+    CardSlot _dragSlot;
     bool _editing;
+    bool _dragging;
     bool _disposed;
     string _signature = "";
 
@@ -402,6 +405,9 @@ internal sealed class GridLayerHost : IDisposable
 
     internal void BeginEdit(Settings settings)
     {
+        _dragging = false;
+        _dragSlot = null;
+        HideHalo(false);
         _editing = true;
         Sync(settings, null);
     }
@@ -409,27 +415,36 @@ internal sealed class GridLayerHost : IDisposable
     internal void EndEdit()
     {
         _editing = false;
-        foreach (GridLayerWindow window in _windows.Values) window.HideLayer();
+        _dragging = false;
+        _dragSlot = null;
+        HideAll(false);
     }
 
-    /// <summary>设置变化（密度 / 显示模式 / 主题）后刷新；非编辑态只记签名。</summary>
+    /// <summary>设置变化（密度 / 显示模式 / 主题）后刷新；非拖动 / 非编辑态不创建窗口。</summary>
     internal void Refresh(Settings settings)
     {
-        if (!_editing) return;
-        Sync(settings, null);
+        if (!_editing && !_dragging) return;
+        Sync(settings, _dragSlot);
     }
 
-    /// <summary>拖动中每帧调用：更新跟随遮罩与候选落点高亮。要求很便宜（不重建几何）。</summary>
+    /// <summary>
+    /// 拖动中每帧调用。位置编辑态显示全屏网格；普通直接拖动按 GridDisplay
+    /// 显示局部光晕（follow）或全屏（full）。要求很便宜（不重建几何）。
+    /// </summary>
     internal void TrackDrag(CardSlot slot, Settings settings)
     {
-        if (!_editing || _disposed) return;
+        if (_disposed) return;
+        _dragging = true;
+        _dragSlot = slot;
         Sync(settings, slot);
     }
 
     internal void ClearDrag(Settings settings)
     {
-        if (!_editing) return;
-        Sync(settings, null);
+        _dragging = false;
+        _dragSlot = null;
+        if (_editing) Sync(settings, null);
+        else HideAll(true);
     }
 
     void Sync(Settings settings, CardSlot dragged)
@@ -438,51 +453,26 @@ internal sealed class GridLayerHost : IDisposable
         OverlaySettings overlay = settings.Overlay;
         string mode = Settings.NormalizeGridDisplay(overlay.GridDisplay);
         bool off = string.Equals(mode, Settings.GridDisplayOff, StringComparison.Ordinal);
-        if (off)
+        bool dragging = _dragging && dragged?.Window is not null && dragged.Shown;
+        if (off || (!_editing && !dragging))
         {
-            foreach (GridLayerWindow window in _windows.Values) window.HideLayer();
+            HideAll(false);
             return;
         }
 
-        IList<ScreenInfo> screens = ScreenGeometry.All;
-        var signature = new System.Text.StringBuilder(mode).Append('|').Append(overlay.GridDensity);
-        foreach (ScreenInfo screen in screens)
+        // 位置编辑态一律全屏：编辑是「对齐画布」，跟随范围只用于日常直接拖动。
+        bool fullScreen = _editing || string.Equals(mode, Settings.GridDisplayFull, StringComparison.Ordinal);
+        if (!fullScreen)
         {
-            signature.Append('|').Append(screen.DeviceName).Append(':')
-                     .Append(screen.WorkLeft).Append(',').Append(screen.WorkTop).Append(',')
-                     .Append(screen.WorkWidth).Append(',').Append(screen.WorkHeight).Append('@')
-                     .Append(screen.ScaleX.ToString("0.###"));
-        }
-        string text = signature.ToString();
-        bool rebuilt = !string.Equals(text, _signature, StringComparison.Ordinal);
-        if (rebuilt)
-        {
-            _signature = text;
-            var alive = new HashSet<string>(StringComparer.Ordinal);
-            foreach (ScreenInfo screen in screens)
-            {
-                string device = screen.DeviceName ?? "";
-                alive.Add(device);
-                if (!_windows.ContainsKey(device))
-                    _windows[device] = new GridLayerWindow(screen, settings.Style);
-            }
-            var stale = new List<string>();
-            foreach (string device in _windows.Keys)
-            {
-                if (!alive.Contains(device)) stale.Add(device);
-            }
-            foreach (string device in stale)
-            {
-                _windows[device].Close();
-                _windows.Remove(device);
-            }
+            ShowHalo(settings, dragged);
+            return;
         }
 
-        bool follow = string.Equals(mode, Settings.GridDisplayFollow, StringComparison.Ordinal);
-        bool dragging = dragged?.Window is not null && dragged.Shown;
+        HideHalo(false);
+        EnsureFullWindows(settings, mode, overlay);
+
         string draggedDevice = "";
         Rect? highlight = null;
-        Rect? followMask = null;
         bool highlightValid = true;
         if (dragging)
         {
@@ -500,36 +490,117 @@ internal sealed class GridLayerHost : IDisposable
                         (y - candidateScreen.WorkTop) / scaleY, width / scaleX, height / scaleY);
                 }
             }
-
-            if (follow && _host.TryGetLiveBodyRect(dragged, out Rect bodyRect, out ScreenInfo bodyScreen))
-                followMask = new Rect((bodyRect.X - bodyScreen.WorkLeft) / FreeLayoutModel.ScaleOf(bodyScreen.ScaleX),
-                    (bodyRect.Y - bodyScreen.WorkTop) / FreeLayoutModel.ScaleOf(bodyScreen.ScaleY),
-                    bodyRect.Width / FreeLayoutModel.ScaleOf(bodyScreen.ScaleX),
-                    bodyRect.Height / FreeLayoutModel.ScaleOf(bodyScreen.ScaleY));
         }
 
         foreach (GridLayerWindow window in _windows.Values)
         {
             ScreenInfo screen = window.Screen;
             string device = screen.DeviceName ?? "";
-            if (follow && dragging && !string.Equals(device, draggedDevice, StringComparison.Ordinal))
-            {
-                // 拖动中「跟随卡片」只显示拖动所在屏；其他屏显示整张网格就等于切回全屏模式了。
-                // 没在拖动时仍按整屏网格显示，编辑态不至于一片空白。
-                window.HideLayer();
-                continue;
-            }
-
-            double opacity = follow ? 0.28 : 0.18;
-            window.RefreshGeometry(settings, opacity);
+            window.RefreshGeometry(settings, 0.18);
             window.ShowLayer();
-
-            bool onDraggedScreen = !dragging || string.Equals(device, draggedDevice, StringComparison.Ordinal);
-            window.SetFollow(follow && onDraggedScreen ? followMask : null,
-                GridLayerWindow.MetricsDip(screen, overlay.GridDensity).Step);
+            // 编辑态与直接拖动的全屏模式都显示整块工作区，不再切局部裁剪。
+            window.SetFollow(null, GridLayerWindow.MetricsDip(screen, overlay.GridDensity).Step);
             // 高亮只画在候选落点所在屏，其他屏坐标口径不同，画上去就是错位的框。
+            bool onDraggedScreen = !dragging || string.Equals(device, draggedDevice, StringComparison.Ordinal);
             window.SetHighlight(onDraggedScreen ? highlight : null, highlightValid);
         }
+    }
+
+    void EnsureFullWindows(Settings settings, string mode, OverlaySettings overlay)
+    {
+        IList<ScreenInfo> screens = ScreenGeometry.All;
+        var signature = new System.Text.StringBuilder(mode).Append('|').Append(overlay.GridDensity);
+        foreach (ScreenInfo screen in screens)
+        {
+            signature.Append('|').Append(screen.DeviceName).Append(':')
+                     .Append(screen.WorkLeft).Append(',').Append(screen.WorkTop).Append(',')
+                     .Append(screen.WorkWidth).Append(',').Append(screen.WorkHeight).Append('@')
+                     .Append(screen.ScaleX.ToString("0.###"));
+        }
+
+        string text = signature.ToString();
+        if (string.Equals(text, _signature, StringComparison.Ordinal)) return;
+        _signature = text;
+
+        var alive = new HashSet<string>(StringComparer.Ordinal);
+        foreach (ScreenInfo screen in screens)
+        {
+            string device = screen.DeviceName ?? "";
+            alive.Add(device);
+            if (!_windows.ContainsKey(device))
+                _windows[device] = new GridLayerWindow(screen, settings.Style);
+        }
+
+        var stale = new List<string>();
+        foreach (string device in _windows.Keys)
+        {
+            if (!alive.Contains(device)) stale.Add(device);
+        }
+        foreach (string device in stale)
+        {
+            _windows[device].Close();
+            _windows.Remove(device);
+        }
+    }
+
+    /// <summary>
+    /// 普通直接拖动的局部光晕：卡片本体外扩 3 格，径向遮罩近亮远淡。
+    /// 尺寸与位置每帧更新，但几何只在光晕尺寸变化时重建。
+    /// </summary>
+    void ShowHalo(Settings settings, CardSlot dragged)
+    {
+        if (dragged?.Window is null || !dragged.Shown
+            || !_host.TryGetLiveBodyRect(dragged, out Rect bodyRect, out ScreenInfo screen)
+            || screen is null)
+        {
+            HideHalo(true);
+            return;
+        }
+
+        double scaleX = FreeLayoutModel.ScaleOf(screen.ScaleX);
+        double scaleY = FreeLayoutModel.ScaleOf(screen.ScaleY);
+        var body = new Rect((bodyRect.X - screen.WorkLeft) / scaleX,
+            (bodyRect.Y - screen.WorkTop) / scaleY,
+            bodyRect.Width / scaleX, bodyRect.Height / scaleY);
+        double step = GridLayerWindow.MetricsDip(screen, settings.Overlay.GridDensity).Step;
+        double pad = step * 3;
+        var work = new Rect(0, 0, Math.Max(1, screen.WorkWidth / scaleX), Math.Max(1, screen.WorkHeight / scaleY));
+        Rect halo = Rect.Intersect(new Rect(body.X - pad, body.Y - pad,
+            body.Width + pad * 2, body.Height + pad * 2), work);
+        if (halo.Width < step * 2 || halo.Height < step * 2)
+        {
+            HideHalo(true);
+            return;
+        }
+
+        if (_halo is null || !_halo.Matches(screen))
+        {
+            _halo?.Close();
+            _halo = new GridHaloWindow(screen, settings.Style);
+        }
+        else
+        {
+            _halo.ApplyStyle(settings.Style);
+        }
+        _halo.Update(halo, body, step, 1.0);
+    }
+
+    void HideFull()
+    {
+        foreach (GridLayerWindow window in _windows.Values) window.HideLayer();
+    }
+
+    void HideHalo(bool soft)
+    {
+        if (_halo is null) return;
+        if (soft) _halo.HideSoft();
+        else _halo.HideNow();
+    }
+
+    void HideAll(bool soft)
+    {
+        HideFull();
+        HideHalo(soft);
     }
 
     public void Dispose()
@@ -538,5 +609,7 @@ internal sealed class GridLayerHost : IDisposable
         _disposed = true;
         foreach (GridLayerWindow window in _windows.Values) window.Close();
         _windows.Clear();
+        _halo?.Close();
+        _halo = null;
     }
 }

@@ -204,6 +204,10 @@ internal static class ScreenGeometry
     /// <summary>C6.2：主屏（自由布局播种 / 回收回退用）。可见性放宽到 internal，语义不变。</summary>
     internal static ScreenInfo Primary()
     {
+        // 热插拔 / DPI 变化会先 Invalidate 再重建；Primary 是直接入口，必须自己 Ensure，
+        // 否则在重建窗口期内会解引用 null（拖动开始时曾因此把整个 UI 线程带崩）。
+        Ensure();
+        if (_screens is null || _screens.Count == 0) return null;
         foreach (ScreenInfo screen in _screens)
         {
             if (screen.Primary) return screen;

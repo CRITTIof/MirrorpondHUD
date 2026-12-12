@@ -92,7 +92,7 @@ internal sealed class AppearanceLayoutSection : SettingsSectionBase
 
         _gridDisplay = SettingsSectionControls.HostCombo(220);
         _gridDisplay.HorizontalAlignment = HorizontalAlignment.Left;
-        _gridDisplay.ToolTip = "布局编辑时网格线的显示范围：跟随卡片只显示拖动卡片附近，全屏显示整块工作区";
+        _gridDisplay.ToolTip = "位置编辑时始终全屏；直接拖动卡片时，跟随只在卡片附近显示，全屏显示整块工作区";
         _gridDisplay.Items.Add(SettingsSectionControls.HostItem("关闭", Settings.GridDisplayOff));
         _gridDisplay.Items.Add(SettingsSectionControls.HostItem("全屏", Settings.GridDisplayFull));
         _gridDisplay.Items.Add(SettingsSectionControls.HostItem("跟随卡片", Settings.GridDisplayFollow));

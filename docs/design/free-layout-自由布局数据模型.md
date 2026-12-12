@@ -517,7 +517,7 @@ int ReclaimPlacements(Settings settings)     // 返回被回收的卡片数
 | 无 `Overlay.LayoutMode` | `Vertical`（既有 `NormalizeLayoutMode`） | 不变，自由布局不激活 |
 | `LayoutMode="free"`（用户手改/将来保存） | `Free` | 首次布局即播种（§5.1） |
 | 无 `Overlay.GridDensity` | `"normal"`（80 格） | — |
-| 无 `Overlay.GridDisplay` | `"follow"`（跟随卡片） | 只在编辑态绘制 |
+| 无 `Overlay.GridDisplay` | `"follow"`（跟随卡片） | 直接拖动时局部光晕；设置页编辑态整屏 |
 | 无 `Overlay.EdgeBarSide` | `Auto` | 纵/横：既有逻辑；Free：按"自动（左右）"解析 |
 | 无 `cards[].Placement` | `null` | 未播种 |
 | `Placement` 存在但 `MonitorDevice` 为空/失效 | 保留 X/Y，重解析屏并回写 | 日志 `Log.Info("自由布局：卡片 X 的显示器已变化，重新归属")` |
@@ -748,9 +748,13 @@ internal static (int X, int Y) ClampIntoWorkArea(int x, int y, int w, int h, Scr
 | --- | --- | --- |
 | `off` | 不绘制，**且不创建网格窗口**（零成本） | — |
 | `full` | 每块屏的**整个工作区** | 一屏一个网格窗口，`SetWindowPos` 到该屏 `WorkLeft/WorkTop/WorkWidth/WorkHeight` |
-| `follow` | 只在**卡片本体外扩 R** 内可见，其余渐隐 | 见 §8.4 |
+| `follow` | 直接拖动时只在**卡片本体外扩 3 格**内可见，离卡片越远越淡 | 独立局部光晕窗口，见 §8.4 |
 
-**只在"位置编辑态"绘制**：`GridDisplay != off && _layoutEditing` 才创建/显示网格窗口；退出编辑即 `Hide()` 并保留缓存（不销毁）。非编辑态常显网格会挡住用户且白烧 GPU。
+**两套触发路径**：
+
+- **设置页「位置调整 / 布局编辑」**：一律全屏网格（即使 `GridDisplay=follow`）——编辑是"对齐画布"，用户需要看整块工作区；退出编辑即 `Hide()` 并保留缓存（不销毁）。
+- **不经设置页、直接拖动卡片**（只发生在自由布局）：按 `GridDisplay` 分流，`off` 不画、`full` 全屏、`follow` 局部光晕。非自由布局的直接拖动仍走整叠刚性跟随，不涉及网格。
+- 非拖动 / 非编辑态不常显网格，避免挡住用户且白烧 GPU。
 
 网格窗口属性（照抄既有 `LayoutEditController._guides` 的成熟套路，`src/Ui/LayoutEditController.cs:42-50`）：
 
@@ -768,8 +772,9 @@ internal static (int X, int Y) ClampIntoWorkArea(int x, int y, int w, int h, Scr
 线宽 1 DIP（按 scale 反算成物理 1px，避免 1.5 屏画成 1.5px 灰线）
 每条线在每个交点两侧各留 gap = 3 DIP 的空白段（线与线不接触）
 每个交点画一个半径 1 DIP 的实心圆点
-颜色 = ThemeResolver.Resolve(style) 的 Foreground/Accent 派生，透明度固定：
-    全屏 0.18 / 跟随 0.28（范围小可稍亮）
+颜色 = ThemeResolver.Resolve(style) 的 Muted 派生：
+    全屏窗口整体不透明度固定 0.18
+    跟随光晕线色本身不透明，由窗口内径向遮罩做"近亮远淡"（不作为全屏窗口常驻）
 禁止硬编码 #FFFFFF（AGENTS §4：颜色必须走 StyleSettings + ThemeResolver）
 ```
 
@@ -779,25 +784,29 @@ internal static (int X, int Y) ClampIntoWorkArea(int x, int y, int w, int h, Scr
 - 每帧只做"容器 `Transform` 更新 + `InvalidateVisual`"，**绝不重建几何**；
 - 全屏 160 格 @4K：竖线 161 段、横线 ~91 段、交点 ~14.6k 个 → 单次构建约 1–2ms，之后常驻；若真机测得构建超 8ms，降级：只在 `k%5==0 && i%5==0` 的交点画点（记入 §11 O4）。
 
-### 8.4 跟随卡片：范围与过渡方式
+### 8.4 直接拖动：局部光晕窗口
 
-以卡片本体矩形为源，向外保留一圈网格：
+设置页「位置调整」不走这里（见 §8.2，编辑态一律全屏）；自由布局下**不经过设置页直接拖动卡片**时，
+跟随模式用一块只覆盖「卡片本体 + 外扩 3 格」的局部窗口画网格，离卡片越远越淡：
 
 | 参数 | 值 | 说明 |
 | --- | --- | --- |
-| 跟随范围 `R1` | `3 * step` | 本体外扩 3 格内显示网格，范围外不显示 |
-| 边界过渡 | 矩形硬裁剪 | 不做透明度渐变（见下方实测结论） |
-| `d` | 点到本体矩形的**外边距**（内部为 0） | 只在范围判断时使用，与 `CanPlace` 同一套矩形距离 |
-| 过渡时长 | 拖动中实时（无额外动画） | 整体显示/隐藏用 `CardMotion.LayoutDurationMs`（180ms）淡入淡出 |
+| 跟随范围 `R1` | `3 * step` | 本体外扩 3 格；与工作区求交，跨屏时取被拖卡所在屏 |
+| 载体 | `GridHaloWindow` 独立局部窗口 | 不是全屏网格窗口；尺寸随卡片移动，几何只随窗口尺寸增长重建 |
+| 边界过渡 | 径向 `OpacityMask` | 中心=卡片本体中心；半径=光晕半宽/半高；stops `255@0 / 225@0.55 / 90@0.82 / 0@1`，实现近亮远淡 |
+| 卡片本体 | `CombinedGeometry(Exclude, halo, body)` | 光晕窗口裁剪掉卡片本体，网格线不压在卡片内容上 |
+| 格线对齐 | `TranslateTransform(-Mod(halo.X, step), -Mod(halo.Y, step))` | 窗口内几何按"窗口尺寸 + 1 格"构建，平移后线仍落在全局格线上 |
+| 显隐 | 淡入 140ms / 淡出 160ms | 拖动开始显示，松手 `ClearDrag` 淡出；编辑态进入前强制隐藏 |
 
-实现约束（决定 4ms 能否达标）：
+实现约束：
 
-- 静态网格与候选高亮分成 `GridCanvas` / `GridHighlightCanvas` 两层；拖动中只重画高亮层，不碰 4K 全屏几何；
-- 跟随用 `RectangleGeometry` 裁剪 `GridCanvas.Clip`，**不用全屏 `OpacityMask`**：4K 下给整块画布套径向遮罩会让 WPF 每帧重新合成整屏（实测帧间隔 57–110ms，回调 p95 一度到 5.70ms）；
-- 首次进入跟随只创建一次 `RectangleGeometry`，之后只改 `Rect`；**不要**在 `OnRender` 里按 alpha 过滤线段重建几何；
-- 线宽按屏缩放反算成物理 1px（`1 / ScaleX` DIP），150% 屏不会画成 1.5 DIP 的灰带。
+- 静态网格与候选高亮仍是两层；直接拖动时只创建光晕窗口，不创建全屏 `GridLayerWindow`；
+- 径向遮罩只作用于局部窗口（约卡片 + 6 格），不覆盖 4K 全屏；这是与"全屏 OpacityMask"的关键差别——后者会强制 WPF 每帧合成整屏；
+- 光晕的 `SetLayout` 每帧只更新裁剪/遮罩/平移，几何在 `_entryWidth/_entryHeight` 不足时才重建；
+- 线宽按屏缩放反算成物理 1px（`1 / ScaleX` DIP）；
+- 失败路径：窗口定位失败 `Log.Warn("网格光晕定位失败")`，穿透设置失败 `Log.Warn("网格光晕穿透设置失败")`。
 
-**与初版设计的偏差（P2，2026-12-12）**：初版要求 `R0=1 step`、`R1=3 step` 的 smoothstep 渐隐 + `OpacityMask`。实测渐变遮罩是 4K 拖动的主要瓶颈，改为 3 格范围硬裁剪；视觉上网格在卡片一周出现、范围外干净，满足 C6 b 的"跟随"语义，牺牲的是边缘的柔和渐隐。
+**实测（3840×2160@150%，数据卡 500×200，GridDisplay=follow）**：稳定态第二次拖动回调 p50=0.96ms、p95=2.15ms、max=2.23ms；首次拖动因创建窗口 / 首次渲染，p95=12.98ms、max=32.22ms（一次性预热，后续拖动不再出现）。设置页位置编辑时截图确认整屏网格与候选高亮同时存在。
 
 ### 8.5 密度切换
 
@@ -825,7 +834,7 @@ internal static (int X, int Y) ClampIntoWorkArea(int x, int y, int w, int h, Scr
 | 每帧**可以**做 | 每帧**禁止**做 |
 | --- | --- |
 | 1 次 `SetWindowPos`（被拖卡） | 枚举所有窗口 / 全量 `GetWindowRect`（起点已快照 `_dragStartPhys`） |
-| 跟随模式改 `Clip` 矩形（`_followClip.Rect`），不触发整屏重绘 | 重建 `StreamGeometry`/`DrawingVisual`（只在密度/尺寸/DPI 变时）；每帧 `InvalidateVisual` |
+| 直接拖动改用局部光晕窗口，遮罩只合成卡片 + 6 格 | 重建 `StreamGeometry`（只在光晕尺寸增长时）；每帧只改窗口位置、`Clip`、遮罩与 `TranslateTransform` |
 | 候选交点 visual 平移 | `SaveSettings`（松手才写） |
 | `CanPlace` 对 N 张卡（N≈9，纯数学） | 每帧 `ScreenGeometry` 枚举显示器（签名缓存已解决，别绕开） |
 | `SnapToGrid`（O(1)） | 重新 `ThemeResolver.Resolve`（缓存 tokens） |
@@ -956,7 +965,7 @@ internal sealed class DragPerfSampler
 | 网格线宽 | 1 DIP | `GridLayerWindow` |
 | 交点 gap | 3 DIP | 同上 |
 | 交点圆点半径 | 1 DIP | 同上 |
-| 网格透明度 | 全屏 0.18 / 跟随 0.28 | 同上 |
+| 网格透明度 | 全屏 0.18；局部光晕由径向遮罩近亮远淡 | 同上 |
 | 跟随范围 | `R0 = 1*step`，`R1 = 3*step` | 同上 |
 | 回收阈值 | 可见面积 < 8% 或可见宽/高 < 16px | `ReclaimPlacements` |
 | 最小间距 | 1 整格（外扩判据） | `CanPlace` |
@@ -990,7 +999,8 @@ internal sealed class DragPerfSampler
 
 - `src/Ui/FreeLayout/FreeLayoutModel.cs`：网格数学、吸附、占位校验、越界回收、Z 序、`DragPerfSampler`。
 - `src/Ui/FreeLayout/FreeLayoutHost.cs`：播种、整屏应用、落位提交、跨屏回收、候选框与实时本体矩形。
-- `src/Ui/FreeLayout/GridLayer.cs`：每屏一个网格窗口；静态线点层与高亮层分离；跟随用矩形 `Clip`，不再用全屏 `OpacityMask`。
+- `src/Ui/FreeLayout/GridLayer.cs`：全屏网格窗口（编辑态 / full）；静态线点层与高亮层分离。
+- `src/Ui/FreeLayout/GridHaloLayer.cs`：直接拖动的局部光晕窗口；径向遮罩近亮远淡，裁剪排除卡片本体。
 - `src/Ui/SettingsApplier.cs`：自由布局只移动被拖卡；回调与帧间隔分开采样；松手提交并落盘，p95 超标 Warn。
 - `src/Ui/OverlayController.cs`：进入编辑先播种并快照 `Placement`，取消恢复；编辑期间显示网格层。
 - `src/Ui/CardLayoutCoordinator.cs`、`OverlayWindow.xaml.cs`、`OverlaySurface.cs`、`ScreenGeometry.cs`：Free 分支接入布局、尺寸、边缘条与屏签名。
@@ -1015,7 +1025,7 @@ internal sealed class DragPerfSampler
 - 1080p 未实测：本机单屏 3840×2160@150%，没有第二块 1080p 屏，也没有改分辨率（会打断桌面）。
 - CPU 未单独采样：只在拖动窗口内测了回调与帧间隔，没有取 `GetProcessTimes` 差值。
 - 跨屏拖动未做双屏实机：`FreeLayoutModel` 的单测覆盖跨屏换算与回收，但没有真实第二块屏。
-- 跟随态视觉只在 4K 150% 验证；100%/200%/300% 缩放未实测。
+- 直接拖动光晕只在 4K 150% 验证；100%/200%/300% 缩放未实测。
 
 ### 12.4 复核修复（P1，2026-12-12 夜）
 
@@ -1026,3 +1036,20 @@ internal sealed class DragPerfSampler
 - 修复：`OverlayWindow.ShouldApplyAnchor(layoutMode)` 让 Free 下 `ApplyPosition` 与 `DpiChanged` 的锚点写入直接返回；冷启动播种改为等卡片显示后按 `PreviewPositionOf` 叠放（`SeedFromWindows(false, null) == false`），只有运行中从纵向 / 横向切到自由才按窗口实际位置播种；启动布局完成后 `OverlayController.PersistColdStartFreePlacements()` 把首次播种写盘一次。
 - 实测：显式 placement 两张卡分别落在 (75,75) 与 (603,459)；全新 Free 首次播种写盘后重启，两张卡位置逐像素一致；`--selftest` 增加 `ShouldApplyAnchor` 与 `SeedFromWindows` 断言，`FreeLayoutModelTests` 增加三例。
 - 同批复核修正：网格线宽按 `1/ScaleX` 反算物理 1px；§8.4 改为矩形 `Clip` 实现并以本节偏差说明为准；§11 D5/D9 措辞按实现校正；动效分级统计改为 M1 9 / M2 10 / M3 4 / NoNeed 3（另 4 条“—”）；`--perf-settings` 注释与页签期望改为 8。
+
+### 12.5 直接拖动局部光晕（2026-12-13）
+
+需求：不经过设置页直接拖动卡片时也要看到网格，且离卡片越远越淡；设置页位置编辑仍整屏网格。
+
+实现：跟随模式不再给全屏网格窗套 `Clip`，改为独立 `GridHaloWindow`（卡片本体 + 外扩 3 格），
+径向 `OpacityMask` 做近亮远淡，`CombinedGeometry(Exclude)` 排除卡片本体；编辑态继续走每屏全屏窗。
+
+| 项 | 结果 |
+| --- | --- |
+| 稳定态拖动（第二次） | 28 帧；回调 p50=0.96ms，p95=2.15ms，max=2.23ms |
+| 首次拖动 | 30 帧；回调 p50=0.95ms，p95=12.98ms，max=32.22ms（创建光晕窗口 + 首次渲染，一次性预热） |
+| 设置页位置编辑 | 截图确认整屏网格与候选高亮同时显示（`samples/.j4-halo/evidence/halo-edit-grid.png`） |
+| 直接拖动视觉 | 网格只出现在被拖卡周围，边缘渐隐（`samples/.j4-halo/evidence/halo-drag-crop.png`） |
+
+首次拖动的 12.98ms 只出现在本次进程第一次拖动；后续拖动稳定在 2.15ms，低于 4ms 门槛。
+若后续把"首次拖动也纳入门槛"作为硬要求，需要在拖动开始前预创建 / 预显示光晕窗口，当前未做。
