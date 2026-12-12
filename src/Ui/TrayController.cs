@@ -102,8 +102,7 @@ internal sealed class TrayController : IDisposable
             Log.Warn($"运行期重新启用托盘失败: {reason}");
             HudDialog.ShowWarning(null, "镜潭一览 · 托盘不可用",
                 "托盘图标添加失败，程序仍在运行，但托盘入口没有出现。\n\n" +
-                reason + "\n\n可以按 " + _host.Settings.Hotkeys.OpenSettings + " 打开设置，或重新登录 Windows 后重试。",
-                _host.Settings.Style);
+                reason + "\n\n可以按 " + _host.Settings.Hotkeys.OpenSettings + " 打开设置，或重新登录 Windows 后重试。");
         }
         else if (!_tray.AddFailed)
         {

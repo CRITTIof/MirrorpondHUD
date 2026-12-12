@@ -29,6 +29,94 @@ public partial class App : Application
     /// <summary>P1-8：插件卸载探针由 App 持有，退出收尾时执行弱引用验证。</summary>
     CardPluginUnloadProbe _unloadProbe;
 
+    /// <summary>
+    /// C10：最近一次成功读到的设置，供应用级弹窗外观 provider 使用。
+    /// 配置加载之前为 null（此时弹窗走现代包兜底），加载之后即使控制器还没起来也能取到用户外观。
+    /// </summary>
+    Settings _dialogSettings;
+
+    /// <summary>配置还没加载时只提示一次，避免启动期多条提示重复刷日志。</summary>
+    bool _dialogStylePendingNoted;
+
+    /// <summary>
+    /// C10：把设置页外观包的调色板编译成弹窗样式，让无 owner 的弹窗（启动 / 托盘 / 卡片）与卡片、设置页同源。
+    /// 主按钮颜色取外观包的 PrimaryBg：现代亮＝#1D1D1F 黑按钮配白字、现代暗＝#3A3A3C 灰按钮，
+    /// 正好对上 docs/Prompt.md 需求 16 的“白底黑按钮 / 黑底灰按钮”；其它外观包沿用各自的信号色。
+    /// 取不到外观包时返回 null，由 HudDialog 回落中性黑白，并在日志里留下原因（绝不静默换色）。
+    /// </summary>
+    /// <param name="darkOverride">截图 / 自检用来固定明暗；null 时按设置里的设置页主题。</param>
+    internal static StyleSettings BuildDialogStyle(Settings settings, bool? darkOverride = null)
+    {
+        try
+        {
+            SettingsAppearancePack pack = SettingsAppearanceCatalog.Find(
+                settings?.Behavior?.SettingsAppearanceId ?? AppearanceCatalog.DefaultId);
+            SettingsAppearancePack canonical = SettingsAppearanceCatalog.Find(AppearanceCatalog.ModernId);
+            if (pack is null || canonical is null)
+            {
+                Log.Warn("弹窗外观看包：设置页外观包目录为空，本次回落中性黑白");
+                return null;
+            }
+
+            bool dark = darkOverride ?? (settings is not null && SettingsTheme.IsDark(settings.Behavior.SettingsTheme));
+            Dictionary<string, string> palette = dark ? pack.Dark : pack.Light;
+            Dictionary<string, string> fallback = dark ? canonical.Dark : canonical.Light;
+
+            return new StyleSettings
+            {
+                Background = PaletteColor(palette, fallback, "WindowBg", pack.Id),
+                Foreground = PaletteColor(palette, fallback, "TextPrimary", pack.Id),
+                // 与卡片主按钮同源：现代包亮/暗分别是黑/灰按钮，终末地是信号黄按钮。
+                Accent = PaletteColor(palette, fallback, "PrimaryBg", pack.Id),
+                Danger = PaletteColor(palette, fallback, "Danger", pack.Id),
+                Muted = PaletteColor(palette, fallback, "TextSecondary", pack.Id),
+                Border = PaletteColor(palette, fallback, "BorderSoft", pack.Id),
+                Panel = PaletteColor(palette, fallback, "PanelBg", pack.Id),
+                FontFamily = string.IsNullOrWhiteSpace(pack.FontFamily) ? "Microsoft YaHei UI" : pack.FontFamily,
+                // 弹窗表面始终不透明（见 HudDialog 文档）：透明会让卡片背后的图像干扰正文。
+                BackgroundOpacity = 1,
+                Acrylic = false,
+                GlassMode = "System",
+                CornerStyle = "Round"
+            };
+        }
+        catch (Exception ex)
+        {
+            Log.Warn("弹窗外观看包解析失败，本次回落中性黑白: " + ex.Message);
+            return null;
+        }
+    }
+
+    /// <summary>取调色板颜色：外观包缺键时按现代包同明暗值回退，并记下是哪一包缺了哪一键。</summary>
+    static string PaletteColor(Dictionary<string, string> palette, Dictionary<string, string> fallback,
+                              string key, string packId)
+    {
+        if (palette is not null && palette.TryGetValue(key, out string value) && !string.IsNullOrWhiteSpace(value))
+            return value;
+        if (fallback is not null && fallback.TryGetValue(key, out string modern) && !string.IsNullOrWhiteSpace(modern))
+        {
+            Log.Warn($"弹窗外观看包：{packId} 缺少调色板键 {key}，按现代包同明暗值回退");
+            return modern;
+        }
+        Log.Warn($"弹窗外观看包：{packId} 与现代包都缺少调色板键 {key}，交给主题令牌默认值");
+        return "";
+    }
+
+    /// <summary>
+    /// 应用级 provider 的实时取值：优先用控制器正在生效的设置（切换外观包后立刻生效），
+    /// 其次用最近一次读到的设置；两者都没有时返回现代包样式并只提示一次。
+    /// </summary>
+    StyleSettings CurrentDialogStyle()
+    {
+        Settings settings = _controller?.CurrentSettings ?? _dialogSettings;
+        if (settings is null && !_dialogStylePendingNoted)
+        {
+            _dialogStylePendingNoted = true;
+            Log.Info("弹窗外观看包：设置尚未加载，先按现代包亮色兜底（配置读完后自动跟随）");
+        }
+        return BuildDialogStyle(settings);
+    }
+
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
@@ -62,6 +150,10 @@ public partial class App : Application
             args.Handled = true;
             Shutdown(1);
         };
+
+        // C10：第一个弹窗（低完整性告警 / 启动失败）可能早于配置读取，必须先有应用级外观 provider，
+        // 否则这些提示会退化成与外观包无关的固定色。provider 只读当前设置，切包 / 改明暗后下一次弹窗即生效。
+        Resources[HudDialog.ThemeProviderKey] = new Func<StyleSettings>(CurrentDialogStyle);
 
         Log.Info($"App 启动  参数=[{string.Join(" ", e.Args)}]  版本={typeof(App).Assembly.GetName().Version}  日志={Log.FilePath}");
         Log.Info($"进程完整性级别: {ProcessIntegrity.Name}（{ProcessIntegrity.Level:X}）{(ProcessIntegrity.Level < 0 ? $"  查询失败: {ProcessIntegrity.LastErrorText}" : "")}");
@@ -162,14 +254,14 @@ public partial class App : Application
 
             // 运行时卡片插件已在启动早期加载（见 args 之后）。
             settings = ConfigStore.Load();
+            _dialogSettings = settings;
             Log.SetMinLevel(settings.Behavior.LogLevel);
             // P1-1：启动日志补全配置与插件上下文，出问题时日志自带现场。
             Log.Info($"配置已加载  文件={ConfigStore.Path}  schema={settings.SchemaVersion}/{Settings.CurrentSchemaVersion}  插件={_plugins.Count} 个");
             if (!string.IsNullOrEmpty(ConfigStore.LastLoadWarning))
             {
                 HudDialog.ShowWarning(null, "镜潭一览 · 设置文件需要处理",
-                    ConfigStore.LastLoadWarning + "\n\n配置位置：" + ConfigStore.Path,
-                    settings.Style);
+                    ConfigStore.LastLoadWarning + "\n\n配置位置：" + ConfigStore.Path);
             }
         }
         catch (Exception ex)

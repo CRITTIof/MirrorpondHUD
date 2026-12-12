@@ -1033,7 +1033,9 @@ public sealed class OverlayController : IDisposable
         UiLoadShed.Enter(DialogShedReason);
         try
         {
-            HudDialog.ShowWarning(owner, "MirrorpondHUD", message, SettingsEditorTheme.Create());
+            // C10：样式交给统一解析（窗口级 provider → 应用级 provider），持有可见设置窗时仍是设置页配色，
+            // owner 为空（设置读取失败 / 设置窗已隐藏）时跟随当前外观包，不再固定成中性白。
+            HudDialog.ShowWarning(owner, "MirrorpondHUD", message);
         }
         finally
         {
@@ -1101,7 +1103,7 @@ public sealed class OverlayController : IDisposable
                 _layout.EndDrag(null, null);
                 _settingsWindow?.SyncAnchor(_settings.Overlay.X, _settings.Overlay.Y, _settings.Overlay.Monitor);
                 if (save && !SaveSettings())
-                    HudDialog.ShowWarning(_settingsWindow, "布局保存失败", ConfigStore.LastSaveError ?? "请稍后重试。", SettingsEditorTheme.Create());
+                    HudDialog.ShowWarning(_settingsWindow, "布局保存失败", ConfigStore.LastSaveError ?? "请稍后重试。");
             }, ShowSettings);
             foreach (CardSlot slot in _cards)
             {
@@ -1116,7 +1118,7 @@ public sealed class OverlayController : IDisposable
         {
             _layoutEditor?.Dispose();
             Log.Error("打开布局编辑失败", ex);
-            HudDialog.ShowWarning(_settingsWindow, "布局编辑", ex.Message, SettingsEditorTheme.Create());
+            HudDialog.ShowWarning(_settingsWindow, "布局编辑", ex.Message);
             return false;
         }
     }

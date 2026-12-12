@@ -43,7 +43,8 @@ public enum HudDialogResult
 }
 
 /// <summary>
-/// 宿主与插件共用的自绘对话框：8 DIP 圆角，内部读取宿主主题，外部使用中性黑白样式。
+/// 宿主与插件共用的自绘对话框：8 DIP 圆角，外观跟随当前外观包（设置窗内取窗口主题，
+/// 无 owner 的启动 / 托盘 / 卡片提示取宿主注册的应用级外观），只在宿主未注册外观时回落中性黑白。
 /// 弹窗表面始终不透明，避免卡片的透明度和图片干扰正文。
 ///
 /// 用法：
@@ -60,13 +61,20 @@ public static class HudDialog
     public const double DefaultWidth = 480;
 
     /// <summary>
+    /// 外观 provider 的资源键：值必须是 <c>Func&lt;StyleSettings&gt;</c>。
+    /// 窗口级（设置窗）写在 Window.Resources，应用级由宿主写在 Application.Resources 并随外观包 / 明暗刷新。
+    /// 键集中在这里，避免宿主与 UiKit 各写一份字面量漂移。
+    /// </summary>
+    public const string ThemeProviderKey = "HudDialogStyleProvider";
+
+    /// <summary>
     /// 显示模态对话框并返回用户选择。owner 为 null（或不可见）时置顶居中于屏幕；
     /// 否则成为 owner 的模态子窗口，居中于 owner。
     /// </summary>
     /// <param name="okText">主行动文案；null 按按钮组合取默认（确定 / 是）。</param>
     /// <param name="cancelText">取消 / 否的文字；null 取默认（取消 / 否）。YesNoCancel 的“否”固定为“否”。</param>
     /// <param name="danger">内部危险确认使用主题危险色；外部仍使用黑色主按钮。</param>
-    /// <param name="dark">内部未传样式时的明暗回退；无可见 owner 的外部提示始终为中性白色。</param>
+    /// <param name="dark">只作为最后的中性兜底明暗；有外观包时由宿主 provider 决定，忽略此项。</param>
     /// <param name="showIcon">保留调用签名；弹窗不显示状态符号。</param>
     public static HudDialogResult Show(Window owner, string title, string message,
         HudDialogButtons buttons = HudDialogButtons.Ok,
@@ -817,8 +825,9 @@ internal static class HudDialogSurface
 }
 
 /// <summary>
-/// 内部弹窗解析宿主令牌；无宿主的外部弹窗使用独立的中性样式。
-/// 颜色集中由 StyleSettings / ThemeResolver 提供，应用主题不能污染外部提示。
+/// 解析弹窗颜色：窗口级 provider → 调用方显式样式 → 应用级 provider → 中性黑白兜底。
+/// 颜色集中由 StyleSettings / ThemeResolver 提供；只有真正取不到外观包时才走中性样式，
+/// 且兜底原因必须进日志（静默降级会让“弹窗没跟随外观”变成无从排查的现象）。
 /// </summary>
 internal sealed class HudDialogTheme
 {
@@ -840,20 +849,31 @@ internal sealed class HudDialogTheme
 
     internal static StyleSettings ForOwner(bool owned, StyleSettings style, bool dark, Window owner = null)
     {
-        if (!owned) return null;
-        // 设置页主动提供主题；普通卡片窗口仍按调用方的卡片令牌解析。
-        if (owner?.TryFindResource("HudDialogStyleProvider") is Func<StyleSettings> provider)
-            return provider() ?? style ?? DefaultStyle(dark);
-        return style ?? DefaultStyle(dark);
-    }
+        // C10：弹窗必须自动跟随外观包，owner 为 null（启动早期、托盘、卡片没有可见窗口）时同样如此。
+        // 原实现「没有可见 owner 就直接返回 null」会把调用方显式传入的样式一起丢掉，
+        // 于是启动失败 / 托盘提示永远落回固定中性色，切外观包和暗色模式都不生效。
+        //
+        // 只认窗口自己的 Resources：Window.TryFindResource 会一路摸到 Application.Resources，
+        // 那是应用级 provider，必须排在调用方显式样式之后，否则卡片自带的样式会被全局外观盖掉。
+        if (owned && owner is not null && owner.Resources.Contains(HudDialog.ThemeProviderKey))
+        {
+            if (owner.Resources[HudDialog.ThemeProviderKey] is Func<StyleSettings> windowProvider
+                && windowProvider() is StyleSettings windowStyle)
+                return windowStyle;
+        }
 
-    static StyleSettings DefaultStyle(bool dark) => new()
-    {
-        Background = dark ? "#141414" : "#FFFFFF",
-        Foreground = dark ? "#F5F5F0" : "#000000",
-        Accent = dark ? "#FFFA00" : "#000000",
-        FontFamily = "Microsoft YaHei UI"
-    };
+        if (style is not null) return style;
+
+        // 应用级 provider 由宿主在启动最早期注册；截图 / 自检等没有宿主的进程取不到，继续往下兜底。
+        if (Application.Current?.TryFindResource(HudDialog.ThemeProviderKey) is Func<StyleSettings> appProvider
+            && appProvider() is StyleSettings appStyle)
+            return appStyle;
+
+        Log.Warn($"对话框取不到外观样式，回落中性黑白：owner={(owned ? "可见" : "无")}，" +
+                 $"显式样式={(style is null ? "无" : "有")}，应用级 provider={(Application.Current is null ? "无 Application" : "未注册或返回空")}，" +
+                 $"中性兜底明暗={(dark ? "暗" : "亮")}");
+        return null;
+    }
 
     static StyleSettings NeutralStyle() => new()
     {
@@ -864,7 +884,7 @@ internal sealed class HudDialogTheme
 
     internal static HudDialogTheme Resolve(StyleSettings style, bool dark)
     {
-        // null 是外部样式的明确边界，dark 和全局资源都不能改变它。
+        // null 只可能是调用链最后的中性兜底（宿主未注册 provider），这个边界要能被断言认出来。
         bool neutral = style is null;
         StyleSettings s = style ?? NeutralStyle();
         ThemeTokens tokens = ThemeResolver.Resolve(s);

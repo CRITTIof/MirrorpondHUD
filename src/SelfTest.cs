@@ -245,6 +245,7 @@ internal static class SelfTest
         results.RenderOk = RunRenderContextChecks();
         results.SettingsProbeOk = RunSettingsProbeChecks();
         results.SettingsExperienceOk = SettingsWindow.ProbeExperience();
+        results.DialogAppearanceOk = RunDialogAppearanceChecks();
 
         // C-15：过去 24+ 个领域结果被压成 0/1，任何一个失败都只让退出码 +1；
         // 现在按领域累加，退出码等于失败领域数，并逐条输出 FAIL 行。
@@ -2885,6 +2886,130 @@ internal static class SelfTest
         }
     }
 
+    /// <summary>
+    /// C10：弹窗外观必须自动跟随外观包与明暗，调用点不需要逐个传样式。
+    /// 覆盖：现代亮 / 暗与终末地暗的调色板映射（含需求 16 的黑按钮 / 灰按钮）、
+    /// owner=null 时不丢显式样式、应用级 provider 在 owner=null 时生效、
+    /// 窗口级 provider 优先于显式样式、全都取不到时回落中性并可被 IsNeutral 识别。
+    /// </summary>
+    static bool RunDialogAppearanceChecks()
+    {
+        object previousProvider = null;
+        bool hadPreviousProvider = false;
+        try
+        {
+            // 宿主必须在第一个弹窗之前就注册 provider（早于配置读取）。
+            Application app = Application.Current;
+            bool registered = app?.TryFindResource(HudDialog.ThemeProviderKey) is Func<StyleSettings>;
+            // 配置还没读到时也要给出可读外观（现代包亮色），不能黑字黑底。
+            StyleSettings early = App.BuildDialogStyle(null);
+            // 立即模式（自检 / 截图）跑在 ConfigStore.Load 之前，此刻应用级 provider 走的就是
+            // 「设置尚未加载」分支：直接调用它，验证真实启动早期的取值而不是只测构造函数。
+            StyleSettings liveProvider = (app?.TryFindResource(HudDialog.ThemeProviderKey) as Func<StyleSettings>)?.Invoke();
+
+            // Settings.Behavior 默认 = 现代包 + 暗色，这里显式传明暗固定断言。
+            var modern = new Settings();
+            var endfield = new Settings();
+            endfield.Behavior.SettingsAppearanceId = "endfield";
+            StyleSettings modernLight = App.BuildDialogStyle(modern, darkOverride: false);
+            StyleSettings modernDark = App.BuildDialogStyle(modern, darkOverride: true);
+            StyleSettings endfieldLight = App.BuildDialogStyle(endfield, darkOverride: false);
+            StyleSettings endfieldDark = App.BuildDialogStyle(endfield, darkOverride: true);
+
+            bool paletteOk = modernLight is not null && modernDark is not null
+                             && endfieldLight is not null && endfieldDark is not null
+                             // 现代亮：白底 + 黑按钮（需求 16）。
+                             && modernLight.Background == "#FFFFFF" && modernLight.Foreground == "#1D1D1F"
+                             && modernLight.Accent == "#1D1D1F" && modernLight.Danger == "#D70015"
+                             && modernLight.Border == "#E5E5EA" && modernLight.Panel == "#F5F5F7"
+                             // 现代暗：黑底 + 灰按钮（需求 16）。
+                             && modernDark.Background == "#000000" && modernDark.Foreground == "#F5F5F7"
+                             && modernDark.Accent == "#3A3A3C" && modernDark.Danger == "#FF453A"
+                             && modernDark.Border == "#38383A" && modernDark.Panel == "#1C1C1E"
+                             // 终末地：黑底 + 信号黄按钮，危险色是自家的 #FF6B5E。
+                             && endfieldDark.Background == "#0A0C0D" && endfieldDark.Accent == "#F2E900"
+                             && endfieldDark.Danger == "#FF6B5E" && endfieldLight.Background == "#F2F2EC"
+                             && !string.IsNullOrEmpty(modernLight.FontFamily)
+                             && modernLight.FontFamily == modernDark.FontFamily;
+
+            HudDialogTheme lightTheme = HudDialogTheme.Resolve(modernLight, dark: false);
+            HudDialogTheme darkTheme = HudDialogTheme.Resolve(modernDark, dark: true);
+            bool themeOk = !lightTheme.IsNeutral && !darkTheme.IsNeutral
+                           && Hex(lightTheme.Surface) == "#FFFFFF" && Hex(lightTheme.AccentColor) == "#1D1D1F"
+                           && Hex(lightTheme.AccentInk) == "#FFFFFF" && Hex(lightTheme.DangerColor) == "#D70015"
+                           && Hex(darkTheme.Surface) == "#000000" && Hex(darkTheme.AccentColor) == "#3A3A3C"
+                           && Hex(darkTheme.AccentInk) == "#FFFFFF" && lightTheme.Font is not null;
+
+            // 1) 直接回归点：owner=null 时过去会把调用方的显式样式一起丢掉。
+            bool explicitKept = ReferenceEquals(HudDialogTheme.ForOwner(owned: false, modernLight, dark: false, null), modernLight);
+
+            // 2) 应用级 provider 接管 owner=null 的弹窗。
+            if (app is not null)
+            {
+                hadPreviousProvider = app.Resources.Contains(HudDialog.ThemeProviderKey);
+                previousProvider = hadPreviousProvider ? app.Resources[HudDialog.ThemeProviderKey] : null;
+                StyleSettings provided = endfieldLight;
+                app.Resources[HudDialog.ThemeProviderKey] = new Func<StyleSettings>(() => provided);
+            }
+            bool appProviderOk = app is null
+                || ReferenceEquals(HudDialogTheme.ForOwner(false, null, false, null), endfieldLight);
+
+            // 3) 设置窗这类窗口级 provider 优先于调用方显式样式。
+            bool windowOk = false;
+            var ownerWindow = new Window();
+            try
+            {
+                ownerWindow.Resources[HudDialog.ThemeProviderKey] = new Func<StyleSettings>(() => modernDark);
+                windowOk = ReferenceEquals(HudDialogTheme.ForOwner(true, modernLight, false, ownerWindow), modernDark);
+            }
+            finally
+            {
+                ownerWindow.Close();
+            }
+
+            // 4) 全链路都取不到时回落中性黑白，并且必须能被 IsNeutral 认出来（而不是静默换色）。
+            if (app is not null) app.Resources.Remove(HudDialog.ThemeProviderKey);
+            bool neutralOk = HudDialogTheme.ForOwner(false, null, false, null) is null
+                             && HudDialogTheme.Resolve(null, false).IsNeutral;
+
+            bool ok = registered && early is not null && early.Background == "#FFFFFF"
+                      && liveProvider is not null && liveProvider.Background == "#FFFFFF"
+                      && liveProvider.Accent == "#1D1D1F"
+                      && paletteOk && themeOk && explicitKept && appProviderOk && windowOk && neutralOk;
+
+            // 实测值进日志：报告里的数字必须是跑出来的，不能凭外观包源码抄。
+            Log.Info($"对话框外观实测  早期(设置未加载) 底={liveProvider?.Background} 按钮={liveProvider?.Accent} 字={liveProvider?.Foreground}  " +
+                     $"现代亮 底={modernLight?.Background} 按钮={modernLight?.Accent} 危险={modernLight?.Danger} 线={modernLight?.Border}  " +
+                     $"现代暗 底={modernDark?.Background} 按钮={modernDark?.Accent} 危险={modernDark?.Danger} 线={modernDark?.Border}  " +
+                     $"终末地暗 底={endfieldDark?.Background} 按钮={endfieldDark?.Accent} 危险={endfieldDark?.Danger}  " +
+                     $"解析 现代亮 surface={Hex(lightTheme.Surface)} 危险={Hex(lightTheme.DangerColor)} 中性={lightTheme.IsNeutral}");
+            if (!ok)
+            {
+                Log.Warn($"对话框外观自检失败详情：registered={registered} early={early?.Background ?? "null"} " +
+                         $"palette={paletteOk} theme={themeOk} explicit={explicitKept} appProvider={appProviderOk} " +
+                         $"window={windowOk} neutral={neutralOk}");
+            }
+            return ok;
+        }
+        catch (Exception ex)
+        {
+            Log.Error("对话框外观自检异常", ex);
+            return false;
+        }
+        finally
+        {
+            Application app = Application.Current;
+            if (app is not null)
+            {
+                if (hadPreviousProvider) app.Resources[HudDialog.ThemeProviderKey] = previousProvider;
+                else app.Resources.Remove(HudDialog.ThemeProviderKey);
+            }
+        }
+    }
+
+    /// <summary>颜色 → #RRGGBB，用于自检断言失败时能直接和外观包里的十六进制对照。</summary>
+    static string Hex(Color color) => $"#{color.R:X2}{color.G:X2}{color.B:X2}";
+
     /// <summary>集中输出逻辑自检结论；输出顺序与拆分前完全一致。</summary>
     static void ReportUnitChecks(StringBuilder sb, UnitCheckResults results)
     {
@@ -2929,6 +3054,8 @@ internal static class SelfTest
         Fix(sb, "Shell / 拖出", results.ShellOk ? "OK（图标缓存一致；空输入安全）" : "FAIL");
         Fix(sb, "设置窗探针", results.SettingsProbeOk
             ? "OK（--perf-settings 参数三态 / 立即模式识别 / 路径校验 / p50·p95·>20ms 统计与格式化；非 perf 模式零令牌）" : "FAIL");
+        Fix(sb, "对话框外观", results.DialogAppearanceOk
+            ? "OK（现代亮 白底/黑按钮 #1D1D1F、现代暗 黑底/灰按钮 #3A3A3C、终末地暗 #0A0C0D/#F2E900；owner=null 不再丢显式样式；窗口级优先；取不到才中性）" : "FAIL");
     }
 
     /// <summary>RunUnitChecks 的领域结果。每个领域失败各自计数，退出码 = 失败领域数（C-15）。</summary>
@@ -2968,6 +3095,7 @@ internal static class SelfTest
         public bool PluginSelfTestOk;
         public bool SettingsProbeOk;
         public bool SettingsExperienceOk;
+        public bool DialogAppearanceOk;
 
         /// <summary>报告文案用：领域名与结果一一对应，新增领域时只改这里一处。</summary>
         IEnumerable<KeyValuePair<string, bool>> Domains()
@@ -3006,6 +3134,7 @@ internal static class SelfTest
             yield return new KeyValuePair<string, bool>("插件自检", PluginSelfTestOk);
             yield return new KeyValuePair<string, bool>("设置窗探针", SettingsProbeOk);
             yield return new KeyValuePair<string, bool>("设置搜索与草稿撤销", SettingsExperienceOk);
+            yield return new KeyValuePair<string, bool>("对话框外观", DialogAppearanceOk);
         }
 
         /// <summary>失败领域数；退出码直接用它。</summary>

@@ -653,16 +653,19 @@ public static class Screenshots
             AppearanceStartup.Reapply(settings);
             SettingsAppearanceRuntime.Apply(SettingsAppearanceCatalog.Find(settings.Behavior.SettingsAppearanceId), dark, null);
             StyleSettings style = SettingsEditorTheme.Create();
+            // C10：前三格是「设置窗之外」的弹窗，它们实际走的是 App 注册的应用级外观 provider，
+            // 这里必须用同一份解析结果作样张；传 null 会画成固定中性白，暗色模式与外观包都验收不到。
+            StyleSettings dialogStyle = App.BuildDialogStyle(settings, dark);
 
             var column = new StackPanel { Width = HudDialog.DefaultWidth };
-            AddDialogSample(column, null, "文件中转站 · 收纳完成",
+            AddDialogSample(column, dialogStyle, "文件中转站 · 收纳完成",
                 "12 个文件已收纳到接收目录。\n文件保留 24 小时后自动清理。",
                 HudDialogButtons.Ok, HudDialogIcon.Info, dark);
-            AddDialogSample(column, null, "镜潭一览 · 托盘不可用",
+            AddDialogSample(column, dialogStyle, "镜潭一览 · 托盘不可用",
                 "托盘图标添加失败，程序仍在运行，但托盘入口没有出现。\n" +
                 "可以按 Ctrl+Alt+S 打开设置，或重新登录 Windows 后重试。",
                 HudDialogButtons.Ok, HudDialogIcon.Warning, dark);
-            AddDialogSample(column, null, "镜潭一览 · 启动失败",
+            AddDialogSample(column, dialogStyle, "镜潭一览 · 启动失败",
                 "启动失败：无法读取配置文件 settings.json。\n" +
                 "详细信息已写入日志：bin\\Release\\mirrorpond.log",
                 HudDialogButtons.Ok, HudDialogIcon.Error, dark);
