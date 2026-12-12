@@ -40,6 +40,7 @@ internal sealed class AppearanceBackgroundSection : SettingsSectionBase
     ComboBox _cornerStyle;
     AppearanceNumberRow _cornerRadius;
     TextBlock _cornerHint;
+    CardToggle _glassEdge;
 
     ComboBox _progressShape;
     ComboBox _ringShape;
@@ -166,6 +167,14 @@ internal sealed class AppearanceBackgroundSection : SettingsSectionBase
 
         _cornerRow = form.AddRow("角处理", cornerContent);
         _cornerRow.Margin = new Thickness(0, 0, 0, 10);
+
+        // C8 G0：不抓屏的玻璃边缘光。
+        _glassEdge = SettingsSectionControls.HostToggle("启用");
+        _glassEdge.ToolTip = "玻璃边缘的高光与内阴影。";
+        _glassEdge.Checked += (sender, e) => WriteGlassEdge();
+        _glassEdge.Unchecked += (sender, e) => WriteGlassEdge();
+        CardFormRow glassEdgeRow = form.AddRow("边缘光", _glassEdge);
+        glassEdgeRow.Margin = new Thickness(0, 0, 0, 10);
 
         // ==================== 进度条 / 圆环 ====================
 
@@ -331,6 +340,12 @@ internal sealed class AppearanceBackgroundSection : SettingsSectionBase
         var item = _stretch.SelectedItem as ComboBoxItem;
         string stretch = Settings.NormalizeStretch(item?.Tag as string);
         WriteStyle(style => style.ImageStretch = stretch, true);
+    }
+
+    void WriteGlassEdge()
+    {
+        if (_syncing) return;
+        WriteStyle(style => style.GlassEdge = _glassEdge.IsChecked == true, true);
     }
 
     void WriteCornerStyle()
@@ -515,6 +530,7 @@ internal sealed class AppearanceBackgroundSection : SettingsSectionBase
             _cornerStyle.SelectedIndex = string.Equals(style.CornerStyle, "Cut", StringComparison.OrdinalIgnoreCase)
                 ? 2 : string.Equals(style.CornerStyle, "Apple", StringComparison.OrdinalIgnoreCase) ? 1 : 0;
             _cornerRadius.SetValue(overlay?.CornerRadius ?? 0);
+            _glassEdge.IsChecked = style.GlassEdge;
             _progressShape.SelectedIndex = ShapeIndex(style.ProgressShape);
             _ringShape.SelectedIndex = ShapeIndex(style.RingShape);
             _edgeBar.IsChecked = style.EdgeBar;

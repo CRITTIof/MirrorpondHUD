@@ -56,6 +56,7 @@ public sealed class OverlaySurface : Border
     readonly ContourDecoration _contourLayer;
     readonly CardFrame _cardFrame;
     readonly Border _accentBar;
+    readonly GlassEdgeLayer _edgeLayer;
     string _cornerStyle = CardShapeGeometry.Round;
     double _shapeRadius = 10;
     bool _edgeBar;
@@ -157,6 +158,7 @@ public sealed class OverlaySurface : Border
             Opacity = 0,
             RenderTransform = new TranslateTransform()
         };
+        _edgeLayer = new GlassEdgeLayer();
         _accentBar = new Border
         {
             Width = 3,
@@ -205,6 +207,8 @@ public sealed class OverlaySurface : Border
         _root.Children.Add(_contourHost);
         _root.Children.Add(_loopLayer);
         _root.Children.Add(_loopBand);
+        // C8 G0：边缘光压在背景图/装饰之上、文字与内容之下，不挡交互。
+        _root.Children.Add(_edgeLayer);
         _root.Children.Add(_accentBar);
         _root.Children.Add(_canvas);
         _root.Children.Add(_particleLayer);
@@ -949,6 +953,7 @@ public sealed class OverlaySurface : Border
             ? Visibility.Visible : Visibility.Collapsed;
         _cardFrame.Configure(_cornerStyle, _shapeRadius, _edgeBar, _barSide,
                              GetBrush(style.Foreground, 0.22));
+        _edgeLayer.Apply(style.GlassEdge, _cornerStyle, _shapeRadius);
         UpdateCardShape();
         ApplyImage(style);
         ApplyDecoration(style, tokens);

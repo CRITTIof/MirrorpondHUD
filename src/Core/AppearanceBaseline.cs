@@ -23,6 +23,7 @@ public sealed class CardAppearance
     public string BracketStyle = "Default";
 
     public bool Acrylic = true;
+    public bool GlassEdge = true;
     public int BlurRadius = 18;
     public int BlurFps = 10;
     public string GlassMode = "DesktopFeed";
@@ -83,7 +84,7 @@ public static class AppearanceBaseline
     {
         "CornerStyle", "EdgeBar", "EdgeBarWidth", "EdgeBarColor", "EdgeBarWipe",
         "ScrollbarStyle", "BracketStyle",
-        "Acrylic", "BlurRadius", "BlurFps", "GlassMode", "GlassSource",
+        "Acrylic", "GlassEdge", "BlurRadius", "BlurFps", "GlassMode", "GlassSource",
         "BackgroundImage", "ImageOpacity", "ImageStretch",
         "Endfield"
     };

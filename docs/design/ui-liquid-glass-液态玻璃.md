@@ -1,4 +1,4 @@
-﻿# Apple Liquid Glass 调研与 MirrorpondHUD 应用建议
+# Apple Liquid Glass 调研与 MirrorpondHUD 应用建议
 
 > 目的：把 Apple 在 WWDC25 发布的 Liquid Glass 拆到**可实现的像素与参数**粒度，并判断它对这个「常驻、鼠标穿透、零第三方依赖」的 WPF HUD 意味着什么。
 >
@@ -14,7 +14,7 @@
 | 最高性价比的落地？ | **G0 边缘光玻璃**：1px 边缘渐变 + 顶部高光 + 底部内阴影 + 可读性 scrim。零抓屏、零新增 CPU、不影响截图。 |
 | 想要真折射？ | **G1 准液态玻璃**：只在 `DesktopFeed` 上做 CPU 边带折射。默认关闭，接受「卡片不进截图」，并设性能闸门。 |
 | 能不能用 GPU 着色器？ | 不能假设可用：本项目的叠层是分层窗口，仓库实测其渲染路径指向软件路径；PS 3.0 着色器在软件渲染下会被忽略，PS 2.0 会退化为软件着色。逐像素折射不适合把它当主路径。 |
-| 默认开吗？ | **不开**。保持现有观感；G0 也先默认关，截图验收后再决定是否随 `Acrylic` 默认开启。 |
+| 默认开吗？ | **G0 开、G1 关**。G0 零抓屏、不影响截图，I.7 spike 实测单卡新增 CPU 0–0.5%；0.86 不透明度下最坏对比度 8.80:1，已随现代外观包默认开启。现代包默认 0.45 不透明度在纯白壁纸上的最坏对比度另见 §7.1。G1 触发 kill criteria，保持默认关。 |
 | 最大风险？ | 可读性下降、截图/录屏丢卡片、CPU 随卡片数线性上升。 |
 
 一句话：**Liquid Glass 的核心不是「更高级的毛玻璃」，而是「边缘折射 + 镜面高光 + 自适应着色 + 功能层定位」。** 前两项可以低成本借，第三项要克制，第四项会直接改变本项目的信息层级——这一项比像素更重要。
@@ -375,7 +375,7 @@ Apple 的规范说「不要在内容层用 Liquid Glass」，而 HUD 卡片里�
 - 在 [`OverlaySurface`](../../src/Ui/OverlaySurface.cs#L50-L55) 的图层顺序里新增 `_edgeLayer`：`glass → tint → image → edge → canvas → content`。这样边缘光盖在背景图之上、文字之下，不会糊住文字；
 - `_edgeLayer.IsHitTestVisible = false`；`CornerRadius` 与卡片一致；
 - 所有画刷 `Freeze()`；不要每帧重建；
-- 新增 `Style.GlassEdge`（bool，默认 `false`）。先默认关，跑 `--screenshot-cards` 对比后再决定是否随 `Acrylic` 默认开；
+- 新增 `Style.GlassEdge`（bool，默认 `true`）。I.7 spike（1 卡 +0–0.5% 单核、2 卡最坏 +18.7% 属 G1）与 J4 截图对比后裁决：G0 随现代外观包默认开，终末地 / 罗德岛 / 武陵三个内置包显式关（保持各主题的硬边与纸片感），用户可在「背景 → 边缘光」单独开关；
 - `Settings.Normalize()` 不需要新数值钳制（bool 而已），但 `SelfTest` 可以加一条「`GlassEdge=false` 时边缘层不可见」的断言。
 
 **验收**：
@@ -431,7 +431,7 @@ BitmapSource.Create → OverlaySurface.SetGlass
 | [`GlassFeed.cs`](../../src/Ui/GlassFeed.cs#L525-L583) | `Render` 里增加 `margin`、调用 `ProcessBand`、输出裁剪 |
 | [`GlassRuntime.cs`](../../src/Ui/GlassRuntime.cs#L104-L163) | 把 `LiquidGlass` 参数传入 `GlassFeed.Configure`；状态里带 `Liquid` 标记 |
 | [`GlassRuntimeState.cs`](../../src/Ui/GlassRuntimeState.cs#L47-L71) | `Describe()` 追加「+ 液态透镜（实验）」；降级原因写进 `Reason` |
-| [`Settings.cs`](../../src/Contracts/Core/Settings.cs#L339-L366) | 新增字段与钳制；默认值保持关闭 |
+| [`Settings.cs`](../../src/Contracts/Core/Settings.cs#L339-L366) | 新增字段与钳制；`GlassEdge` 默认开，其余默认关 |
 | `SettingsWindow.Appearance.cs` / `.Load.cs` / `.Save.cs` | 实验区 UI；只在 `DesktopFeed` 下可见；写明截图代价 |
 | [`SelfTest.cs`](../../src/SelfTest.cs) | 纯函数断言 + 策略断言 |
 
@@ -452,7 +452,7 @@ BitmapSource.Create → OverlaySurface.SetGlass
 | `Specular` | 35（百分比） | 0–100 | 镜面高光强度 | 指数 24；左上主光 |
 | `Chromatic` | 15（百分比） | 0–50 | R/B 位移差 | 默认 <1px 可见差异；过头像廉价 RGB 分离 |
 | `AdaptiveTint` | 开 | 开/关 | 根据背景亮度/方差调 scrim | 只在明度上动手，不改色相 |
-| `GlassEdge` | 关（先） | 开/关 | G0 边缘光 | 与 G1 独立；G1 默认带 |
+| `GlassEdge` | 开 | 开/关 | G0 边缘光 | 与 G1 独立；设置页「背景 → 边缘光」可关 |
 | `BlurFps` | 10 | 8–12 | 刷新率 | G1 不要超过 15；帧率线性涨 CPU |
 
 **建议的 UI 暴露**：只给 3 个滑杆（折射强度、边缘高光、色散）+ 1 个开关（自适应着色），不要把 8 个参数全摊开。高级用户要调，改 `settings.json` 即可。
@@ -538,6 +538,21 @@ bin\Release\MirrorpondHUD.exe --perf 15 --visible
 | 电池/节能模式下的收益 | 常驻 HUD 的长期成本 | `GetSystemPowerStatus` + `--perf` 长跑；必要时加「仅插电」开关 |
 | 用户是否愿意用「截图里没有卡片」换真折射 | 产品取舍 | 设置页文案 + 用户反馈；默认关，不替用户决定 |
 | G0 的边缘光是否已经足够 | 决定是否值得做 G1 | 盲测截图；如果 G0 已能满足，G1 可以不做 |
+
+### 7.1 G0 在高透明度主题下的对比度（J4 实测补充）
+
+I.7 spike 的 8.80:1 是在 **0.86 背景不透明度**下测的。现代外观包自 m02790 起默认 `BackgroundOpacity=0.45`（用户要求「黑色、透明度高」），在**纯白壁纸**上按同一公式计算：
+
+| 场景 | 无 G0 | 有 G0 顶部高光 |
+| --- | --- | --- |
+| 黑底 0.45 + 白字 `#F5F5F7` | 3.07:1 | 2.50:1 |
+| 黑底 0.86 + 白字 | 14.29:1 | 9.12:1（spike 实测 8.80） |
+
+结论：
+
+- 高透明主题在纯白壁纸上的文字对比度**在 G0 之前就不足 4.5:1**；G0 把最坏值从 3.07 压到 2.50，是放大器不是根因。
+- 若要让 0.45 不透明度在纯白下也达到 4.5:1，需要把 `BackgroundOpacity` 抬到约 **0.65**（G0 关时约 0.56）；这属于主题取舍，不能由 G0 静默改。
+- 本实现按产品现状保留 0.45 默认，并在 REPORT 登记该限制；后续若做无障碍档位，优先加「文字卡最低 scrim」而不是削掉边缘光。
 
 ## 8. 参考资料
 

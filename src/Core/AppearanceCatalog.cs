@@ -157,6 +157,8 @@ public static class AppearanceCatalog
             "暖黑、纸白、信号黄、切角与边缘条；铭牌编号与分段进度保留。",
             "endfield", SettingsPagePacks.Endfield(), new CardAppearance
             {
+                // G0 边缘光是黑卡玻璃语汇；切角/边缘条主题保持无高光的硬边。
+                GlassEdge = false,
                 CornerStyle = "Round",
                 EdgeBarEnabled = true,
                 EdgeBarWidth = 3,
@@ -184,6 +186,7 @@ public static class AppearanceCatalog
             "arknights", SettingsPagePacks.Arknights(), new CardAppearance
             {
                 // 硬边观感来自主题里的小圆角（cardRadius 2），不是 45° 切角；切角是终末地 / 武陵的语汇。
+                GlassEdge = false,
                 CornerStyle = "Round",
                 Acrylic = false,
                 GlassMode = "System",
@@ -204,6 +207,7 @@ public static class AppearanceCatalog
             "wuling", SettingsPagePacks.Wuling(), new CardAppearance
             {
                 // 同上：纸片感来自 4px 小圆角，不用切角。
+                GlassEdge = false,
                 CornerStyle = "Round",
                 Acrylic = false,
                 GlassMode = "System",

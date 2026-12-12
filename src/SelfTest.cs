@@ -1517,6 +1517,7 @@ internal static class SelfTest
                    && string.Equals(swap.Style.ScrollbarStyle, "Default", StringComparison.Ordinal)
                    && string.Equals(swap.Style.BracketStyle, "Default", StringComparison.Ordinal)
                    && swap.Style.Acrylic
+                   && swap.Style.GlassEdge
                    && string.Equals(swap.Style.GlassMode, "DesktopFeed", StringComparison.Ordinal)
                    && swap.Style.BackgroundImage.Length == 0
                    && !swap.Style.Endfield.Meta
@@ -1552,12 +1553,13 @@ internal static class SelfTest
         replay.Style.CornerStyle = "Cut";
         replay.Style.EdgeBar = true;
         replay.Style.Acrylic = false;
+        replay.Style.GlassEdge = false;
         replay.Style.GlassMode = "System";
         replay.Style.BackgroundImage = "leak.png";
         replay.Cli.MaxWidth = 123;
         int replayed = AppearanceStartup.Reapply(replay).Count;
         Check(replayed > 0 && string.Equals(replay.Style.CornerStyle, "Apple", StringComparison.Ordinal)
-              && !replay.Style.EdgeBar && replay.Style.Acrylic
+              && !replay.Style.EdgeBar && replay.Style.Acrylic && replay.Style.GlassEdge
               && string.Equals(replay.Style.GlassMode, "DesktopFeed", StringComparison.Ordinal)
               && replay.Style.BackgroundImage.Length == 0
               && replay.Cli.MaxWidth == modern.CliSnapshot.MaxWidth,
@@ -1587,6 +1589,13 @@ internal static class SelfTest
               && Math.Abs(layout.Style.FixedWidth - 321) < 1e-9
               && layout.Style.ShowValidityMark,
             "切包把 CardAlign / FixedWidth / ShowValidityMark 覆盖了（不属任何一层）");
+
+        // C8 G0：边缘层必须真的能关掉，避免“开关写了但层还在画”。
+        var edgeLayer = new GlassEdgeLayer();
+        edgeLayer.Apply(false, "Apple", 22);
+        Check(edgeLayer.Visibility == Visibility.Collapsed, "GlassEdge=false 时边缘层仍然可见");
+        edgeLayer.Apply(true, "Cut", 22);
+        Check(edgeLayer.Visibility == Visibility.Visible, "GlassEdge=true 时边缘层没有显示");
 
         return ok;
     }

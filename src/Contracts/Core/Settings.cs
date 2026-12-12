@@ -1196,6 +1196,12 @@ public sealed class StyleSettings
     public bool Acrylic = true;
 
     /// <summary>
+    /// C8 G0 边缘光玻璃：1px 边缘渐变 + 顶部高光 + 底部内阴影。
+    /// 纯 WPF 绘制、不抓屏，默认开（spike：单卡新增 CPU 0–0.5%，最低对比度 8.80:1）。
+    /// </summary>
+    public bool GlassEdge = true;
+
+    /// <summary>
     /// 毛玻璃模糊强度（像素，按原始分辨率算；取样图缩到 1/2 后再按 1/2 半径模糊）。
     /// 兼容实现（截屏取样）与桌面取样共用这一个值；2.24.0 起由 v6 的 AcrylicBlur / GlassBlur 合并而来。
     /// </summary>

@@ -151,6 +151,7 @@ pack(id, schema, version)
 | 滚动条形态 | `cards.scrollbarStyle` | `Style.ScrollbarStyle` | `Default` | `Default` | `Default/Chat` | H | 是 | `Default` |
 | 括号形态 | `cards.bracketStyle` | `Style.BracketStyle` | `Default` | `Default` | `Default/Chat` | H | 是 | `Default` |
 | 毛玻璃开关 | `cards.material.acrylic` | `Style.Acrylic` | false | true | bool | H | 是 | true |
+| 玻璃边缘光 | `cards.material.glassEdge` | `Style.GlassEdge` | true | true | bool | H | 是 | true |
 | 模糊半径 | `cards.material.blurRadius` | `Style.BlurRadius` | 18 | 18 | 0–60 | H | 是 | 18 |
 | 模糊帧率 | `cards.material.blurFps` | `Style.BlurFps` | 10 | 10 | 2–30 | H | 是 | 10 |
 | 玻璃模式 | `cards.material.glassMode` | `Style.GlassMode` | `System` | `DesktopFeed` | `System/DesktopFeed/Compat` | H | 是 | `DesktopFeed` |
@@ -410,7 +411,7 @@ pack(id, schema, version)
 | `edgeBar.width/color/wipe` | 3 / `""` / false | 关掉但仍写全，切包后才不会残留 |
 | `scrollbarStyle` | `Default` | 中性细滚动条 |
 | `bracketStyle` | `Default` | 但七开关里 `cornerBrackets=false` 关闭角括号 |
-| `material` | true / 18 / 10 / `DesktopFeed` / `Auto` | 默认开启桌面取样毛玻璃；“高透”由 `backgroundOpacity` 与玻璃共同承担 |
+| `material` | true / true / 18 / 10 / `DesktopFeed` / `Auto` | 默认开启桌面取样毛玻璃与 G0 边缘光；“高透”由 `backgroundOpacity` 与玻璃共同承担 |
 | `backgroundImage` | `""` / 1.0 / `UniformToFill` | 无背景图 |
 | `endfield` | `shadow: true`、`buttons: true`、其余 5 项 `false`、`footerText: ""` | 逐项取值理由见下；**不能一把全 false**（§1.3 有消费） |
 
