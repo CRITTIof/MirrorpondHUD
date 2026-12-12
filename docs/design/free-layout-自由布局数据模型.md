@@ -14,11 +14,11 @@
 | D2 | **尺寸单位 = DIP**，唯一 owner 仍是 `CardSettings.WidthOverride/HeightOverride`（C23 既有字段），`CardPlacement` **不新增第二份尺寸字段**（消解 layout-model 风险 R8）。 |
 | D3 | **单向数据流**：`CardPlacement` 是唯一真值，窗口物理位置永远是"由 placement 导出"的；任何路径都不允许把窗口位置反算回 placement（除"首次播种"这一次性动作）。 |
 | D4 | **屏归属 = 卡片本体中心点**所在屏（含则取该屏，否则取中心距离最近屏）；`MonitorDevice` 是派生缓存，权威是中心点。尺寸按该屏 `ScaleX/ScaleY` 换算。 |
-| D5 | **首次进入自由布局保留当前视觉位置**：`Placement is null` 时用当前窗口物理矩形反算本体左上播种，**不吸附网格、不夹取**，视觉零位移。 |
+| D5 | **首次进入自由布局保留当前视觉位置**：`Placement is null` 时用当前窗口物理矩形反算本体左上播种，**不吸附网格、不夹取**，视觉零位移。冷启动例外：窗口尚未被布局摆好、都在同一锚点，此时按卡片显示顺序叠放播种（P1，见 §12.4）。 |
 | D6 | **切走再切回按 placement 重放**（不按当前视觉位置重新播种）；切走时 placement 原样保留、不清空。 |
 | D7 | **SchemaVersion 保持 8，不升版、不写迁移键**：全部新字段"缺失即默认"，`Placement=null` 即"未播种"。沿用 `ApplyDisplayModeMigration` 的免升版先例（layout-model §9.3）。 |
 | D8 | **网格吸附本体左上角到最近交点**；格宽 `step = WorkWidthPhysical / (Dense?160:80)`，格高 = 格宽（正方形），纵向格数由高度整除得到。 |
-| D9 | **最小间距 = 1 整格**，统一表达为"两卡本体各向外扩 1 格后不相交"，同时覆盖边贴边与角贴角；**只在新落位/新播种时校验，不追溯既有布局**（否则切密度会引发卡片乱飞）。 |
+| D9 | **最小间距 = 1 整格**：候选卡本体向外扩 1 格后不得与既有卡本体相交（净间距 ≥1 格）；角贴角同样被覆盖。**只在新落位/新播种时校验，不追溯既有布局**（否则切密度会引发卡片乱飞）。 |
 | D10 | **密度切换不迁移卡片**：placement 存物理 px，密度只改变网格与吸附步长；禁止任何"批量 SnapToGrid"补偿。 |
 | D11 | **边缘条在自由布局新增两个自动值** `AutoHorizontal`（自动（左右））/`AutoVertical`（自动（上下）），逐卡按"更近哪条屏边"解析；非 Free 布局下这两个值降级为 `Auto` 语义参与解析，但**不写回、不丢用户选择**。 |
 | D12 | 自由布局的拖动必须走**既有"位置编辑"事务**（`OverlayController.BeginLayoutEdit`）：取消时整体回滚所有 placement，确认时统一落盘。 |
@@ -779,23 +779,25 @@ internal static (int X, int Y) ClampIntoWorkArea(int x, int y, int w, int h, Scr
 - 每帧只做"容器 `Transform` 更新 + `InvalidateVisual`"，**绝不重建几何**；
 - 全屏 160 格 @4K：竖线 161 段、横线 ~91 段、交点 ~14.6k 个 → 单次构建约 1–2ms，之后常驻；若真机测得构建超 8ms，降级：只在 `k%5==0 && i%5==0` 的交点画点（记入 §11 O4）。
 
-### 8.4 跟随卡片：范围与平滑过渡参数
+### 8.4 跟随卡片：范围与过渡方式
 
-以卡片本体矩形为源，向外一圈渐隐：
+以卡片本体矩形为源，向外保留一圈网格：
 
 | 参数 | 值 | 说明 |
 | --- | --- | --- |
-| 内圈 `R0` | `1 * step`（1 格） | `d <= R0` 时 alpha=1 |
-| 外圈 `R1` | `3 * step` | `d >= R1` 时 alpha=0 |
-| 过渡曲线 | smoothstep | `alpha = 1 - smoothstep(R0, R1, d)` |
-| `d` | 点到本体矩形的**外边距**（内部为 0） | 与 `CanPlace` 同一套矩形距离，避免两套几何 |
+| 跟随范围 `R1` | `3 * step` | 本体外扩 3 格内显示网格，范围外不显示 |
+| 边界过渡 | 矩形硬裁剪 | 不做透明度渐变（见下方实测结论） |
+| `d` | 点到本体矩形的**外边距**（内部为 0） | 只在范围判断时使用，与 `CanPlace` 同一套矩形距离 |
 | 过渡时长 | 拖动中实时（无额外动画） | 整体显示/隐藏用 `CardMotion.LayoutDurationMs`（180ms）淡入淡出 |
 
 实现约束（决定 4ms 能否达标）：
 
-- 用**一个预建网格 DrawingGroup + 动态 `OpacityMask`**：mask 是"卡片轮廓 + 边缘渐变"的 `DrawingBrush`，卡片移动只更新 mask 内的 `TranslateTransform`；
-- **不要**在 `OnRender` 里按 alpha 过滤线段重建几何（每帧 O(交点) 重建，必然爆预算）；
-- 渐变 stop 位置由 `R0/R1` 换算成相对 drawing 的绝对位置，只在卡片尺寸变化时重算。
+- 静态网格与候选高亮分成 `GridCanvas` / `GridHighlightCanvas` 两层；拖动中只重画高亮层，不碰 4K 全屏几何；
+- 跟随用 `RectangleGeometry` 裁剪 `GridCanvas.Clip`，**不用全屏 `OpacityMask`**：4K 下给整块画布套径向遮罩会让 WPF 每帧重新合成整屏（实测帧间隔 57–110ms，回调 p95 一度到 5.70ms）；
+- 首次进入跟随只创建一次 `RectangleGeometry`，之后只改 `Rect`；**不要**在 `OnRender` 里按 alpha 过滤线段重建几何；
+- 线宽按屏缩放反算成物理 1px（`1 / ScaleX` DIP），150% 屏不会画成 1.5 DIP 的灰带。
+
+**与初版设计的偏差（P2，2026-12-12）**：初版要求 `R0=1 step`、`R1=3 step` 的 smoothstep 渐隐 + `OpacityMask`。实测渐变遮罩是 4K 拖动的主要瓶颈，改为 3 格范围硬裁剪；视觉上网格在卡片一周出现、范围外干净，满足 C6 b 的"跟随"语义，牺牲的是边缘的柔和渐隐。
 
 ### 8.5 密度切换
 
@@ -1014,3 +1016,13 @@ internal sealed class DragPerfSampler
 - CPU 未单独采样：只在拖动窗口内测了回调与帧间隔，没有取 `GetProcessTimes` 差值。
 - 跨屏拖动未做双屏实机：`FreeLayoutModel` 的单测覆盖跨屏换算与回收，但没有真实第二块屏。
 - 跟随态视觉只在 4K 150% 验证；100%/200%/300% 缩放未实测。
+
+### 12.4 复核修复（P1，2026-12-12 夜）
+
+交叉复核发现并修复「冷启动即在自由布局时 placement 不重放」：
+
+- 现象：全新进程、`LayoutMode=Free`、placement 全为 null 时，两张卡都落在锚点并重叠；显式 placement 时只有一张生效，另一张被迟到的 `ApplyPosition` 拉回锚点。
+- 根因：`OnSourceInitialized` / `DpiChanged` 触发的 `ApplyPosition` 无条件按 `Overlay.X/Y` 写锚点，时序上晚于 `FreeLayoutHost.ApplyAll` 的 `SetWindowPos`，把刚播种的 placement 覆盖。
+- 修复：`OverlayWindow.ShouldApplyAnchor(layoutMode)` 让 Free 下 `ApplyPosition` 与 `DpiChanged` 的锚点写入直接返回；冷启动播种改为等卡片显示后按 `PreviewPositionOf` 叠放（`SeedFromWindows(false, null) == false`），只有运行中从纵向 / 横向切到自由才按窗口实际位置播种；启动布局完成后 `OverlayController.PersistColdStartFreePlacements()` 把首次播种写盘一次。
+- 实测：显式 placement 两张卡分别落在 (75,75) 与 (603,459)；全新 Free 首次播种写盘后重启，两张卡位置逐像素一致；`--selftest` 增加 `ShouldApplyAnchor` 与 `SeedFromWindows` 断言，`FreeLayoutModelTests` 增加三例。
+- 同批复核修正：网格线宽按 `1/ScaleX` 反算物理 1px；§8.4 改为矩形 `Clip` 实现并以本节偏差说明为准；§11 D5/D9 措辞按实现校正；动效分级统计改为 M1 9 / M2 10 / M3 4 / NoNeed 3（另 4 条“—”）；`--perf-settings` 注释与页签期望改为 8。

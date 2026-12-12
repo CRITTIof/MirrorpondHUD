@@ -191,7 +191,9 @@ internal sealed class CardLayoutCoordinator
         // 不落盘，视觉零位移），之后每次布局只按 placement 重放；切走时不清空位置（设计 D6）。
         if (free)
         {
-            _freeHost.SeedFreeLayout(settings);
+            // 只有运行中从纵向 / 横向切到自由时，窗口位置才是上一轮布局的结果；冷启动
+            // （_lastLayoutMode 为空）必须按卡片显示顺序叠放播种，否则所有卡都记在锚点上（P1）。
+            _freeHost.SeedFreeLayout(settings, FreeLayoutHost.SeedFromWindows(wasFree, _lastLayoutMode));
             _freeHost.ApplyAll(settings, animate);
             if (!wasFree && _lastLayoutMode is not null)
                 Log.Info($"布局切换：{DescribeMode(_lastLayoutMode)}→自由，按记录位置恢复 {CountPlacements()} 张卡片");

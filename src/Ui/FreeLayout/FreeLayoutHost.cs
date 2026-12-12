@@ -29,15 +29,30 @@ internal sealed class FreeLayoutHost
 
     internal CardLayoutCoordinator Layout => _layout;
 
+    /// <summary>本次进程累计播种的张数；宿主启动结束后据此决定是否把播种结果写盘一次。</summary>
+    internal int SeededCount { get; private set; }
+
+    /// <summary>
+    /// 播种来源：只有「运行中从非自由切到自由」才按当前窗口位置播种（此时窗口已被上一轮布局
+    /// 摆好，视觉零位移）；冷启动（<paramref name="lastLayoutMode"/> 为空）与自由内部重排都按
+    /// 卡片显示顺序叠放，避免所有卡被记到同一个锚点（P1）。纯判定，便于自检覆盖。
+    /// </summary>
+    internal static bool SeedFromWindows(bool wasFree, string lastLayoutMode) =>
+        !wasFree && lastLayoutMode is not null;
+
     // ==================== 播种 ====================
 
     /// <summary>
     /// 首次进入自由布局（设计 D5 / §5.1）：按每张卡**当前窗口**的物理矩形记录本体位置。
-    /// 不吸附、不夹取、不落盘——视觉零位移，用户不该因为点了「自由布局」就看到卡片跳一下。
+    /// 不吸附、不夹取——视觉零位移，用户不该因为点了「自由布局」就看到卡片跳一下。
     /// 隐藏卡片没有有效窗口时用 <see cref="CardLayoutCoordinator.PreviewPositionOf"/> 的推算位置兜底。
+    /// <paramref name="fromCurrentWindows"/> 只给「运行中从纵向 / 横向切到自由」用：那时窗口已被
+    /// 上一轮布局摆好，按实际位置播种才是视觉零位移。冷启动时所有窗口还停在默认位置（P1：
+    /// 相同锚点），必须等卡片显示后按 <see cref="CardLayoutCoordinator.PreviewPositionOf"/> 逐张
+    /// 叠放播种，否则两张卡会记录成同一坐标。
     /// 幂等：已有 Placement 的卡片直接跳过；返回本次新播种的张数。
     /// </summary>
-    internal int SeedFreeLayout(Settings settings)
+    internal int SeedFreeLayout(Settings settings, bool fromCurrentWindows = true)
     {
         if (settings is null) return 0;
 
@@ -62,7 +77,7 @@ internal sealed class FreeLayoutHost
             int bodyX;
             int bodyY;
 
-            if (slot.Window is not null && slot.Shown
+            if (fromCurrentWindows && slot.Window is not null && slot.Shown
                 && slot.Window.TryGetPhysicalPosition(out int windowX, out int windowY))
             {
                 // D5：先按窗口左上角找起点屏，再用窗口中心（按起点屏 DPI 估算）确认归属，
@@ -77,6 +92,9 @@ internal sealed class FreeLayoutHost
             }
             else
             {
+                // 冷启动的卡片是逐张 Show 出来的：未显示的卡先不播种，等它显示后按 shown 顺序
+                // 取叠放位置，才能得到互相错开的坐标（P1 根因之一）。
+                if (!slot.Shown) continue;
                 screen = ScreenGeometry.Get(settings.Overlay.Monitor, settings.Overlay.MonitorDevice) ?? primary;
                 if (screen is null) continue;
                 Point preview = _layout.PreviewPositionOf(slot, settings);
@@ -93,7 +111,11 @@ internal sealed class FreeLayoutHost
             seeded++;
         }
 
-        if (seeded > 0) Log.Info($"自由布局：已为 {seeded} 张卡片记录当前位置（视觉零位移）");
+        if (seeded > 0)
+        {
+            SeededCount += seeded;
+            Log.Info($"自由布局：已为 {seeded} 张卡片记录当前位置（视觉零位移）");
+        }
         return seeded;
     }
 

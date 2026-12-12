@@ -198,11 +198,7 @@ public partial class OverlayWindow : Window
             // 那会把窗口拉回拖动前的旧锚点，表现为“到屏幕交界就跳一下 / 尺寸错”。
             // 拖动结束后由 Moved → Layout 按新屏 DPI 重新落位。
             ScreenGeometry.Invalidate();
-            if (!_dragging)
-            {
-                ApplyPosition();
-            }
-            else
+            if (_dragging)
             {
                 // 跨屏时 WPF 会按新的 DPI 自己挪一次窗口（用旧的 DIP 坐标算），
                 // 这里在它之后把窗口压回拖动目标，否则锚点会从窗口矩形反算成负数。
@@ -212,6 +208,10 @@ public partial class OverlayWindow : Window
                 {
                     if (_dragging) SetPhysicalPosition(targetX, targetY);
                 }), DispatcherPriority.Render);
+            }
+            else if (ShouldApplyAnchor(_settings?.Overlay?.LayoutMode))
+            {
+                ApplyPosition();
             }
             _glassRuntime.UpdateBackdrop();
         };
@@ -370,12 +370,22 @@ public partial class OverlayWindow : Window
     public void ApplyPosition() => ApplyPosition(false);
 
     /// <summary>
+    /// 自由布局下窗口位置由 <see cref="CardSettings.Placement"/> 接管，锚点只对纵向 / 横向布局生效。
+    /// 这是冷启动 P1 的修复点：<see cref="ApplyPosition"/> 会被 OnSourceInitialized 与迟到的
+    /// DpiChanged 调用，若在 Free 下继续写 Overlay.X/Y，会把刚播种好的 placement 覆盖成整叠锚点，
+    /// 表现为两张卡叠在一起（j3-verify P1）。
+    /// </summary>
+    internal static bool ShouldApplyAnchor(string layoutMode) =>
+        !string.Equals(Settings.NormalizeLayoutMode(layoutMode), Settings.LayoutModeFree, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
     /// 按当前 Dialog / Settings 摆窗口。animate=true 时走 180ms ease-out 的补位动画，
     /// 用于松手后的自动对齐翻边、显隐后的补位；启动 / 截图 / 拖动中一律 animate=false。
     /// </summary>
     public void ApplyPosition(bool animate)
     {
         if (!_handleReady) return;
+        if (!ShouldApplyAnchor(_settings?.Overlay?.LayoutMode)) return;
 
         // 显示 / 隐藏 / 补位已经在这张窗口上跑位置动画时，布局调度（窗口刚 Show 出来的
         // SizeChanged 就会触发一次）不能把窗口直接吸到目标位——那会把 160ms 呼出滑入

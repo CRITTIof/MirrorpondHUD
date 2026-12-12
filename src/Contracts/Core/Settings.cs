@@ -568,7 +568,7 @@ public sealed class Settings
     /// 边缘条位置解析（C5）：手选值直接生效；Auto 时跟随布局已解算好的结果——
     /// 纵向布局按水平对齐取左 / 右（Center 再按整叠中心落在哪半边），横向布局按垂直对齐取上 / 下。
     /// 只决定画在卡片的哪条边，不影响任何排列坐标，所以可以安全地在渲染层反复调用。
-    /// 自由布局暂按左边缘条（C6.1 会给出每卡方向）。
+    /// 自由布局未解析到每卡方向时按左边缘条兜底；正常路径由 placement.EdgeBarSide 覆盖。
     /// </summary>
     public static string ResolveEdgeBarSide(string configured, string layoutMode, string horizontalAnchor, string verticalAnchor, double cardCenterX, double workWidth)
     {

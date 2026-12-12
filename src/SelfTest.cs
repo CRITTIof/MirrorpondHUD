@@ -3074,7 +3074,17 @@ internal static class SelfTest
             bool idempotent = !FreeLayoutModel.ShouldReclaim(clampedX, clampedY, 320, 200, screen, out _);
             bool reclaimOk = offscreen && idempotent && clampedX == 1600 && clampedY == 300;
 
-            // 5) 环境：真实屏枚举必须至少一台且缩放可用（PerMonitorV2 下 ScaleX 缺省 1.0）。
+            // 5) P1：自由布局下迟到调用（OnSourceInitialized / DpiChanged）不得再写锚点；
+            //    冷启动必须按叠放播种，运行中从非自由切自由才按窗口实际位置播种。
+            bool anchorOk = OverlayWindow.ShouldApplyAnchor(Settings.LayoutModeVertical)
+                            && OverlayWindow.ShouldApplyAnchor(Settings.LayoutModeHorizontal)
+                            && !OverlayWindow.ShouldApplyAnchor(Settings.LayoutModeFree);
+            bool seedSourceOk = !FreeLayoutHost.SeedFromWindows(false, null)
+                                && FreeLayoutHost.SeedFromWindows(false, Settings.LayoutModeVertical)
+                                && FreeLayoutHost.SeedFromWindows(false, Settings.LayoutModeHorizontal)
+                                && !FreeLayoutHost.SeedFromWindows(true, Settings.LayoutModeFree);
+
+            // 6) 环境：真实屏枚举必须至少一台且缩放可用（PerMonitorV2 下 ScaleX 缺省 1.0）。
             IList<ScreenInfo> screens = ScreenGeometry.All;
             bool screensOk = screens.Count > 0;
             var names = new StringBuilder();
@@ -3086,10 +3096,10 @@ internal static class SelfTest
                 names.Append($"{real?.DeviceName} {real?.WorkWidth}x{real?.WorkHeight}@{real?.ScaleX:0.##}");
             }
 
-            bool ok = roundTripOk && snapOk && gapOk && reclaimOk && screensOk;
+            bool ok = roundTripOk && snapOk && gapOk && reclaimOk && anchorOk && seedSourceOk && screensOk;
             if (!ok)
             {
-                Log.Warn($"自由布局模型自检失败详情：往返={roundTripOk} 吸附={snapOk} 间距={gapOk} 回收={reclaimOk} 比较={screensOk}");
+                Log.Warn($"自由布局模型自检失败详情：往返={roundTripOk} 吸附={snapOk} 间距={gapOk} 回收={reclaimOk} 锚点={anchorOk} 播种来源={seedSourceOk} 比较={screensOk}");
             }
             Log.Info($"自由布局模型实测：屏={names}；吸附 step={metrics.Step:0.###} 列={metrics.Columns}；回收幂等={idempotent}");
             return ok;

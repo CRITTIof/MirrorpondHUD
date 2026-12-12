@@ -10,7 +10,7 @@
 | 项 | 结论 |
 | --- | --- |
 | 全仓颜色过渡 | **本次改动前为 0 处**：`rg ColorAnimation -g '*.cs' src` 只有 0 命中，`src/Ui/Theme.xaml` 同样 0。设计文档里的「200ms 快速（颜色/透明度）」令牌从未被使用过。 |
-| 动效构造密度 | `BeginAnimation / DoubleAnimation / ColorAnimation / RectAnimation / Storyboard / CompositionTarget.Rendering / DispatcherTimer` 共 **186 处 / 40 个文件**；前三名 `src/Ui/SettingsMotion.cs` 31、`src/Ui/OverlayWindow.xaml.cs` 15、`src/Ui/OverlaySurface.cs` 13。 |
+| 动效构造密度 | `BeginAnimation / DoubleAnimation / ColorAnimation / RectAnimation / Storyboard / CompositionTarget.Rendering / DispatcherTimer` 共 **187 处 / 40 个文件**；前三名 `src/Ui/SettingsMotion.cs` 31、`src/Ui/OverlayWindow.xaml.cs` 15、`src/Ui/OverlaySurface.cs` 13。 |
 | 能关掉的动效 | 本轮前有 **5 处独立动效完全不受任何开关控制**（Toast 淡入淡出、忙碌转圈、粒子收尾淡出、弹窗入场、进度条数值）；本轮 5 处全部接到既有闸门，**不新增第二套开关**。 |
 | 设置窗动效 | 本轮前只受「减少动效」+ 系统「显示动画」+ 截图静音控制，**没有自己的开关**（C15 缺口）；本轮新增「设置窗动效」（默认开）。 |
 | C14 实测 | 设置窗 5 次真实探针：切页 88.9% 帧 > 20ms（p50 中位 86.7ms、p95 275.7ms）、换肤 2/2 帧超 20ms、**滚动 / 展开折叠 / 拖动 0–10% 掉帧**。主因是分区惰性实化与整页重新 Measure/Arrange，不是动效本身。**切页 p50 明显高于 2026-11-21 基线 33.1ms（约 2.6 倍），不能判定无回归；本次只定位未修，C14 修复目标未达成。** |
@@ -29,7 +29,7 @@
 | S1 | `src/Ui/SettingsMotion.cs:292` `NavSelected` | 导航选中 140ms（Fill 0→0.78、竖条 X −3→0） | 无 | M1 | 已实现 | 减少动效 |
 | S2 | `src/Ui/SettingsMotion.cs:320` `NavHover` | 悬停只换叠层透明度（140ms） | 无 | — | 已实现 | 减少动效 |
 | S3 | `src/Ui/SettingsWindow.xaml.cs:291` `SlideIn` | 切页 4px / 60ms 位移 | 首次切页仍要整页重新 Measure/Arrange（C14 主因） | M1 | 已实现 | 减少动效 |
-| S4 | `src/Ui/SettingsSectionHost.cs:66` `AnimateSection` | 分区展开 120ms 淡入 + 6px 上浮 | 收起是硬切（不对称，但收起速度不会压帧） | M1 | 已实现 | 减少动效 |
+| S4 | `src/Ui/Settings/SettingsSectionHost.cs:74` `AnimateSectionBody` → `src/Ui/SettingsMotion.cs:250` `AnimateSection` | 分区展开 120ms 淡入 + 6px 上浮 | 收起是硬切（不对称，但收起速度不会压帧） | M1 | 已实现 | 减少动效 |
 | S5 | `src/UiKit/CardFormControls.cs:207` `CardToggle` | 勾选瞬时（套宿主 `SettingsControlStyles.CheckBox`） | 高频操作零反馈 | M2 | 中：控件不自绘、模板在 `src/Ui/Theme.xaml`（本轮写域外） | 无（主题样式） |
 | S6 | `src/UiKit/CardFormControls.cs:257` `CardSelect` | 下拉展开/关闭瞬时（模板 378–399） | 弹层「啪」地出现 | M2 | 中：模板触发器改动画，影响面大于设置页 | 无 |
 | S7 | `src/UiKit/CardFormControls.cs:456` `CardNumberInput` | 步进瞬时 | 数字跳变，缺少「变了一点」的提示 | M3 | 低 | 无 |

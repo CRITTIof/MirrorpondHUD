@@ -279,6 +279,7 @@ public sealed class OverlayController : IDisposable
         _overlayVisible = !minimized;
 
         RefreshVisibility();
+        PersistColdStartFreePlacements();
 
         if (minimized)
             _intro.Reset();
@@ -300,6 +301,24 @@ public sealed class OverlayController : IDisposable
         Log.Info($"启动完成（叠层可见={_overlayVisible}，全局热键={_settings.Hotkeys.ToggleOverlay}/{_settings.Hotkeys.OpenSettings}/{_settings.Hotkeys.ToggleLock}）");
 
         _tray?.ShowStartupBalloon();
+    }
+
+    /// <summary>
+    /// C6.2 / P1：冷启动即在自由布局时，第一次布局会给每张已显示卡片播种 placement。
+    /// 播种只改内存的话，下次重启仍按「当前窗口」重新播种；迟到的 ApplyPosition 一旦把窗口
+    /// 拉回锚点，两张卡就会记成同一坐标。这里在启动布局完成后补一次落盘，让位置真正稳定。
+    /// 预览路径（ApplyPreview）不会走到这里，草稿不会被写进用户配置。
+    /// </summary>
+    void PersistColdStartFreePlacements()
+    {
+        if (!Settings.IsFreeLayout(_settings.Overlay.LayoutMode)) return;
+        int seeded = _layout.FreeLayout.SeededCount;
+        if (seeded <= 0) return;
+
+        if (_settingsApplier.SaveSettings())
+            Log.Info($"自由布局冷启动播种 {seeded} 张卡片，位置已写入磁盘");
+        else
+            Log.Warn($"自由布局冷启动播种 {seeded} 张卡片，写入磁盘失败: {(ConfigStore.LastSaveError ?? "原因未知")}");
     }
 
     // ==================== 卡片 ====================

@@ -128,7 +128,7 @@ internal static class PerformanceProbe
 /// --perf-settings 立即模式探针（2026-11-21 设置窗卡顿重构报告 §7.2 批次 E / §8.2）。
 ///
 /// 目的：把「开窗 + 真实交互」的耗时变成可复跑数字。探针在真实设置窗上脚本化执行
-/// 切 5 页、滚动、展开/折叠、换肤、拖动，逐帧用 Stopwatch 计「动作起点 → Dispatcher
+/// 切全部页签、滚动、展开/折叠、换肤、拖动，逐帧用 Stopwatch 计「动作起点 → Dispatcher
 /// 的 Render 队列排空」，再按步骤统计 p50 / p95 / &gt;20ms 帧数；分段耗时由
 /// <see cref="SettingsPerf"/> 汇总（Load.cs 等宿主路径的埋点由 Lead 集成）。
 ///
@@ -413,13 +413,13 @@ internal static class SettingsProbe
 
     /// <summary>
     /// 脚本化交互。顺序与 §8.2 的复测口径一一对应：
-    /// 切 5 页（同时每页展开/折叠一组）→ 在外观页滚动 → 明暗换肤往返 → 拖动 3 根滑块。
+    /// 切全部页签（同时每页展开/折叠一组）→ 在外观页滚动 → 明暗换肤往返 → 拖动 3 根滑块。
     /// </summary>
     static void RunInteractions(SettingsWindow window)
     {
         int pages = window.NavList is null ? 0 : window.NavList.Items.Count;
-        if (pages < 6)
-            Log.Warn($"--perf-settings 设置页只有 {pages} 个页签（期望 6），切页样本偏少");
+        if (pages < 8)
+            Log.Warn($"--perf-settings 设置页只有 {pages} 个页签（期望 8），切页样本偏少");
 
         // --- 切页 + 每页一组展开/折叠（报告要求 5 组） ---
         int groups = 0;

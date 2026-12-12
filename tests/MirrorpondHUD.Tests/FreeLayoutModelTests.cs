@@ -497,4 +497,31 @@ public sealed class FreeLayoutModelTests
         resolved = FreeLayoutModel.ResolveCardScreen(placement, 320, 200, screens, MainScreen());
         Assert.Same(screens[0], resolved.Screen);
     }
+
+    // ==================== P1：自由布局不得被迟到锚点覆盖 ====================
+
+    [Theory]
+    [InlineData(Settings.LayoutModeVertical)]
+    [InlineData(Settings.LayoutModeHorizontal)]
+    public void AnchorAppliesOutsideFreeLayout(string mode) =>
+        Assert.True(OverlayWindow.ShouldApplyAnchor(mode));
+
+    [Fact]
+    public void AnchorDoesNotApplyInFreeLayout()
+    {
+        Assert.False(OverlayWindow.ShouldApplyAnchor(Settings.LayoutModeFree));
+        // 空值按默认纵向处理，启动早期必须仍能写锚点。
+        Assert.True(OverlayWindow.ShouldApplyAnchor(null));
+    }
+
+    [Fact]
+    public void ColdStartSeedsByStackInsteadOfWindowPositions()
+    {
+        // 冷启动（上一轮模式为空）与自由内部重排都按叠放播种。
+        Assert.False(FreeLayoutHost.SeedFromWindows(false, null));
+        Assert.False(FreeLayoutHost.SeedFromWindows(true, Settings.LayoutModeFree));
+        // 运行中从纵向 / 横向切到自由，窗口位置才是上一轮布局结果。
+        Assert.True(FreeLayoutHost.SeedFromWindows(false, Settings.LayoutModeVertical));
+        Assert.True(FreeLayoutHost.SeedFromWindows(false, Settings.LayoutModeHorizontal));
+    }
 }

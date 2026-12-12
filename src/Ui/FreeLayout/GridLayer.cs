@@ -190,6 +190,8 @@ internal sealed class GridLayerWindow : Window
         _lineColor = ThemeResolver.WithAlpha(tokens.Muted, 1.0);
         _highlightColor = ThemeResolver.WithAlpha(tokens.Accent, 0.9);
         _canvas.ActiveColor = _lineColor;
+        // 设计 §8.3：线宽固定 1 物理 px，不能在 150% 屏画成 1.5 DIP 的灰带。
+        _canvas.LineThicknessDip = 1.0 / scaleX;
         _highlightCanvas.ActiveColor = _lineColor;
         _highlightCanvas.DangerColor = ThemeResolver.WithAlpha(tokens.Danger, 0.9);
 
@@ -328,6 +330,9 @@ internal sealed class GridCanvas : FrameworkElement
 
     internal Color ActiveColor;
 
+    /// <summary>网格线宽（DIP）。由屏缩放反算，保证物理像素恒为 1。</summary>
+    internal double LineThicknessDip = 1.0;
+
     internal void SetGeometry(Geometry lines, Geometry dots)
     {
         _lines = lines;
@@ -343,7 +348,7 @@ internal sealed class GridCanvas : FrameworkElement
         {
             var lineBrush = new SolidColorBrush(Color.FromArgb(255, ActiveColor.R, ActiveColor.G, ActiveColor.B));
             lineBrush.Freeze();
-            _linePen = new Pen(lineBrush, 1.0);
+            _linePen = new Pen(lineBrush, Math.Max(0.4, LineThicknessDip));
             _linePen.Freeze();
             var dotBrush = new SolidColorBrush(Color.FromArgb(200, ActiveColor.R, ActiveColor.G, ActiveColor.B));
             dotBrush.Freeze();
