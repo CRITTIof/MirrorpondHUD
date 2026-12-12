@@ -125,7 +125,13 @@ internal sealed class SettingsApplier
             Locked = source.Locked,
             DisplayMode = source.DisplayMode,
             CornerRadius = source.CornerRadius,
-            Shadow = source.Shadow
+            Shadow = source.Shadow,
+            // C3/C23：布局三字段与「全部使用全局设定」也必须跟着拷贝——卡片窗口从这份副本
+            // 读布局模式决定排布、读开关决定是否套用每卡覆盖尺寸，漏拷会静默回落默认值。
+            LayoutMode = source.LayoutMode,
+            HorizontalAnchor = source.HorizontalAnchor,
+            VerticalAnchor = source.VerticalAnchor,
+            UseGlobalGeometry = source.UseGlobalGeometry
         };
     }
 
@@ -182,6 +188,15 @@ internal sealed class SettingsApplier
             CardSourceState.ShowValidityMark = settings.Style.ShowValidityMark;
 
             SyncCards(summoned);
+
+            // C23：把每卡尺寸开关与配置注入窗口。窗口只读引用，写回统一走 Moved → OnCardMoved。
+            foreach (CardSlot slot in _host.Cards)
+            {
+                if (slot.Window is null) continue;
+                slot.Window.CardConfig = slot.Config;
+                slot.Window.ResizeEnabled = !settings.Overlay.UseGlobalGeometry;
+                slot.Window.ApplyCardSize();
+            }
         }
         catch (Exception ex)
         {
@@ -270,6 +285,36 @@ internal sealed class SettingsApplier
 
         cards.Clear();
         foreach (CardSlot slot in next) cards.Add(slot);
+    }
+
+    /// <summary>
+    /// C23：把一次拖边结果写回该卡的覆盖字段。只改尺寸，不动锚点 / 间距 / 顺序；
+    /// 全局设定重新打开时覆盖值保留在树里但不生效（与 C6.1 的字段双源缺口 R8 隔离）。
+    /// </summary>
+    void CommitCardResize(CardSlot slot, double width, double height, bool persist)
+    {
+        Settings settings = _host.Settings;
+        if (settings.Overlay.UseGlobalGeometry)
+        {
+            // 开关在拖动过程中被打开：本次手势作废，窗口回到全局尺寸。
+            slot.Window.ApplyCardSize();
+            Log.Debug($"全局尺寸设定已开启，忽略本轮尺寸调整（{slot.Config?.Name}）");
+            return;
+        }
+
+        if (width > 0) slot.Config.WidthOverride = Math.Round(width, 1);
+        if (height > 0) slot.Config.HeightOverride = Math.Round(height, 1);
+        Settings.NormalizeCardGeometry(slot.Config);
+        slot.Window.CardConfig = slot.Config;
+        slot.Window.ApplyCardSize();
+        _render.RefreshSlot(slot, slot.Config);
+        _layout.Layout();
+
+        if (persist && !SaveSettings())
+            Log.Warn($"卡片尺寸已生效但写入磁盘失败: {ConfigStore.LastSaveError}");
+
+        Log.Info($"卡片尺寸覆盖：{slot.Config.Name} = {slot.Config.WidthOverride:0.#}x{slot.Config.HeightOverride:0.#} DIP"
+                 + $"（全局设定=关闭）");
     }
 
     public void ApplyAnchor(double x, double y, int monitor)
@@ -451,6 +496,14 @@ internal sealed class SettingsApplier
         _dragStartPhys.Clear();
 
         Settings settings = _host.Settings;
+
+        // C23：尺寸手势走同一条 Moved 通道，但语义是「改这张卡的大小」而不是「移动整叠」。
+        // 必须在位置反算之前分流，否则一次拖边会把锚点也改掉。
+        if (slot.Window is not null && slot.Window.ConsumeResize(out double resizeWidth, out double resizeHeight))
+        {
+            CommitCardResize(slot, resizeWidth, resizeHeight, persist);
+            return;
+        }
 
         // 落点是物理像素；锚点是「目标工作区左上角起的 DIP」，按目标屏 DPI 反算。
         // 被拖的不一定是第一张卡，先扣掉它在叠层里的对齐 / 间距偏移。

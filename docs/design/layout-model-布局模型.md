@@ -746,8 +746,15 @@ string ResolveEdgeBarSide(string configured, string mode, string hAnchor, string
 | --- | --- | --- |
 | 进入编辑位置（`BeginLayoutEdit`） | `OverlayController`（已有） | 布局挂起（`_suspended=true`），不重排 |
 | 拖卡片本体 | `OverlayController` | 布局在松手时反算锚点（`SnapEditingStack`，已有） |
-| 拖卡片边缘改尺寸 | C23 | 布局在松手时调用 `EffectiveCardSize` 取新尺寸重排；尺寸值写 `SizeOverride` |
-| 尺寸写回 | C23 | 走 `context.Changed`（不是 `AppearanceChanged`） |
+| 拖卡片边缘改尺寸 | C23 | `OverlayWindow.TryBeginResize/PollResize` 只在 `_layoutEditing && ResizeEnabled` 时接管；松手 `FinishResize` → `Moved` → `SettingsApplier.OnCardMoved` 先 `ConsumeResize` 再写覆盖值、重排、保存 |
+| 尺寸写回 | C23 | 写 `CardSettings.WidthOverride/HeightOverride` 后走 `context.Changed`（不是 `AppearanceChanged`），再 `RefreshSlot` + `Layout()` |
+
+实现补充（task-19 落地）：
+
+- 命中区只在右边与下边各 12 DIP，右下角双轴；悬停光标 `SizeWE/SizeNS/SizeNWSE`。
+- 预览期直接改 `Surface.Width/Height`（布局挂起），松手才归一化写回；变化小于 0.5 DIP 视为点击，回 `ApplyCardSize` 不产生覆盖。
+- 「全部使用全局设定」关闭后，`ResizeEnabled` 才为 true（由 `CardLayoutCoordinator.CommitSlot` 与 `SettingsApplier` 注入），所以全局模式拖边缘不会改到单卡尺寸。
+- 卡片窗口宽高读取改为 `ActualWidth - (Surface.Margin.Left + Surface.Margin.Right)`：投影留白随外观包在 10 / 14 DIP 间变化，写死 20 会让同尺寸卡片在不同包下差 8 DIP。
 
 约束：`Overlay.Locked = true`（鼠标穿透）时卡片不可交互，C23 的拖边缘必须先在设置里关闭穿透或走「编辑位置」入口（现状 `BeginLayoutEdit` 已有该语义），本设计不改变这条。
 
@@ -902,8 +909,11 @@ public sealed class CardPlacement
 | G3 | 表面层解析「自动（上下）」时用卡片自身中心估算 `Top/Bottom`，拿不到布局层的真解算 | 边缘条在极少数临界位置可能与排列解算差一档（配色/几何不受影响） | 扩 `SetResolvedCardAlignment` 通道传两轴，或让布局层直接下发边缘条方向 |
 | G4 | 多显示器 / 混合 DPI 只有公式与单屏验证 | 单屏 3840×2160@150% 实测正常；双屏与 100%/200% 混合未真机验证（R7） | 需真机双屏验收 |
 | G5 | 内置截图模式无法呈现横向/纵向居中布局 | `--screenshot-cards` 自建垂直 `StackPanel`（`src/Ui/Screenshots.cs:119-266`），`--screenshot` 只画单卡，均不经过 `CardLayoutCoordinator`；本次另用临时脚本启动真实叠层并抓物理屏幕留档（见 16.4），未扩展截图模式本身 | 若需长期留档能力，另开任务给截图模式加「按当前 `LayoutMode` 排列」 |
-| G6 | C23（每卡尺寸编辑 / 全部使用全局设定）未做 | 本任务只保证布局取尺寸走 `BodyHeight`/全局 `FixedWidth` 的现等价路径 | 归 C23 |
+| G6 | ~~C23 未做~~ → 已由 task-19 落地（见 16.5），不再是缺口 | — | — |
 | G7 | C6.1 自由栅格未做 | 自由模式无自动排列 | 归 C6.1 |
+| G8 | 拖边缘改尺寸没有 CLI 截图能力 | `--screenshot-*` 不进入「编辑位置」态，无法留档拖边过程；只能用运行期矩形枚举自证（16.5） | 若要长期留档，另开任务给截图模式加 resize 演示 |
+| G9 | 尺寸覆盖不做内容重排，只改窗口与画布宽高 | 富内容（Markdown 长文、媒体）在覆盖高度内可能被裁切 | 属卡片渲染管线，非布局层职责 |
+| G10 | 取消「编辑位置」只回滚预览尺寸，不还原已松手落盘的覆盖值 | 已保存的单卡尺寸需要再拖一次或删除覆盖字段 | 是否需要「本次编辑事务回滚」由 C23 后续定 |
 
 ### 16.4 验证记录（持 `samples/.j2-tools/build-lock.ps1` 串行）
 
@@ -915,7 +925,24 @@ public sealed class CardPlacement
   - `--screenshot-cards`：纵向默认布局与改动前逐像素观感一致（等价性的人工对照）。
   - `--screenshot-dialog`：对话框外观不受影响。
   - 横向运行期：临时把 `Overlay` 设为 `Horizontal` / `Left` / `Middle`、`X=220`、`Y=200`，启动真实叠层；DPI-aware 枚举两张卡窗口矩形为 `(330,978)-(930,1211)` 与 `(918,908)-(1650,1282)`（物理像素，150%），并抓取 3840×2160 物理屏幕 `bin/Release/shots-j2-w3/horizontal-physical.png`。两卡左右并排、整行垂直居中，验证“垂直对齐 = 居中”生效。验证后 `settings.json` 已还原为原 `X/Y` 并删除测试用布局字段。
-- `dotnet format --verify-no-changes --include <本任务改动文件>`：通过。整仓 `dotnet format --verify-no-changes` 仍会报 8 个 `HEAD` 上未改动的文件 `ENDOFLINE`（`src/Core/AppearanceBaseline.cs`、`AppearanceCatalog.cs`、`AppearanceStartup.cs`、`SettingsAppearanceCatalog.cs`、`SettingsPagePacks.cs`、`src/Ui/AddCardDialog.cs`、`AddCardDialogPanel.cs`、`src/Ui/SettingsTheme.cs`），属于基线遗留，未一并格式化。
+- `dotnet format --verify-no-changes --include <本任务改动文件>`：通过。收口时把 8 个由脚本新建、工作树仍为 LF 的文件（`src/Core/AppearanceBaseline.cs`、`AppearanceCatalog.cs`、`AppearanceStartup.cs`、`SettingsAppearanceCatalog.cs`、`SettingsPagePacks.cs`、`src/Ui/AddCardDialog.cs`、`AddCardDialogPanel.cs`、`src/Ui/SettingsTheme.cs`）按 `.gitattributes` 规范为 CRLF；索引内容不变，现整仓 format 通过。
+
+### 16.5 task-19 增量（C23 每卡尺寸 + C5 方向）
+
+落地文件：`src/Contracts/Core/Settings.cs`（`OverlaySettings.UseGlobalGeometry`、`CardSettings.WidthOverride/HeightOverride`、`NormalizeCardGeometry`、`EffectiveCardSize`）、`src/Ui/OverlayWindow.xaml.cs`（resize 手势 + `ApplyCardSize` + 投影留白读取）、`src/Ui/OverlaySurface.cs`（`ApplyCardWidth`）、`src/Ui/SettingsApplier.cs`（`CommitCardResize`）、`src/Ui/CardLayoutCoordinator.cs`（`CommitSlot` 注入每卡尺寸）、`src/Ui/Settings/Sections/AppearanceLayoutSection.cs`（「全局尺寸 / 全部使用全局设定」）、`src/Ui/Settings/Sections/AppearanceBackgroundSection.cs`（C5「方向」行）。
+
+运行期自证（100% 缩放，投影留白 14 DIP/边；`UseGlobalGeometry=false` + 数据卡 `500×200`）：
+
+| 开关 | 卡片窗口 rect（物理像素） | 结论 |
+| --- | --- | --- |
+| 关闭（应用覆盖） | `(1841,111) 528×228` | 500+28 × 200+28，覆盖值生效 |
+| 开启（忽略覆盖） | `(1841,111) 400×155` | 回到内容自适应，开关反向也可验证 |
+
+- `dotnet build -c Release`：0 警告 0 错误；`--selftest --isolated`：退出码 0。
+- `tests/TestRunner`：收口时 passed=310 / failed=0 / skipped=0；先前两个 `DialogThemeTests` 失败已由 j2-dialog 的 C10 修正，新增尺寸断言全绿。
+- 设置页截图：`j2-c23-settings-tab1.png`（布局分区：布局方式/水平对齐/垂直对齐/全局尺寸）、`j2-c5-edgebar-tab1-bottom.png`（终末地包开启边缘条后出现「方向 = 跟随布局」）。
+- 遗留偏差：`bin/Release/settings.json` 在多轮脚本中被临时改过，验证后已还原为 `AppearanceId=modern`、`EdgeBar=false`、`UseGlobalGeometry=true`，且删除两张卡的覆盖键（原文件本就无这些键）。
+- 修过的隐性 bug：`SettingsApplier.CopyOverlay` 逐字段拷贝 `OverlaySettings` 时漏了新字段，导致卡片窗口读不到 `UseGlobalGeometry` 而静默回落 `true`（新增 Overlay 字段必须同步此处，已补注释提醒）。
 
 ## 附录 A：常量与字段速查
 

@@ -1841,9 +1841,29 @@ internal static class SelfTest
                            && Math.Abs(CardLayoutCoordinator.ClampCardLeftInRow(200, 1, rowLeft) - 200) < 0.01
                            && Math.Abs(CardLayoutCoordinator.ClampCardLeftInRow(900, 1, rowLeft) - 440) < 0.01;
 
+            // 12) C23 每卡尺寸：全局开关优先，覆盖值把实测尺寸顶掉；归一化把越界值夹回可用区间。
+            var sized = new CardSettings { WidthOverride = 500, HeightOverride = 200 };
+            Settings.EffectiveCardSize(sized, new StyleSettings { FixedWidth = 320 }, true, 300, 100,
+                                        out double globalWidth, out double globalHeight);
+            Settings.EffectiveCardSize(sized, new StyleSettings { FixedWidth = 320 }, false, 300, 100,
+                                        out double overrideWidth, out double overrideHeight);
+            Settings.EffectiveCardSize(new CardSettings(), new StyleSettings { FixedWidth = 320 }, false, 0, 0,
+                                        out double fallbackWidth, out _);
+            var clamped = new CardSettings { WidthOverride = 5000, HeightOverride = -8 };
+            Settings.NormalizeCardGeometry(clamped);
+            bool sizeOk = Math.Abs(globalWidth - 300) < 0.01
+                       && Math.Abs(globalHeight - 100) < 0.01
+                       && Math.Abs(overrideWidth - 500) < 0.01
+                       && Math.Abs(overrideHeight - 200) < 0.01
+                       && Math.Abs(fallbackWidth - 320) < 0.01
+                       && Math.Abs(clamped.WidthOverride - 4000) < 0.01
+                       && Math.Abs(clamped.HeightOverride) < 0.01
+                       && new OverlaySettings().UseGlobalGeometry;
+
             layoutOk = measured && legalDrops && bottomOk && topOk && overflowOk && singleOk
                        && horizontalOk && dpiOk && convergeOk && captureSafe && applyOk
-                       && normalizeOk && combinationOk && edgeSideOk && rowOk && squeezeOk && rowClampOk;
+                       && normalizeOk && combinationOk && edgeSideOk && rowOk && squeezeOk && rowClampOk
+                       && sizeOk;
         }
         catch (Exception ex)
         {

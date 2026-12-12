@@ -145,6 +145,9 @@ public sealed class Settings
         ApplyLayoutCombination(Overlay);
         Style.EdgeBarSide = NormalizeEdgeBarSide(Style.EdgeBarSide);
 
+        // C23：每卡覆盖值在加载路径上夹取，手改 JSON 写坏时不会把卡片撑到屏幕外。
+        for (int i = 0; i < Cards.Count; i++) NormalizeCardGeometry(Cards[i]);
+
         Data.KeyHistoryCount = (int)Clamp(Data.KeyHistoryCount, 1, 64);
         Data.MaxKeyChars = (int)Clamp(Data.MaxKeyChars, 4, 200);
         Data.RepeatThreshold = (int)Clamp(Data.RepeatThreshold, 1, 20);
@@ -465,6 +468,40 @@ public sealed class Settings
             default:
                 return EdgeBarSideLeft;
         }
+    }
+
+    /// <summary>
+    /// C23：把一张卡片的覆盖值夹到合法区间。0 表示「未覆盖」，原样保留；
+    /// 非法值（负数 / 超出上限 / NaN）一律回落 0，避免把卡片算到屏幕外或渲染成 0 宽。
+    /// </summary>
+    public static void NormalizeCardGeometry(CardSettings card)
+    {
+        if (card is null) return;
+        card.WidthOverride = NormalizeOverride(card.WidthOverride, 120, 4000);
+        card.HeightOverride = NormalizeOverride(card.HeightOverride, 40, 4000);
+    }
+
+    static double NormalizeOverride(double value, double minimum, double maximum)
+    {
+        if (double.IsNaN(value) || double.IsInfinity(value) || value <= 0) return 0;
+        return Math.Max(minimum, Math.Min(maximum, value));
+    }
+
+    /// <summary>
+    /// C23：布局与渲染统一的尺寸入口。全局设定开启（或覆盖为 0）时用实测尺寸
+    /// （实测为 0 的未布局窗口回落到 <paramref name="style"/> 的固定宽度 / 测量高度），
+    /// 关闭时覆盖值优先。布局算法只调这里取尺寸，不直接读字段，避免两套口径漂移。
+    /// </summary>
+    public static void EffectiveCardSize(CardSettings card, StyleSettings style, bool useGlobalGeometry,
+                                         double measuredWidth, double measuredHeight,
+                                         out double width, out double height)
+    {
+        width = measuredWidth;
+        height = measuredHeight;
+        if (card is null) return;
+        if (!useGlobalGeometry && card.WidthOverride > 0) width = card.WidthOverride;
+        if (!useGlobalGeometry && card.HeightOverride > 0) height = card.HeightOverride;
+        if (width <= 0 && style is not null && style.FixedWidth > 0) width = style.FixedWidth;
     }
 
     /// <summary>
@@ -887,6 +924,14 @@ public sealed class OverlaySettings
     /// <summary>卡片圆角（现代包 = 22，Apple 连续曲率）。</summary>
     public double CornerRadius = 22;
     public bool Shadow = true;
+
+    /// <summary>
+    /// C23「全部使用全局设定」：true（默认）= 字号与宽度完全由外观页的 FontSize / FixedWidth 决定，
+    /// 每卡覆盖字段被忽略（老配置逐像素不变）；false = 外观页的值只作为新增卡片的默认值，
+    /// 每张卡片可以用 <see cref="CardSettings.WidthOverride"/> / <see cref="CardSettings.HeightOverride"/> /
+    /// 单独覆盖（布局编辑里拖动卡片右 / 下边缘可写回）。
+    /// </summary>
+    public bool UseGlobalGeometry = true;
 
     /// <summary>
     /// 布局方式：<see cref="Settings.LayoutModeVertical"/> / <see cref="Settings.LayoutModeHorizontal"/> /
@@ -1383,6 +1428,16 @@ public sealed class CardSettings
     public string Hotkey = "";
     /// <summary>与上一张可见卡片的间距（DIP）。</summary>
     public double Spacing = 12;
+
+    /// <summary>
+    /// C23 每卡宽度覆盖（DIP）。0 = 未覆盖（跟随外观页 / 内容自适应）；
+    /// 仅在 <see cref="OverlaySettings.UseGlobalGeometry"/> 为 false 时生效。
+    /// </summary>
+    public double WidthOverride = 0;
+
+    /// <summary>C23 每卡可见高度覆盖（DIP，不含投影留白）；0 = 未覆盖。仅在关闭全局设定时生效。</summary>
+    public double HeightOverride = 0;
+
     /// <summary>内容模板；空 = 使用卡片自带的默认内容。</summary>
     public string Content = "";
 

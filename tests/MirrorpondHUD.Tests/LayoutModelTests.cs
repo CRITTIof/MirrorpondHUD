@@ -188,4 +188,66 @@ public sealed class LayoutModelTests
         Assert.Equal(200, CardLayoutCoordinator.ClampCardLeftInRow(200, 1, row), 3);
         Assert.Equal(440, CardLayoutCoordinator.ClampCardLeftInRow(900, 1, row), 3);
     }
+    [Fact]
+    public void UseGlobalGeometryIsOnByDefaultAndIgnoresPerCardOverrides()
+    {
+        var style = new StyleSettings { FixedWidth = 320 };
+        var card = new CardSettings { WidthOverride = 500, HeightOverride = 200 };
+
+        Settings.EffectiveCardSize(card, style, true, 300, 100, out double width, out double height);
+        Assert.Equal(300, width, 3);
+        Assert.Equal(100, height, 3);
+        Assert.True(new OverlaySettings().UseGlobalGeometry);
+    }
+
+    [Fact]
+    public void PerCardOverridesWinWhenGlobalGeometryIsOff()
+    {
+        var style = new StyleSettings { FixedWidth = 320 };
+        var card = new CardSettings { WidthOverride = 500, HeightOverride = 200 };
+
+        Settings.EffectiveCardSize(card, style, false, 300, 100, out double width, out double height);
+        Assert.Equal(500, width, 3);
+        Assert.Equal(200, height, 3);
+
+        Settings.EffectiveCardSize(new CardSettings(), style, false, 0, 0, out double fallback, out _);
+        Assert.Equal(320, fallback, 3);
+    }
+
+    [Theory]
+    [InlineData(-8, 0)]
+    [InlineData(0, 0)]
+    [InlineData(120, 120)]
+    [InlineData(5000, 4000)]
+    public void NormalizeCardGeometryClampsWidthOverride(double input, double expected)
+    {
+        var card = new CardSettings { WidthOverride = input };
+        Settings.NormalizeCardGeometry(card);
+        Assert.Equal(expected, card.WidthOverride, 3);
+    }
+
+    [Theory]
+    [InlineData(-8, 0)]
+    [InlineData(10, 40)]
+    [InlineData(200, 200)]
+    [InlineData(9000, 4000)]
+    public void NormalizeCardGeometryClampsHeightOverride(double input, double expected)
+    {
+        var card = new CardSettings { HeightOverride = input };
+        Settings.NormalizeCardGeometry(card);
+        Assert.Equal(expected, card.HeightOverride, 3);
+    }
+
+    [Fact]
+    public void NormalizeKeepsPerCardOverridesOnCards()
+    {
+        var settings = new Settings();
+        settings.Cards.Add(new CardSettings { Id = "a", WidthOverride = 100000, HeightOverride = 1 });
+
+        settings.Normalize();
+
+        Assert.Equal(4000, settings.Cards[0].WidthOverride, 3);
+        Assert.Equal(40, settings.Cards[0].HeightOverride, 3);
+    }
 }
+

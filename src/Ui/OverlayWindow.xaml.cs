@@ -107,6 +107,30 @@ public partial class OverlayWindow : Window
     /// <summary>拖动中已经排队了一帧背景重取样（每个合成帧最多一次）。</summary>
     bool _dragFrameQueued;
 
+    // ==================== C23 每卡尺寸 ====================
+    /// <summary>宿主注入的卡片配置（只读引用，窗口不直接改设置树，写回统一走 Moved 通道）。</summary>
+    public CardSettings CardConfig { get; set; }
+
+    /// <summary>关闭「全部使用全局设定」后为 true：布局编辑时允许拖动卡片右 / 下边缘改尺寸。</summary>
+    public bool ResizeEnabled { get; set; }
+
+    const double ResizeHitZone = 12;
+    const double ResizeMinWidth = 120;
+    const double ResizeMinHeight = 40;
+    const double ResizeMaxSize = 4000;
+
+    bool _resizing;
+    /// <summary>1 = 宽，2 = 高，3 = 右下角同时改。</summary>
+    int _resizeAxes;
+    Point _resizeStartScreen;
+    double _resizeStartWidth;
+    double _resizeStartHeight;
+    double _resizeStartSurfaceWidth = double.NaN;
+    double _resizeStartSurfaceHeight = double.NaN;
+    double _resizePendingWidth;
+    double _resizePendingHeight;
+    bool _resizeCommitPending;
+
     // 位置动画：补位 / 自动对齐翻边 / 松手回位。每个窗口独立计时，新的目标会从
     // 当前位置重新开始，避免上一段动画把窗口拽回旧目标。
     DispatcherTimer _moveTimer;
@@ -226,6 +250,7 @@ public partial class OverlayWindow : Window
         Surface.ClearContent();
         Surface.SetCardMeta(config);
         Surface.Apply(settings, text, false);
+        ApplyCardSize();
         if (_handleReady) _glassRuntime.UpdateGlassCapture();
         ApplyDisplayMode();
         UpdateClickThrough();
@@ -240,6 +265,7 @@ public partial class OverlayWindow : Window
         Surface.SetCardMeta(null);
         Surface.Apply(settings, "");
         Surface.SetContent(content);
+        ApplyCardSize();
         if (_handleReady) _glassRuntime.UpdateGlassCapture();
         ApplyDisplayMode();
         UpdateClickThrough();
@@ -266,6 +292,7 @@ public partial class OverlayWindow : Window
     {
         _settings = settings;
         Surface.Apply(settings, Surface.Text);
+        ApplyCardSize();
         if (_handleReady) _glassRuntime.UpdateGlassCapture();
     }
 
@@ -1109,6 +1136,10 @@ public partial class OverlayWindow : Window
         if (!_layoutEditing && !_dragEnabled) return;
         if (e.ClickCount > 1) return;
 
+        // C23：布局编辑 + 关闭全局设定时，抓住卡片右 / 下边缘是改尺寸而不是移动整叠。
+        // 放在移动判定之前，否则右下角永远被当成拖动手柄。
+        if (TryBeginResize(e.GetPosition(this))) { e.Handled = true; return; }
+
         _dragging = true;
         if (!Native.GetCursorPos(out var startCursor))
         {
@@ -1143,6 +1174,14 @@ public partial class OverlayWindow : Window
     internal void SetLayoutEditing(bool editing)
     {
         if (_layoutEditing == editing) return;
+        if (!editing && _resizing)
+        {
+            _resizing = false;
+            _resizeCommitPending = false;
+            StopDragPoll();
+            if (IsMouseCaptured) ReleaseMouseCapture();
+            ApplyCardSize();
+        }
         if (!editing && _dragging)
         {
             _dragging = false;
@@ -1182,6 +1221,168 @@ public partial class OverlayWindow : Window
         }
     }
 
+
+    // ==================== C23 尺寸手势 ====================
+    /// <summary>
+    /// 边缘命中判定：只有布局编辑且该卡允许单独尺寸时才接受，命中点在右 / 下 12 DIP 内
+    /// （右下角同时改两轴）。左侧与上侧不改：它们会改变卡片在排布里的起点，
+    /// 与「拖动整叠」的手感冲突，首版只给右 / 下两个方向。
+    /// </summary>
+    bool TryBeginResize(Point position)
+    {
+        if (!_layoutEditing || !ResizeEnabled || _resizing) return false;
+        if (_settings is null || _settings.Overlay is null) return false;
+        // 命中带贴着卡片的可见边缘，而不是窗口外框：投影留白 10/14 DIP 是透明区，
+        // 若按 ActualWidth 判定，用户正好抓在可见边上反而落不进 12 DIP 带。
+        double rightEdge = ActualWidth - (Surface?.Margin.Right ?? 0);
+        double bottomEdge = ActualHeight - (Surface?.Margin.Bottom ?? 0);
+        bool right = position.X >= rightEdge - ResizeHitZone;
+        bool bottom = position.Y >= bottomEdge - ResizeHitZone;
+        if (!right && !bottom) return false;
+        if (!Native.GetCursorPos(out var cursor)) return false;
+
+        _resizing = true;
+        _resizeAxes = (right ? 1 : 0) | (bottom ? 2 : 0);
+        _resizeStartScreen = new Point(cursor.X, cursor.Y);
+        _resizeStartWidth = CardWidth;
+        _resizeStartHeight = CardHeight;
+        _resizeStartSurfaceWidth = Surface.Width;
+        _resizeStartSurfaceHeight = Surface.Height;
+        _resizePendingWidth = _resizeStartWidth;
+        _resizePendingHeight = _resizeStartHeight;
+        _resizeCommitPending = false;
+        Cursor = _resizeAxes == 3 ? Cursors.SizeNWSE : _resizeAxes == 1 ? Cursors.SizeWE : Cursors.SizeNS;
+
+        StartDragPoll();
+        CaptureMouse();
+        return true;
+    }
+
+    void PollResize()
+    {
+        if (!_resizing)
+        {
+            StopDragPoll();
+            return;
+        }
+        if (!IsLeftButtonDown())
+        {
+            FinishResize();
+            return;
+        }
+        // Esc = 放弃本次尺寸调整（与整叠拖动不同：尺寸已经实时改到窗口上，必须先还原）。
+        if ((Native.GetAsyncKeyState(0x1B) & 0x8000) != 0)
+        {
+            CancelResize();
+            return;
+        }
+        UpdateResizeFromCursor();
+    }
+
+    void UpdateResizeFromCursor()
+    {
+        if (!Native.GetCursorPos(out var cursor)) return;
+        if (!TryResolveResizeScale(out double scaleX, out double scaleY)) return;
+        double dx = (cursor.X - _resizeStartScreen.X) / scaleX;
+        double dy = (cursor.Y - _resizeStartScreen.Y) / scaleY;
+
+        double width = _resizeStartWidth;
+        double height = _resizeStartHeight;
+        if ((_resizeAxes & 1) != 0) width = Math.Clamp(_resizeStartWidth + dx, ResizeMinWidth, ResizeMaxSize);
+        if ((_resizeAxes & 2) != 0) height = Math.Clamp(_resizeStartHeight + dy, ResizeMinHeight, ResizeMaxSize);
+
+        _resizePendingWidth = width;
+        _resizePendingHeight = height;
+        // 实时预览：直接给 Surface 显式尺寸。窗口是 SizeToContent=WidthAndHeight，
+        // 所以卡片会跟着手一起变；松手才把数值写回设置树（一次提交，可整体取消）。
+        if ((_resizeAxes & 1) != 0) Surface.Width = width;
+        if ((_resizeAxes & 2) != 0) Surface.Height = height;
+    }
+
+    bool TryResolveResizeScale(out double scaleX, out double scaleY)
+    {
+        scaleX = 1;
+        scaleY = 1;
+        try
+        {
+            ScreenInfo screen = ScreenGeometry.Get(_settings.Overlay.Monitor, _settings.Overlay.MonitorDevice);
+            if (screen is null) return true;
+            if (screen.ScaleX > 0.1) scaleX = screen.ScaleX;
+            if (screen.ScaleY > 0.1) scaleY = screen.ScaleY;
+            return true;
+        }
+        catch (Exception ex)
+        {
+            Log.Warn($"读取显示器缩放失败，按 100% 计算尺寸: {ex.Message}");
+            return true;
+        }
+    }
+
+    void CancelResize()
+    {
+        if (!_resizing) return;
+        _resizing = false;
+        _resizeCommitPending = false;
+        StopDragPoll();
+        if (IsMouseCaptured) ReleaseMouseCapture();
+        Surface.Width = _resizeStartSurfaceWidth;
+        Surface.Height = _resizeStartSurfaceHeight;
+        Cursor = Cursors.Arrow;
+        Log.Debug("尺寸调整已取消（Esc），恢复原尺寸");
+    }
+
+    void FinishResize()
+    {
+        if (!_resizing) return;
+        _resizing = false;
+        StopDragPoll();
+        if (IsMouseCaptured) ReleaseMouseCapture();
+        Cursor = Cursors.Arrow;
+
+        bool widthChanged = (_resizeAxes & 1) != 0 && Math.Abs(_resizePendingWidth - _resizeStartWidth) > 0.5;
+        bool heightChanged = (_resizeAxes & 2) != 0 && Math.Abs(_resizePendingHeight - _resizeStartHeight) > 0.5;
+        if (!widthChanged && !heightChanged)
+        {
+            // 只是点了边缘没动：回落到覆盖值（可能仍是 NaN），不产生一次空提交。
+            ApplyCardSize();
+            return;
+        }
+
+        _resizeCommitPending = true;
+        // 复用既有 Moved 通道提交：位置没变，SettingsApplier 会优先消费尺寸而非重算锚点。
+        if (!TryGetPhysicalPosition(out int physX, out int physY)) return;
+        int monitor = DetectMonitor(physX, physY);
+        Action<int, int, int> handler = Moved;
+        if (handler is not null) handler(physX, physY, monitor);
+    }
+
+    /// <summary>SettingsApplier 在 Moved 里取走本轮尺寸（取走即失效，避免普通拖动误提交）。</summary>
+    public bool ConsumeResize(out double width, out double height)
+    {
+        width = _resizePendingWidth;
+        height = _resizePendingHeight;
+        if (!_resizeCommitPending) return false;
+        _resizeCommitPending = false;
+        return true;
+    }
+
+    /// <summary>
+    /// 按当前设置与每卡覆盖值给窗口定尺寸。全局设定开启（或该轴没有覆盖、值为 0）时
+    /// 清回 Auto，让内容自适应决定大小——这就是开启全局设定后「外观页值说了算」的路径。
+    /// 手势进行中不覆盖，否则实时预览会被布局回调按旧值打回。
+    /// </summary>
+    public void ApplyCardSize()
+    {
+        if (Surface is null || _settings?.Overlay is null || _resizing) return;
+        bool useGlobal = _settings.Overlay.UseGlobalGeometry;
+        CardSettings card = CardConfig;
+        double width = !useGlobal && card is not null && card.WidthOverride > 0 ? card.WidthOverride : 0;
+        double height = !useGlobal && card is not null && card.HeightOverride > 0 ? card.HeightOverride : 0;
+        Surface.Width = width > 0 ? width : double.NaN;
+        Surface.Height = height > 0 ? height : double.NaN;
+        Surface.ApplyCardWidth(card, useGlobal);
+    }
+
     void StartDragPoll()
     {
         if (_dragPollTimer is null)
@@ -1202,6 +1403,11 @@ public partial class OverlayWindow : Window
 
     void PollDrag()
     {
+        if (_resizing)
+        {
+            PollResize();
+            return;
+        }
         if (!_dragging)
         {
             StopDragPoll();
@@ -1246,7 +1452,19 @@ public partial class OverlayWindow : Window
     protected override void OnMouseMove(MouseEventArgs e)
     {
         base.OnMouseMove(e);
-        if (!_dragging) return;
+
+        if (_resizing)
+        {
+            if (!IsLeftButtonDown()) { FinishResize(); return; }
+            UpdateResizeFromCursor();
+            return;
+        }
+
+        if (!_dragging)
+        {
+            UpdateResizeCursor(e.GetPosition(this));
+            return;
+        }
 
         if (!IsLeftButtonDown())
         {
@@ -1255,6 +1473,21 @@ public partial class OverlayWindow : Window
         }
 
         UpdateDragFromCursor();
+    }
+
+    /// <summary>布局编辑且允许改尺寸时，边缘悬停给出拉伸光标，用户才知道能拖哪里。</summary>
+    void UpdateResizeCursor(Point position)
+    {
+        if (!_layoutEditing || !ResizeEnabled)
+        {
+            if (Cursor != Cursors.Arrow) Cursor = Cursors.Arrow;
+            return;
+        }
+        double rightEdge = ActualWidth - (Surface?.Margin.Right ?? 0);
+        double bottomEdge = ActualHeight - (Surface?.Margin.Bottom ?? 0);
+        bool right = position.X >= rightEdge - ResizeHitZone;
+        bool bottom = position.Y >= bottomEdge - ResizeHitZone;
+        Cursor = right && bottom ? Cursors.SizeNWSE : right ? Cursors.SizeWE : bottom ? Cursors.SizeNS : Cursors.Arrow;
     }
 
     /// <summary>
@@ -1287,6 +1520,11 @@ public partial class OverlayWindow : Window
     protected override void OnMouseLeftButtonUp(MouseButtonEventArgs e)
     {
         base.OnMouseLeftButtonUp(e);
+        if (_resizing)
+        {
+            FinishResize();
+            return;
+        }
         // WPF 在跨 DPI 时可能提前报 Up；以真实按键状态为准，避免拖动被截断。
         if (_dragging && !IsLeftButtonDown()) FinishDrag();
     }
@@ -1294,6 +1532,17 @@ public partial class OverlayWindow : Window
     protected override void OnLostMouseCapture(MouseEventArgs e)
     {
         base.OnLostMouseCapture(e);
+        if (_resizing)
+        {
+            if (IsLeftButtonDown() && IsVisible)
+            {
+                try { CaptureMouse(); }
+                catch (Exception ex) { Log.Debug($"尺寸调整重新捕获鼠标失败（将结束）: {ex.Message}"); }
+                return;
+            }
+            FinishResize();
+            return;
+        }
         if (!_dragging) return;
 
         // 跨 DPI 时窗口会被 WPF 重新摆一次，某些情况下会丢掉鼠标捕获；
@@ -1361,27 +1610,36 @@ public partial class OverlayWindow : Window
         if (handler is not null) handler(physX, physY, monitor);
     }
 
-    /// <summary>卡片本身的可见宽度（不含投影预留的 10 DIP 透明边），右对齐时用它算 X。</summary>
+    /// <summary>
+    /// 卡片本身的可见宽度（不含投影预留的透明边），右对齐时用它算 X。
+    /// 投影留白随外观包在 10 / 14 DIP 之间变化（EndfieldVisuals.Shadow），所以直接读
+    /// Surface 的实际外边距，不能再写死 20——否则环境遮蔽包下宽度会多算 8 DIP，
+    /// C23 拖边改出来的尺寸也会因此和落盘值对不上。
+    /// </summary>
     public double CardWidth
     {
         get
         {
             double width = ActualWidth;
-            if (_settings.Overlay.Shadow) width -= 20;
+            width -= HorizontalChrome;
             return Math.Max(0, width);
         }
     }
 
-    /// <summary>卡片本身的可见高度（不含投影预留的 10 DIP 透明边），堆叠时用它算间距。</summary>
+    /// <summary>卡片本身的可见高度（不含投影预留的透明边），堆叠时用它算间距。</summary>
     public double CardHeight
     {
         get
         {
             double height = ActualHeight;
-            if (_settings.Overlay.Shadow) height -= 20;
+            height -= VerticalChrome;
             return Math.Max(0, height);
         }
     }
+
+    double HorizontalChrome => Surface is null ? (_settings.Overlay.Shadow ? 20 : 0) : Surface.Margin.Left + Surface.Margin.Right;
+
+    double VerticalChrome => Surface is null ? (_settings.Overlay.Shadow ? 20 : 0) : Surface.Margin.Top + Surface.Margin.Bottom;
 
     /// <summary>
     /// 找出落点所在显示器。拖动结束时不能读窗口矩形：跨 DPI 的一瞬 WPF 可能

@@ -794,6 +794,27 @@ public sealed class OverlaySurface : Border
 
     public void Apply(Settings settings, string text) => Apply(settings, text, false);
 
+    /// <summary>
+    /// C23：把「每卡宽度覆盖」落到文字层。全局设定开启时完全等价于
+    /// <see cref="Apply"/> 里按 <c>Style.FixedWidth</c> 排版（逐像素不变）；
+    /// 关闭时才读 <see cref="CardSettings.WidthOverride"/>。
+    /// 只改文字画布宽度，不碰字号与窗口尺寸（窗口由 <c>OverlayWindow.ApplyCardSize</c> 负责）。
+    /// </summary>
+    public void ApplyCardWidth(CardSettings card, bool useGlobalGeometry)
+    {
+        if (_lastSettings is null) return;
+        StyleSettings style = _lastSettings.Style ?? new StyleSettings();
+        double fixedWidth = Math.Max(0, style.FixedWidth);
+        if (!useGlobalGeometry && card is not null && card.WidthOverride > 0)
+        {
+            // 覆盖值是卡片外宽，文字可用宽度要扣掉左右内边距（Apply 里用 pad * 1.15）。
+            double pad = Math.Max(0, style.Padding);
+            fixedWidth = Math.Max(40, card.WidthOverride - pad * 2.3);
+        }
+        _canvas.FixedWidth = fixedWidth;
+        _canvas.ResetStableSize();
+    }
+
     public void Apply(Settings settings, string text, bool cursor)
     {
         StyleSettings style = settings.Style;

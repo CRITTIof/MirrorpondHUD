@@ -198,12 +198,16 @@ internal sealed class CardLayoutCoordinator
         // 整体隐藏 / 显示时最宽卡片消失或回来，其余卡片会横向重排，
         // 看起来像无论设置什么方向都在向右滑。这里把常驻卡片也算进去，
         // 显隐期间保持同一条右边缘；非常驻的临时卡片只在显示时参与。
+        // C23：布局只认 EffectiveCardSize 的统一口径；全局设定关闭时覆盖值优先，
+        // 这样整叠宽度 / 整行宽度在卡片被拖宽后立刻按新尺寸重排，不用等窗口下一帧测量。
+        bool useGlobalGeometry = overlay.UseGlobalGeometry;
         double visibleWidth = 0;
         double stackWidth = 0;
         bool widthsComplete = true;
         foreach (CardSlot slot in _cards)
         {
-            double width = slot.Window.CardWidth;
+            Settings.EffectiveCardSize(slot.Config, settings.Style, useGlobalGeometry,
+                                       slot.Window.CardWidth, 0, out double width, out _);
             bool resident = slot.Config is not null && slot.Config.Resident;
             bool relevant = slot.Shown || resident;
             if (relevant && width <= 0) widthsComplete = false;
@@ -249,9 +253,14 @@ internal sealed class CardLayoutCoordinator
         foreach (CardSlot slot in _cards)
         {
             if (!slot.Shown) continue;
-            double cardHeight = slot.BodyHeight > 0 ? slot.BodyHeight : slot.Window.CardHeight;
+            // C23：宽度与高度都走统一入口；高度优先用实测 BodyHeight（扣掉投影留白），
+            // 未布局时回落到窗口高度，覆盖值在关闭全局设定时优先。
+            Settings.EffectiveCardSize(slot.Config, settings.Style, useGlobalGeometry,
+                                       slot.Window.CardWidth,
+                                       slot.BodyHeight > 0 ? slot.BodyHeight : slot.Window.CardHeight,
+                                       out double cardWidth, out double cardHeight);
             heights[shown.Count] = cardHeight;
-            widths[shown.Count] = slot.Window.CardWidth;
+            widths[shown.Count] = cardWidth;
             spacings[shown.Count] = slot.Config is null ? 0.0 : slot.Config.Spacing;
             rowHeight = Math.Max(rowHeight, cardHeight);
             shown.Add(slot);
@@ -445,6 +454,16 @@ internal sealed class CardLayoutCoordinator
     void CommitSlot(Settings settings, CardSlot slot, double x, double y, double cardWidth,
                     double workWidth, bool hasWorkWidth, bool animate, CardSlot appearing, string resolvedAlign)
     {
+        // C23：启动时卡片窗口先于设置应用创建，CardConfig 还是空的；在这里补一次注入，
+        // 否则「关闭全局设定」的覆盖尺寸要等用户动一下设置才生效（首帧仍按全局大小）。
+        // 只在配置对象换了时执行，避免每帧重置正在手势里的实时尺寸。
+        if (!ReferenceEquals(slot.Window.CardConfig, slot.Config))
+        {
+            slot.Window.CardConfig = slot.Config;
+            slot.Window.ResizeEnabled = !settings.Overlay.UseGlobalGeometry;
+            slot.Window.ApplyCardSize();
+        }
+
         // T-9 / 2.45.4：纵向只夹 Y 还不够——信息 / 文本卡的文字变长会把窗口撑宽，
         // 靠右锚点或右对齐时右半边直接落到工作区外，用户看到"内容被裁掉"。
         // 与纵向一致：只平移、不缩放。夹取用窗口实际宽度（CardWidth 已扣掉投影留白，

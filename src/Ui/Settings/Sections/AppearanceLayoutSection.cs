@@ -30,6 +30,9 @@ internal sealed class AppearanceLayoutSection : SettingsSectionBase
     /// <summary>正在程序化套值（Reload / 重建选项）：此时选中变化不是用户操作，不写树、不标脏。</summary>
     bool _syncing;
 
+    /// <summary>C23：全局尺寸开关。开启时外观页的字号 / 宽度说了算，逐卡覆盖被忽略。</summary>
+    CardToggle _useGlobal;
+
     public override string Id => "appearance.layout";
 
     public override string Title => "布局";
@@ -70,6 +73,16 @@ internal sealed class AppearanceLayoutSection : SettingsSectionBase
         _vAnchor.ToolTip = "纵向排列：顶对齐或纵向居中；横向排列：整行在屏幕上的上 / 中 / 下位置";
         _vAnchor.SelectionChanged += (sender, e) => WriteVertical();
         AddRow(form, "垂直对齐", _vAnchor);
+
+        // C23：一个全局开关。关闭后外观页的字号 / 宽度只作为新增卡片的默认值，
+        // 逐卡覆盖才生效；拖动卡片右 / 下边缘改尺寸也只在关闭时可提交。
+        // 标签列只有 110px，「全部使用全局设定」放进去会折成两行；把它作为开关自身的文案，
+        // 行标签压缩成「全局尺寸」，既保留完整说法又不换行。
+        var globalToggle = new CardToggle("全部使用全局设定") { IsChecked = true };
+        globalToggle.ToolTip = "开启：所有卡片共用外观页的字号与宽度；关闭：外观页的值只作为新增卡片的默认值，可拖动卡片边缘单独改尺寸";
+        _useGlobal = globalToggle;
+        _useGlobal.Click += (sender, e) => WriteUseGlobalGeometry();
+        AddRow(form, "全局尺寸", _useGlobal);
 
         Reload(context.Settings);
         return form;
@@ -119,6 +132,21 @@ internal sealed class AppearanceLayoutSection : SettingsSectionBase
     }
 
     static string Tag(ComboBox combo) => (combo?.SelectedItem as ComboBoxItem)?.Tag as string;
+
+    /// <summary>
+    /// C23 全局开关写回。这是几何开关而不是外观字段：只标脏走实时预览，
+    /// 接 AppearanceChanged 会把用户主题顶回默认（C-1 事故同源）。
+    /// </summary>
+    void WriteUseGlobalGeometry()
+    {
+        if (_syncing) return;
+
+        OverlaySettings overlay = _context?.Settings?.Overlay;
+        if (overlay is null) return;
+
+        overlay.UseGlobalGeometry = _useGlobal?.IsChecked == true;
+        _context.Changed?.Invoke();
+    }
 
     /// <summary>
     /// 按当前布局方式重建垂直对齐选项：纵向只有顶 / 中（C4 的“纵向居中”就是中档），
@@ -189,6 +217,7 @@ internal sealed class AppearanceLayoutSection : SettingsSectionBase
             _mode.SelectedIndex = mode == Settings.LayoutModeHorizontal ? 1
                 : mode == Settings.LayoutModeFree ? 2 : 0;
             _hAnchor.SelectedIndex = AnchorIndex(Settings.NormalizeHorizontalAnchor(overlay.HorizontalAnchor));
+            if (_useGlobal is not null) _useGlobal.IsChecked = overlay.UseGlobalGeometry;
         }
         finally
         {
