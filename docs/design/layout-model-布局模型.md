@@ -526,7 +526,7 @@ void LayoutCore(bool animate, CardSlot appearing, bool preserveX = false)
 
 `VerticalAnchor` 不在迁移表内：旧配置没有这个概念，一律保持默认 `Top`（与现状等价）。
 
-### 9.2 `SchemaVersion` 决策：**不升，仍为 7**
+### 9.2 `SchemaVersion` 决策：**不升**（设计时 7，当前基线已是 8，本次保持 8 不变）
 
 理由（直接引用 `src/Core/SettingsLoader.cs:178` 的既有结论）：升到 v8 会把**所有现有 v7 配置**挡在两条错误分支上——
 `version > 当前` 走只读加载（用户改完设置无法保存），`version < 当前` 除 `6→7` 外一律按损坏处理（备份后重置）。
@@ -859,8 +859,63 @@ public sealed class CardPlacement
 | 顺序/间距/锚点/最大宽度 | §7 | 四张小节 + 不变量 I3/I7 |
 | 排列算法伪代码 | §8 | PlanVertical / PlanRow / ResolveAnchors |
 | 设置页标签/搜索词/上下文关联 | §10 | 行表 + 显隐矩阵 + Hint 清单 |
-| SchemaVersion 决策 | §9.2 | 不升 v8 + 理由引用 |
+| SchemaVersion 决策 | §9.2 | 保持当前版本不变 + 理由引用 |
 | 与 C4/C5/C23 接口 | §11 | 三个子节 + 禁止事项 |
+
+## 16. 实现状态（task-18 / W3，2026-12-12）
+
+本节记录代码落地后与设计正文的**实际差异与缺口**。正文描述目标契约，仍以正文为准；实现偏离处在此显式列出，避免后续按设计读代码时对不上。
+
+### 16.1 落地文件
+
+| 文件 | 状态 | 说明 |
+| --- | --- | --- |
+| `src/Contracts/Core/Settings.cs` | 已实现 | 三字段 + 常量 + 六个归一/解析函数；迁移放在 `Normalize`（见 16.2） |
+| `src/Ui/CardLayoutCoordinator.cs` | 已重写 | `LayoutCore` 按模式分派 `SimulateStack` / `SimulateRow`；新增 `RowPlan`、`PlanRow`、`ResolveStart`、`CrossOffset`、`ClampRowStartX`、`ClampRowRight`、`ClampCardX`、`ClampCardLeftInRow`、`ResolveHorizontalAnchor`、`ResolveVerticalAnchor`、`_bottomEdge` |
+| `src/Ui/CardFrame.cs` | 已改 | `CardShapeGeometry.Build` 改为 `string barSide`，四向直角 + 切角；`CardFrame.BarSide` |
+| `src/Ui/OverlaySurface.cs` | 已改 | `_barSide` 替代 `_barRight`；`ApplyEdgeBarSide` 竖条/横条两种 Auto 尺寸；`ResolveEdgeBarSide` 复用 `Settings.ResolveEdgeBarSide` |
+| `src/Ui/Settings/Sections/AppearanceLayoutSection.cs` | 新增 | Id `appearance.layout`、Order 13，三行 HostCombo |
+| `src/Ui/Settings/Sections/AppearanceCardsSection.cs` | 已改 | 删除「对齐方式」整行（含 `_align`、`WriteAlign`、Reload 回填），只留 C20 有效性标记 |
+| `src/Ui/Settings/SettingsSectionCatalog.cs` | 已改 | `CreateAppearancePage` 在卡片与文字之间注册 layout |
+| `src/Ui/SettingsApplier.cs` | 已改 | 拖动夹取与松手反算按横向/纵向分支；`PlanRowVisible` + `ClampCardLeftInRow` + 行锚点反算 |
+| `src/SelfTest.cs` | 已改 | `RunCardLayoutChecks` 新增归一化、组合收窄、边缘条方向、PlanRow 主轴/交叉轴、间距压缩、行内夹取断言 |
+| `tests/MirrorpondHUD.Tests/LayoutModelTests.cs` | 新增 | 归一化 / 迁移 / 收窄 / 边缘条 / PlanRow 共 30 例 |
+| `tests/MirrorpondHUD.Tests/WindowRegionGeometryTests.cs` | 已改 | 适配 `Build` 新签名，并覆盖四向边缘条几何闭合 |
+
+### 16.2 与正文的差异（有意为之）
+
+1. **迁移位置**：§9.3 原计划在 `SettingsLoader` 增加 `ApplyLayoutMigration`（改 root 字典、返回 `needsSave`）。实际实现改在 `Settings.Normalize`：`HorizontalAnchor` 为空串时按 `Style.CardAlign` 推导一次，写回后恒非空。
+   - 理由：契约层纯函数可被单测直接断言，且不必碰加载器；空串本身就是「该键从未写过」的天然标记，幂等无需额外位。
+   - 差别：不会触发 `needsSave`（旧文件在用户第一次保存前不落新键）。行为上等价——每次加载都会得到同一结果，且不会覆盖用户已写入的新值。
+   - 因此 `SchemaVersion` **完全没动**（保持 8），`CardAlign` 保持原值不清空（旧版本回滚仍可读）。
+2. **设置页控件**：§10.2 允许 `AddSegmented` 或 `HostCombo`，实现选 `HostCombo`（三行 220 宽），与相邻分区一致；未做分段控件。
+3. **自由模式**：`LayoutCore` 在 `LayoutMode == Free` 时直接 `return`（C6.1 挂载点）。切到自由后卡片停在最后位置，两轴值保留不清零——与 §11.4 一致。
+4. **纵向 `Bottom/Auto` 收窄**：由 `Settings.Normalize` 的 `ApplyLayoutCombination` 执行（`Log.Warn` + 改 `Top`），不是布局层临时兜底；所以布局层看到的纵向 `VerticalAnchor` 只会是 `Top`/`Middle`。
+5. **自动（上下）判据**：`ResolveVerticalAnchor` 与 `ResolveHorizontalAnchor` 完全对称，读锚点与静态尺寸（焦点卡中心或整行中心对工作区中线），不读窗口实际位置，避免自反馈抖动。
+
+### 16.3 已知缺口（未实现 / 未验证）
+
+| 编号 | 缺口 | 影响 | 建议 |
+| --- | --- | --- | --- |
+| G1 | 横向整行超宽只压缩间距 + `LogThrottle.Warn`，不换行、不滚动 | 小屏 + 多张宽卡会溢出屏外（R5 的既定取舍） | 后续单独排期「横向滚动/换行」 |
+| G2 | 上/下边缘条的擦入动画仍按横向矩形（`OverlayWindow.AnimateEdgeWipe` 只读 `EdgeBarOnRight`） | 上/下条的 wipe 从左右擦入，方向不一致 | `OverlayWindow.xaml.cs` 不在本次写域，需另开任务改为纵向 `RectAnimation` |
+| G3 | 表面层解析「自动（上下）」时用卡片自身中心估算 `Top/Bottom`，拿不到布局层的真解算 | 边缘条在极少数临界位置可能与排列解算差一档（配色/几何不受影响） | 扩 `SetResolvedCardAlignment` 通道传两轴，或让布局层直接下发边缘条方向 |
+| G4 | 多显示器 / 混合 DPI 只有公式与单屏验证 | 单屏 3840×2160@150% 实测正常；双屏与 100%/200% 混合未真机验证（R7） | 需真机双屏验收 |
+| G5 | 内置截图模式无法呈现横向/纵向居中布局 | `--screenshot-cards` 自建垂直 `StackPanel`（`src/Ui/Screenshots.cs:119-266`），`--screenshot` 只画单卡，均不经过 `CardLayoutCoordinator`；本次另用临时脚本启动真实叠层并抓物理屏幕留档（见 16.4），未扩展截图模式本身 | 若需长期留档能力，另开任务给截图模式加「按当前 `LayoutMode` 排列」 |
+| G6 | C23（每卡尺寸编辑 / 全部使用全局设定）未做 | 本任务只保证布局取尺寸走 `BodyHeight`/全局 `FixedWidth` 的现等价路径 | 归 C23 |
+| G7 | C6.1 自由栅格未做 | 自由模式无自动排列 | 归 C6.1 |
+
+### 16.4 验证记录（持 `samples/.j2-tools/build-lock.ps1` 串行）
+
+- `dotnet build -c Release`：**0 警告 0 错误**。
+- `bin/Release/MirrorpondHUD.exe --selftest --isolated`：**退出码 0**。
+- `dotnet run --project tests/TestRunner/TestRunner.csproj -c Release`：**passed=298 failed=0 skipped=0**。中途曾出现 10 个既有断言失败（关于页新增、进度色/悬停色改名、字体混排后 `TextBlock.Text` 读回空串），已在本提交内一并修正；新增 49 例全绿。
+- 截图（本机 3840×2160@150%）：
+  - `--screenshot-settings`：外观页依次显示「卡片 › 有效性标记」与新增「布局 › 布局方式 / 水平对齐 / 垂直对齐」，默认纵向卡片 + 自动（左右）+ 顶对齐。
+  - `--screenshot-cards`：纵向默认布局与改动前逐像素观感一致（等价性的人工对照）。
+  - `--screenshot-dialog`：对话框外观不受影响。
+  - 横向运行期：临时把 `Overlay` 设为 `Horizontal` / `Left` / `Middle`、`X=220`、`Y=200`，启动真实叠层；DPI-aware 枚举两张卡窗口矩形为 `(330,978)-(930,1211)` 与 `(918,908)-(1650,1282)`（物理像素，150%），并抓取 3840×2160 物理屏幕 `bin/Release/shots-j2-w3/horizontal-physical.png`。两卡左右并排、整行垂直居中，验证“垂直对齐 = 居中”生效。验证后 `settings.json` 已还原为原 `X/Y` 并删除测试用布局字段。
+- `dotnet format --verify-no-changes --include <本任务改动文件>`：通过。整仓 `dotnet format --verify-no-changes` 仍会报 8 个 `HEAD` 上未改动的文件 `ENDOFLINE`（`src/Core/AppearanceBaseline.cs`、`AppearanceCatalog.cs`、`AppearanceStartup.cs`、`SettingsAppearanceCatalog.cs`、`SettingsPagePacks.cs`、`src/Ui/AddCardDialog.cs`、`AddCardDialogPanel.cs`、`src/Ui/SettingsTheme.cs`），属于基线遗留，未一并格式化。
 
 ## 附录 A：常量与字段速查
 
@@ -884,7 +939,7 @@ public sealed class CardPlacement
 | DPI 换算 | `src/Ui/CardLayoutCoordinator.cs`（`DipToPhysical` / `PhysicalToDip`）、`src/Ui/OverlayWindow.xaml.cs:349-392` |
 | 拖动反算锚点 | `src/Ui/OverlayController.cs:1124-1145`（`SnapEditingStack`） |
 | 迁移范式 | `src/Core/SettingsLoader.cs:178-207`（`ApplyDisplayModeMigration`） |
-| 设置页对齐行 | `src/Ui/Settings/Sections/AppearanceCardsSection.cs:42-51` |
+| 设置页对齐行 | 原 `src/Ui/Settings/Sections/AppearanceCardsSection.cs:42-51`（C3 已删除，改由 `AppearanceLayoutSection` 承担） |
 | 设置搜索 | `src/Ui/Settings/SettingsSearch.cs`、`src/Ui/SettingsWindow.Results.cs:106-118` |
 | 分区注册 | `src/Ui/Settings/SettingsSectionCatalog.cs` |
 | 命名布局存储 | `src/Core/CardLayoutStore.cs` |

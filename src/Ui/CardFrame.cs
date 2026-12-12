@@ -6,7 +6,8 @@ namespace MirrorpondHUD.Ui;
 
 /// <summary>
 /// 卡片角处理。Round = 原圆角；Apple = 连续曲率圆角；Cut = 45° 切角。
-/// 有边缘条的一侧永远是直角（设计稿要求），所以几何需要知道边缘条在哪一侧。
+/// 有边缘条的一侧永远是直角或直边（设计稿要求），所以几何需要知道边缘条在哪一侧：
+/// 左 / 右 = 竖条（收竖边两角），上 / 下 = 横条（收横边两角）。
 /// </summary>
 internal static class CardShapeGeometry
 {
@@ -23,10 +24,20 @@ internal static class CardShapeGeometry
     public static double CutFor(Size size) =>
         Math.Max(8.0, Math.Min(28.0, Math.Min(size.Width, size.Height) * 0.07));
 
-    public static Geometry Build(Size size, string cornerStyle, double radius, bool edgeBar, bool barRight)
+    /// <summary>边缘条位置归一：Left / Right / Top / Bottom；空或未知 = 没有方向（按左条兼容旧行为）。</summary>
+    static string NormalizeSide(string side)
+    {
+        if (string.Equals(side, "Right", StringComparison.OrdinalIgnoreCase)) return "Right";
+        if (string.Equals(side, "Top", StringComparison.OrdinalIgnoreCase)) return "Top";
+        if (string.Equals(side, "Bottom", StringComparison.OrdinalIgnoreCase)) return "Bottom";
+        return "Left";
+    }
+
+    public static Geometry Build(Size size, string cornerStyle, double radius, bool edgeBar, string barSide)
     {
         double w = Math.Max(1, size.Width);
         double h = Math.Max(1, size.Height);
+        string side = NormalizeSide(barSide);
 
         if (IsCut(cornerStyle))
         {
@@ -34,9 +45,9 @@ internal static class CardShapeGeometry
             var cutGeo = new StreamGeometry();
             using (StreamGeometryContext ctx = cutGeo.Open())
             {
-                if (edgeBar && barRight)
+                if (edgeBar && side == "Right")
                 {
-                    // 边缘条在右：右侧直角，左侧上下切角。
+                    // 边缘条在右：右侧直边，左侧上下切角。
                     ctx.BeginFigure(new Point(cut, 0), true, true);
                     ctx.LineTo(new Point(w, 0), true, false);
                     ctx.LineTo(new Point(w, h), true, false);
@@ -44,9 +55,29 @@ internal static class CardShapeGeometry
                     ctx.LineTo(new Point(0, h - cut), true, false);
                     ctx.LineTo(new Point(0, cut), true, false);
                 }
+                else if (edgeBar && side == "Top")
+                {
+                    // 边缘条在上：上方直边，下方左右切角。
+                    ctx.BeginFigure(new Point(0, 0), true, true);
+                    ctx.LineTo(new Point(w, 0), true, false);
+                    ctx.LineTo(new Point(w, h - cut), true, false);
+                    ctx.LineTo(new Point(w - cut, h), true, false);
+                    ctx.LineTo(new Point(cut, h), true, false);
+                    ctx.LineTo(new Point(0, h - cut), true, false);
+                }
+                else if (edgeBar && side == "Bottom")
+                {
+                    // 边缘条在下：下方直边，上方左右切角。
+                    ctx.BeginFigure(new Point(cut, 0), true, true);
+                    ctx.LineTo(new Point(w - cut, 0), true, false);
+                    ctx.LineTo(new Point(w, cut), true, false);
+                    ctx.LineTo(new Point(w, h), true, false);
+                    ctx.LineTo(new Point(0, h), true, false);
+                    ctx.LineTo(new Point(0, cut), true, false);
+                }
                 else
                 {
-                    // 边缘条在左（或未启用）：左侧直角，右侧上下切角。
+                    // 边缘条在左（或未启用）：左侧直边，右侧上下切角。
                     ctx.BeginFigure(new Point(0, 0), true, true);
                     ctx.LineTo(new Point(w - cut, 0), true, false);
                     ctx.LineTo(new Point(w, cut), true, false);
@@ -59,29 +90,34 @@ internal static class CardShapeGeometry
             return cutGeo;
         }
 
-        double left = edgeBar && !barRight ? 0 : Math.Max(0, radius);
-        double right = edgeBar && barRight ? 0 : Math.Max(0, radius);
-        left = Math.Min(left, Math.Min(w, h) / 2);
-        right = Math.Min(right, Math.Min(w, h) / 2);
+        // 四个角各自算半径：边缘条所在的那条边两角收成直角，其余角保留设置值。
+        double limit = Math.Min(w, h) / 2;
+        double r = Math.Max(0, radius);
+        double tl = edgeBar && (side == "Left" || side == "Top") ? 0 : r;
+        double tr = edgeBar && (side == "Right" || side == "Top") ? 0 : r;
+        double br = edgeBar && (side == "Right" || side == "Bottom") ? 0 : r;
+        double bl = edgeBar && (side == "Left" || side == "Bottom") ? 0 : r;
+        tl = Math.Min(tl, limit);
+        tr = Math.Min(tr, limit);
+        br = Math.Min(br, limit);
+        bl = Math.Min(bl, limit);
 
-        if (left <= 0.01 && right <= 0.01) return new RectangleGeometry(new Rect(0, 0, w, h));
+        if (tl <= 0.01 && tr <= 0.01 && br <= 0.01 && bl <= 0.01)
+            return new RectangleGeometry(new Rect(0, 0, w, h));
 
+        bool apple = IsApple(cornerStyle);
         var geo = new StreamGeometry();
         using (StreamGeometryContext ctx = geo.Open())
         {
-            ctx.BeginFigure(new Point(left, 0), true, true);
-            ctx.LineTo(new Point(w - right, 0), true, false);
-            if (right > 0.01)
-                AddCorner(ctx, w - right, right, right, IsApple(cornerStyle), 0);
-            ctx.LineTo(new Point(w, h - right), true, false);
-            if (right > 0.01)
-                AddCorner(ctx, w - right, h - right, right, IsApple(cornerStyle), 1);
-            ctx.LineTo(new Point(left, h), true, false);
-            if (left > 0.01)
-                AddCorner(ctx, left, h - left, left, IsApple(cornerStyle), 2);
-            ctx.LineTo(new Point(0, left), true, false);
-            if (left > 0.01)
-                AddCorner(ctx, left, left, left, IsApple(cornerStyle), 3);
+            ctx.BeginFigure(new Point(tl, 0), true, true);
+            ctx.LineTo(new Point(w - tr, 0), true, false);
+            if (tr > 0.01) AddCorner(ctx, w - tr, tr, tr, apple, 0);
+            ctx.LineTo(new Point(w, h - br), true, false);
+            if (br > 0.01) AddCorner(ctx, w - br, h - br, br, apple, 1);
+            ctx.LineTo(new Point(bl, h), true, false);
+            if (bl > 0.01) AddCorner(ctx, bl, h - bl, bl, apple, 2);
+            ctx.LineTo(new Point(0, tl), true, false);
+            if (tl > 0.01) AddCorner(ctx, tl, tl, tl, apple, 3);
         }
         geo.Freeze();
         return geo;
@@ -128,7 +164,8 @@ internal sealed class CardFrame : FrameworkElement
     public string CornerStyle = CardShapeGeometry.Round;
     public double Radius = 10;
     public bool EdgeBar;
-    public bool BarRight;
+    /// <summary>边缘条位置：Left / Right / Top / Bottom。</summary>
+    public string BarSide = "Left";
     public Brush Stroke;
 
     public CardFrame()
@@ -137,12 +174,12 @@ internal sealed class CardFrame : FrameworkElement
         SnapsToDevicePixels = false;
     }
 
-    public void Configure(string cornerStyle, double radius, bool edgeBar, bool barRight, Brush stroke)
+    public void Configure(string cornerStyle, double radius, bool edgeBar, string barSide, Brush stroke)
     {
         CornerStyle = cornerStyle;
         Radius = radius;
         EdgeBar = edgeBar;
-        BarRight = barRight;
+        BarSide = barSide;
         Stroke = stroke;
         InvalidateVisual();
     }
@@ -155,7 +192,7 @@ internal sealed class CardFrame : FrameworkElement
         // 内缩 0.5px：1px 线有一半落在裁切外，内缩后线完整。
         const double inset = 0.5;
         var rectSize = new Size(Math.Max(1, size.Width - inset * 2), Math.Max(1, size.Height - inset * 2));
-        Geometry geometry = CardShapeGeometry.Build(rectSize, CornerStyle, Radius, EdgeBar, BarRight);
+        Geometry geometry = CardShapeGeometry.Build(rectSize, CornerStyle, Radius, EdgeBar, BarSide);
         var pen = new Pen(Stroke ?? Brushes.Transparent, 1);
         pen.Freeze();
         dc.PushTransform(new TranslateTransform(inset, inset));

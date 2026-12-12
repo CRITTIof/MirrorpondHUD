@@ -31,6 +31,38 @@ public sealed class Settings
     /// <summary>显示模式：始终置顶（WS_EX_TOPMOST）。</summary>
     public const string DisplayModeTopmost = "Topmost";
 
+    /// <summary>布局方式：卡片纵向排成一列（原行为）。</summary>
+    public const string LayoutModeVertical = "Vertical";
+    /// <summary>布局方式：卡片横向排成一条。</summary>
+    public const string LayoutModeHorizontal = "Horizontal";
+    /// <summary>布局方式：每张卡各自定位（C6.1，尚未实现；布局协调器遇到它直接不排）。</summary>
+    public const string LayoutModeFree = "Free";
+
+    /// <summary>水平对齐：所有卡片左边缘共线。</summary>
+    public const string HAnchorLeft = "Left";
+    /// <summary>水平对齐：整叠 / 整行在工作区水平居中。</summary>
+    public const string HAnchorCenter = "Center";
+    /// <summary>水平对齐：所有卡片右边缘共线（固定右边缘，卡片变宽向左长）。</summary>
+    public const string HAnchorRight = "Right";
+    /// <summary>水平对齐：自动（左右）——按整叠中心落在工作区左 / 右半边决定。</summary>
+    public const string HAnchorAuto = "Auto";
+
+    /// <summary>垂直对齐：整叠 / 整行贴工作区顶部（原行为）。</summary>
+    public const string VAnchorTop = "Top";
+    /// <summary>垂直对齐：整叠 / 整行在工作区垂直居中（C4 的唯一实现，不另设 bool）。</summary>
+    public const string VAnchorMiddle = "Middle";
+    /// <summary>垂直对齐：整行贴工作区底部；纵向布局不支持，<see cref="ApplyLayoutCombination"/> 会收窄。</summary>
+    public const string VAnchorBottom = "Bottom";
+    /// <summary>垂直对齐：自动（上下）——按整行中心落在工作区上 / 下半边决定（仅横向布局）。</summary>
+    public const string VAnchorAuto = "Auto";
+
+    /// <summary>边缘条位置：跟随布局（左侧条 / 上方条等自动解析）。</summary>
+    public const string EdgeBarSideAuto = "Auto";
+    public const string EdgeBarSideLeft = "Left";
+    public const string EdgeBarSideRight = "Right";
+    public const string EdgeBarSideTop = "Top";
+    public const string EdgeBarSideBottom = "Bottom";
+
 
     /// <summary>叠层锚点：所有卡片从坐标 (X, Y) 开始，按顺序向下堆叠。</summary>
     public OverlaySettings Overlay = new();
@@ -102,6 +134,16 @@ public sealed class Settings
         Overlay.CornerRadius = Clamp(Overlay.CornerRadius, 0, 60);
         Overlay.X = Clamp(Overlay.X, -20000, 20000);
         Overlay.Y = Clamp(Overlay.Y, -20000, 20000);
+
+        // C3 布局模型：三个字段都在 Overlay（几何）而不是 Style（外观），否则切外观包快照会把
+        // 用户排好的布局一起重置。归一顺序：模式 → 锚点 → 合法组合收窄，布局协调器只读结果。
+        Overlay.LayoutMode = NormalizeLayoutMode(Overlay.LayoutMode);
+        if (string.IsNullOrWhiteSpace(Overlay.HorizontalAnchor))
+            Overlay.HorizontalAnchor = MigrateHorizontalAnchor(Style.CardAlign);
+        Overlay.HorizontalAnchor = NormalizeHorizontalAnchor(Overlay.HorizontalAnchor);
+        Overlay.VerticalAnchor = NormalizeVerticalAnchor(Overlay.VerticalAnchor);
+        ApplyLayoutCombination(Overlay);
+        Style.EdgeBarSide = NormalizeEdgeBarSide(Style.EdgeBarSide);
 
         Data.KeyHistoryCount = (int)Clamp(Data.KeyHistoryCount, 1, 64);
         Data.MaxKeyChars = (int)Clamp(Data.MaxKeyChars, 4, 200);
@@ -275,6 +317,153 @@ public sealed class Settings
                 return "Right";
             default:
                 return "Auto";
+        }
+    }
+
+    /// <summary>
+    /// 布局方式归一：Vertical / Horizontal / Free。大小写不敏感，接受 h / f 缩写；
+    /// 未知值一律回落 Vertical——它是 C3 之前的唯一行为，配置写坏时用户看到的仍是原来的竖排，
+    /// 而不是凭空冒出来的横向排列。
+    /// </summary>
+    public static string NormalizeLayoutMode(string value)
+    {
+        switch ((value ?? "").Trim().ToLowerInvariant())
+        {
+            case "horizontal":
+            case "h":
+                return LayoutModeHorizontal;
+            case "free":
+            case "f":
+                return LayoutModeFree;
+            default:
+                return LayoutModeVertical;
+        }
+    }
+
+    /// <summary>
+    /// 水平对齐归一：Left / Center / Right / Auto。空值、未知值、以及只属于垂直轴的
+    /// middle / top / bottom 全部回落 Auto——两轴各有自己的枚举，绝不让一个轴的值偷偷解释另一个轴，
+    /// 否则用户在横向布局里见过 "Bottom" 后手改配置很容易写出跨轴脏值。
+    /// </summary>
+    public static string NormalizeHorizontalAnchor(string value)
+    {
+        switch ((value ?? "").Trim().ToLowerInvariant())
+        {
+            case "left":
+                return HAnchorLeft;
+            case "center":
+            case "centre":
+                return HAnchorCenter;
+            case "right":
+                return HAnchorRight;
+            default:
+                return HAnchorAuto;
+        }
+    }
+
+    /// <summary>垂直对齐归一：Top / Middle / Bottom / Auto。center 与 middle 等价（配置手写习惯）。未知值回落 Auto。</summary>
+    public static string NormalizeVerticalAnchor(string value)
+    {
+        switch ((value ?? "").Trim().ToLowerInvariant())
+        {
+            case "top":
+                return VAnchorTop;
+            case "middle":
+            case "center":
+            case "centre":
+                return VAnchorMiddle;
+            case "bottom":
+                return VAnchorBottom;
+            default:
+                return VAnchorAuto;
+        }
+    }
+
+    /// <summary>
+    /// C3 之前只有 <c>Style.CardAlign</c> 决定卡片左边缘还是右边缘共线，等价于今天的水平对齐。
+    /// 它是一个三选一枚举，只能映射到 Left / Right / Auto 三个值，垂直对齐在旧版没有对应概念，
+    /// 因此这里只推导水平轴，垂直轴留给字段默认值 Top（与旧行为逐像素一致）。
+    /// </summary>
+    public static string MigrateHorizontalAnchor(string cardAlign)
+    {
+        switch (NormalizeCardAlign(cardAlign))
+        {
+            case HAnchorLeft:
+                return HAnchorLeft;
+            case HAnchorRight:
+                return HAnchorRight;
+            default:
+                return HAnchorAuto;
+        }
+    }
+
+    /// <summary>
+    /// 非法组合收窄（合法组合矩阵见 docs/design/layout-model-布局模型.md §3）：
+    /// 纵向布局只有 Top / Middle 有意义，Bottom / Auto 收窄成 Top；横向布局四档都生效；
+    /// 自由布局两轴都被忽略但**不清零**——清零会让用户切回纵/横时丢掉刚刚的设定。
+    /// 收窄只记一条 Warn，绝不抛异常：本方法在配置加载路径上，抛出去会把整份设置判成损坏并备份重置。
+    /// </summary>
+    public static void ApplyLayoutCombination(OverlaySettings overlay)
+    {
+        if (overlay is null) return;
+        if (string.Equals(overlay.LayoutMode, LayoutModeFree, StringComparison.OrdinalIgnoreCase)) return;
+        if (string.Equals(overlay.LayoutMode, LayoutModeHorizontal, StringComparison.OrdinalIgnoreCase)) return;
+        if (string.Equals(overlay.VerticalAnchor, VAnchorTop, StringComparison.OrdinalIgnoreCase)) return;
+        if (string.Equals(overlay.VerticalAnchor, VAnchorMiddle, StringComparison.OrdinalIgnoreCase)) return;
+        if (!_verticalAnchorNarrowed)
+        {
+            _verticalAnchorNarrowed = true;
+            Log.Warn($"设置：纵向布局不支持垂直对齐「{overlay.VerticalAnchor}」，已按顶对齐处理");
+        }
+
+        overlay.VerticalAnchor = VAnchorTop;
+    }
+
+    // 收窄告警每进程只记一次：Normalize 在每次保存 / 每次预览草稿上都会跑，逐次记录会刷爆日志。
+    static bool _verticalAnchorNarrowed;
+
+    /// <summary>边缘条位置归一：Auto / Left / Right / Top / Bottom，未知值回落 Auto（跟随布局解析）。</summary>
+    public static string NormalizeEdgeBarSide(string value)
+    {
+        switch ((value ?? "").Trim().ToLowerInvariant())
+        {
+            case "left":
+                return EdgeBarSideLeft;
+            case "right":
+                return EdgeBarSideRight;
+            case "top":
+                return EdgeBarSideTop;
+            case "bottom":
+                return EdgeBarSideBottom;
+            default:
+                return EdgeBarSideAuto;
+        }
+    }
+
+    /// <summary>
+    /// 边缘条位置解析（C5）：手选值直接生效；Auto 时跟随布局已解算好的结果——
+    /// 纵向布局按水平对齐取左 / 右（Center 再按整叠中心落在哪半边），横向布局按垂直对齐取上 / 下。
+    /// 只决定画在卡片的哪条边，不影响任何排列坐标，所以可以安全地在渲染层反复调用。
+    /// 自由布局暂按左边缘条（C6.1 会给出每卡方向）。
+    /// </summary>
+    public static string ResolveEdgeBarSide(string configured, string layoutMode, string horizontalAnchor, string verticalAnchor, double cardCenterX, double workWidth)
+    {
+        string side = NormalizeEdgeBarSide(configured);
+        if (!string.Equals(side, EdgeBarSideAuto, StringComparison.OrdinalIgnoreCase)) return side;
+        if (string.Equals(NormalizeLayoutMode(layoutMode), LayoutModeHorizontal, StringComparison.OrdinalIgnoreCase))
+            return string.Equals(NormalizeVerticalAnchor(verticalAnchor), VAnchorBottom, StringComparison.OrdinalIgnoreCase)
+                ? EdgeBarSideBottom
+                : EdgeBarSideTop;
+        if (string.Equals(NormalizeLayoutMode(layoutMode), LayoutModeFree, StringComparison.OrdinalIgnoreCase))
+            return EdgeBarSideLeft;
+        switch (NormalizeHorizontalAnchor(horizontalAnchor))
+        {
+            case HAnchorRight:
+                return EdgeBarSideRight;
+            case HAnchorCenter:
+                return workWidth > 1 && cardCenterX < workWidth / 2 ? EdgeBarSideLeft : EdgeBarSideRight;
+            default:
+                return EdgeBarSideLeft;
         }
     }
 
@@ -698,6 +887,22 @@ public sealed class OverlaySettings
     /// <summary>卡片圆角（现代包 = 22，Apple 连续曲率）。</summary>
     public double CornerRadius = 22;
     public bool Shadow = true;
+
+    /// <summary>
+    /// 布局方式：<see cref="Settings.LayoutModeVertical"/> / <see cref="Settings.LayoutModeHorizontal"/> /
+    /// <see cref="Settings.LayoutModeFree"/>。纵向是原行为，作为默认值保证老配置逐像素不变。
+    /// </summary>
+    public string LayoutMode = Settings.LayoutModeVertical;
+
+    /// <summary>
+    /// 水平对齐：Left / Center / Right / Auto（自动左右）。
+    /// 空字符串 = 该键从未被写过（C3 之前的老配置）：<see cref="Settings.Normalize"/> 会按旧
+    /// <c>Style.CardAlign</c> 推导一次；写回后恒为非空，所以迁移天然幂等，不再需要额外标记位。
+    /// </summary>
+    public string HorizontalAnchor = "";
+
+    /// <summary>垂直对齐：Top / Middle / Bottom / Auto（自动上下）。纵向布局只用 Top / Middle。</summary>
+    public string VerticalAnchor = Settings.VAnchorTop;
 }
 
 public sealed class StyleSettings
@@ -759,10 +964,16 @@ public sealed class StyleSettings
     /// <summary>全局圆环端点形状：Auto / Square / Round / Segmented。Auto = 沿用原 Round 线帽。</summary>
     public string RingShape = Settings.DefaultShape;
 
-    /// <summary>2.46.3：边缘条开关/粗细/颜色；颜色空 = 跟随 Accent。位置随卡片对齐自动左/右。</summary>
+    /// <summary>2.46.3：边缘条开关/粗细/颜色；颜色空 = 跟随 Accent。</summary>
     public bool EdgeBar = false;
     public double EdgeBarWidth = 3;
     public string EdgeBarColor = "";
+
+    /// <summary>
+    /// 边缘条位置（C5）：Auto = 跟随布局解析（纵向按水平对齐取左/右，横向按垂直对齐取上/下）；
+    /// Left / Right / Top / Bottom = 用户手选。只影响观感，不参与排列。
+    /// </summary>
+    public string EdgeBarSide = Settings.EdgeBarSideAuto;
 
     /// <summary>2.48.2：边缘条开启时的专属出场擦入动效；边缘条关闭时不生效。</summary>
     public bool EdgeBarWipe;

@@ -4,6 +4,7 @@ using System.Runtime.ExceptionServices;
 using System.Threading;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Documents;
 using MirrorpondHUD.Ui.Controls;
 using Xunit;
 
@@ -17,6 +18,9 @@ namespace MirrorpondHUD.Tests;
 /// </summary>
 public sealed class SettingsFormProfileTests
 {
+    static string TextOf(TextBlock block) =>
+        new TextRange(block.ContentStart, block.ContentEnd).Text;
+
     /// <summary>WPF 元素有线程亲和性，与 <see cref="TextCanvasLayoutTests"/> 一样在 STA 线程里跑。</summary>
     static void RunSta(Action action)
     {
@@ -130,8 +134,11 @@ public sealed class SettingsFormProfileTests
             Assert.Null(byDefault.HintSpacing);
             Assert.Equal(8.0, overridden.HintSpacing);
 
-            TextBlock defaultHint = byDefault.Children.OfType<TextBlock>().Single(t => t.Text == "默认说明");
-            TextBlock overriddenHint = overridden.Children.OfType<TextBlock>().Single(t => t.Text == "例外说明");
+            // Maple 混排把文案拆进了 Inlines，TextBlock.Text 读回空串；按可见文本内容匹配。
+            TextBlock defaultHint = byDefault.Children.OfType<TextBlock>()
+                .Single(t => TextOf(t) == "默认说明");
+            TextBlock overriddenHint = overridden.Children.OfType<TextBlock>()
+                .Single(t => TextOf(t) == "例外说明");
             Assert.Equal(new Thickness(110, 10, 0, 0), defaultHint.Margin);
             Assert.Equal(new Thickness(110, 8, 0, 0), overriddenHint.Margin);
 

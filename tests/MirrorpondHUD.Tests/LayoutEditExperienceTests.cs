@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Reflection;
 using System.Windows.Threading;
@@ -57,7 +57,8 @@ public sealed class LayoutEditExperienceTests
     public void EndingEditRecomputesRightEdgeFromRestoredAnchor() => ParticleContainmentTests.RunSta(() =>
     {
         var settings = new Settings();
-        settings.Style.CardAlign = "Right";
+        // C3：右对齐的唯一真源是 Overlay.HorizontalAnchor；Style.CardAlign 只剩迁移入口。
+        settings.Overlay.HorizontalAnchor = Settings.HAnchorRight;
         settings.Overlay.X = 20;
         var layout = new CardLayoutCoordinator(new List<CardSlot>(), () => settings, () => false, Dispatcher.CurrentDispatcher);
         layout.Layout();

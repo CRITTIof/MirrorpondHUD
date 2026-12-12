@@ -378,11 +378,30 @@ internal sealed class SettingsApplier
         double cardLeft = CardLayoutCoordinator.PhysicalToDip(physicalX, scaleX, screen.WorkLeft);
         double cardTop = CardLayoutCoordinator.PhysicalToDip(physicalY, scaleY, screen.WorkTop);
         double cardWidth = slot.Window.CardWidth;
+        double cardHeight = slot.Window.CardHeight;
 
-        CardLayoutCoordinator.StackPlan plan = _layout.PlanVisible(workHeight, _host.Settings.Overlay.Y);
-        double targetLeft = CardLayoutCoordinator.ClampCardLeft(
-            cardLeft, cardWidth, workWidth, ResolveDragAlign(cardLeft, cardWidth, workWidth));
-        double targetTop = CardLayoutCoordinator.ClampCardTop(cardTop, _layout.ShownIndexOf(slot), plan);
+        // C3：横向布局的主轴是 X、交叉轴是 Y，纵向正好相反；两者用不同的纯函数夹取，
+        // 不能混用——否则横向拖动时卡片会被“整叠高度”约束住，视觉上根本拖不动。
+        bool horizontal = IsHorizontalLayout(_host.Settings);
+        double targetLeft;
+        double targetTop;
+        string stackShape;
+        if (horizontal)
+        {
+            CardLayoutCoordinator.RowPlan row = _layout.PlanRowVisible(
+                workWidth, workHeight, _host.Settings.Overlay.X, _host.Settings.Overlay.Y);
+            targetLeft = CardLayoutCoordinator.ClampCardLeftInRow(cardLeft, _layout.ShownIndexOf(slot), row);
+            targetTop = CardLayoutCoordinator.ClampCardY(cardTop, cardHeight, workHeight);
+            stackShape = $"整行={row.RowWidth:0.#}";
+        }
+        else
+        {
+            CardLayoutCoordinator.StackPlan plan = _layout.PlanVisible(workHeight, _host.Settings.Overlay.Y);
+            targetLeft = CardLayoutCoordinator.ClampCardLeft(
+                cardLeft, cardWidth, workWidth, ResolveDragAlign(cardLeft, cardWidth, workWidth));
+            targetTop = CardLayoutCoordinator.ClampCardTop(cardTop, _layout.ShownIndexOf(slot), plan);
+            stackShape = $"整叠={plan.StackHeight:0.#}";
+        }
 
         // 没有被夹取时保留原始物理落点：DIP 往返在 125% / 175% 缩放下可能差 1px，
         // 每帧重算会让拖动看起来抖一下。夹取时才按目标屏 DPI 重新换算。
@@ -396,7 +415,7 @@ internal sealed class SettingsApplier
         {
             _dragLimitedLogged = true;
             Log.Debug($"拖动已在工作区内受限: 卡片=({physicalX},{physicalY})→({x},{y}) "
-                      + $"整叠={plan.StackHeight:0.#} 工作区={workWidth:0}x{workHeight:0} 屏={screen.DeviceName}");
+                      + $"{stackShape} 工作区={workWidth:0}x{workHeight:0} 屏={screen.DeviceName}");
         }
 
         return (x, y);
@@ -408,11 +427,17 @@ internal sealed class SettingsApplier
     /// </summary>
     bool ResolveDragAlign(double cardLeft, double cardWidth, double workWidth)
     {
-        string align = Settings.NormalizeCardAlign(_host.Settings.Style.CardAlign);
-        if (string.Equals(align, "Right", StringComparison.OrdinalIgnoreCase)) return true;
-        if (string.Equals(align, "Left", StringComparison.OrdinalIgnoreCase)) return false;
+        string align = Settings.NormalizeHorizontalAnchor(_host.Settings.Overlay.HorizontalAnchor);
+        if (string.Equals(align, Settings.HAnchorRight, StringComparison.Ordinal)) return true;
+        if (string.Equals(align, Settings.HAnchorLeft, StringComparison.Ordinal)) return false;
+        if (string.Equals(align, Settings.HAnchorCenter, StringComparison.Ordinal)) return false;
         return cardLeft + cardWidth / 2 >= workWidth / 2;
     }
+
+    /// <summary>C3：当前是否横向排列（拖动 / 落点换算走另一套行几何）。</summary>
+    static bool IsHorizontalLayout(Settings settings) =>
+        string.Equals(Settings.NormalizeLayoutMode(settings?.Overlay?.LayoutMode),
+                      Settings.LayoutModeHorizontal, StringComparison.Ordinal);
 
     /// <summary>拖拽整叠卡片后的新锚点：动画重排、落盘，并同步设置窗里的位置显示。</summary>
     public void OnCardMoved(CardSlot slot, int physicalX, int physicalY, int monitor, bool persist = true)
@@ -445,55 +470,88 @@ internal sealed class SettingsApplier
         double landedY = CardLayoutCoordinator.PhysicalToDip(physicalY, scaleY, screen.WorkTop);
         double cardWidth = slot.Window.CardWidth;
         double cardCenterX = landedX + cardWidth / 2;
+        string align;
 
-        // 整叠宽度取 Layout 算出的那个值：EndDrag 重算右边缘用的就是它，
-        // 两处取不同宽度会让右对齐松手后横向跳。
-        double stackWidth = _layout.StackWidth;
-        if (stackWidth <= 0)
+        if (IsHorizontalLayout(settings))
         {
-            stackWidth = cardWidth;
-            foreach (CardSlot card in _host.Cards)
-            {
-                if (card.Shown && card.Window is not null)
-                    stackWidth = Math.Max(stackWidth, card.Window.CardWidth);
-            }
+            // C3 横向：主轴 X 由整行几何反算，交叉轴 Y 由行高与垂直对齐反算。
+            // 锚点仍统一为「目标工作区左上角起的 DIP」，横向时它是整行的左上起点。
+            CardLayoutCoordinator.RowPlan row = _layout.PlanRowVisible(
+                workWidth, workHeight, settings.Overlay.X, settings.Overlay.Y);
+            int rowIndex = _layout.ShownIndexOf(slot);
+            double rowCardLeft = CardLayoutCoordinator.ClampCardLeftInRow(landedX, rowIndex, row);
+            double rowCardTop = CardLayoutCoordinator.ClampCardY(landedY, slot.Window.CardHeight, workHeight);
+            double offsetX = rowIndex >= 0 && rowIndex < row.Lefts.Length ? row.Lefts[rowIndex] : 0.0;
+            double crossOffset = rowIndex >= 0 && rowIndex < row.Tops.Length
+                ? row.Tops[rowIndex] - row.StartY
+                : 0.0;
+
+            // 整行 / 整行高放不进工作区时合法起点只有 0；锚点不写负值。
+            settings.Overlay.X = Math.Max(0.0, Math.Min(rowCardLeft - offsetX,
+                                                       Math.Max(0.0, workWidth - row.RowWidth)));
+            settings.Overlay.Y = Math.Max(0.0, Math.Min(rowCardTop - crossOffset,
+                                                       Math.Max(0.0, workHeight - row.RowHeight)));
+            align = Settings.NormalizeHorizontalAnchor(settings.Overlay.HorizontalAnchor);
+
+            settings.Overlay.Monitor = monitor;
+            settings.Overlay.MonitorDevice = ScreenGeometry.DeviceNameOf(monitor);
+
+            Log.Debug($"拖动落点（横向）: 卡片({landedX:0.#},{landedY:0.#})→({rowCardLeft:0.#},{rowCardTop:0.#}) "
+                      + $"行内偏移={offsetX:0.#} 交叉偏移={crossOffset:0.#} "
+                      + $"锚点=({settings.Overlay.X:0.#},{settings.Overlay.Y:0.#}) "
+                      + $"整行={row.RowWidth:0.#} 工作区={workWidth:0}x{workHeight:0} 对齐={align}");
         }
+        else
+        {
+            // 整叠宽度取 Layout 算出的那个值：EndDrag 重算右边缘用的就是它，
+            // 两处取不同宽度会让右对齐松手后横向跳。
+            double stackWidth = _layout.StackWidth;
+            if (stackWidth <= 0)
+            {
+                stackWidth = cardWidth;
+                foreach (CardSlot card in _host.Cards)
+                {
+                    if (card.Shown && card.Window is not null)
+                        stackWidth = Math.Max(stackWidth, card.Window.CardWidth);
+                }
+            }
 
-        // 自动对齐以“被抓住的卡片”为基准：它在屏幕左半边就整叠左对齐，
-        // 在右半边就整叠右对齐；显式左 / 右对齐也统一用同一个公式，
-        // 保证松手时被抓卡正好停在落点，其余卡片向它看齐。
-        string align = Settings.NormalizeCardAlign(settings.Style.CardAlign);
-        if (align == "Auto")
-            align = cardCenterX < workWidth / 2 ? "Left" : "Right";
+            // 自动对齐以“被抓住的卡片”为基准：它在屏幕左半边就整叠左对齐，
+            // 在右半边就整叠右对齐；显式左 / 右对齐也统一用同一个公式，
+            // 保证松手时被抓卡正好停在落点，其余卡片向它看齐。
+            align = Settings.NormalizeHorizontalAnchor(settings.Overlay.HorizontalAnchor);
+            if (string.Equals(align, Settings.HAnchorAuto, StringComparison.Ordinal))
+                align = cardCenterX < workWidth / 2 ? Settings.HAnchorLeft : Settings.HAnchorRight;
 
-        // T-11：锚点由「落点 - 卡片在整叠内的偏移」反算，偏移来自 PlanStack 的几何，
-        // 不再用 slot.Dialog.Overlay.Y - 锚点。后者是上一帧被夹取过的显示位置：
-        // 整叠一贴过底，这个偏移就永久带着夹取误差，之后即使落点合法也会被 Layout 吸回。
-        CardLayoutCoordinator.StackPlan plan = _layout.PlanVisible(workHeight, settings.Overlay.Y);
-        int index = _layout.ShownIndexOf(slot);
-        double cardTop = CardLayoutCoordinator.ClampCardTop(landedY, index, plan);
-        double cardLeft = CardLayoutCoordinator.ClampCardLeft(
-            landedX, cardWidth, workWidth, string.Equals(align, "Right", StringComparison.Ordinal));
+            // T-11：锚点由「落点 - 卡片在整叠内的偏移」反算，偏移来自 PlanStack 的几何，
+            // 不再用 slot.Dialog.Overlay.Y - 锚点。后者是上一帧被夹取过的显示位置：
+            // 整叠一贴过底，这个偏移就永久带着夹取误差，之后即使落点合法也会被 Layout 吸回。
+            CardLayoutCoordinator.StackPlan plan = _layout.PlanVisible(workHeight, settings.Overlay.Y);
+            int index = _layout.ShownIndexOf(slot);
+            double cardTop = CardLayoutCoordinator.ClampCardTop(landedY, index, plan);
+            double cardLeft = CardLayoutCoordinator.ClampCardLeft(
+                landedX, cardWidth, workWidth, string.Equals(align, Settings.HAnchorRight, StringComparison.Ordinal));
 
-        double offsetY = index >= 0 && index < plan.Tops.Length ? plan.Tops[index] : 0.0;
-        double anchorY = cardTop - offsetY;
-        // 整叠超高时合法起始 Y 只有 0；锚点语义是「工作区左上角起的 DIP」，不写负值。
-        anchorY = Math.Max(0.0, Math.Min(anchorY, Math.Max(0.0, workHeight - plan.StackHeight)));
-        settings.Overlay.Y = anchorY;
+            double offsetY = index >= 0 && index < plan.Tops.Length ? plan.Tops[index] : 0.0;
+            double anchorY = cardTop - offsetY;
+            // 整叠超高时合法起始 Y 只有 0；锚点语义是「工作区左上角起的 DIP」，不写负值。
+            anchorY = Math.Max(0.0, Math.Min(anchorY, Math.Max(0.0, workHeight - plan.StackHeight)));
+            settings.Overlay.Y = anchorY;
 
-        settings.Overlay.X = align == "Right"
-            ? cardLeft + cardWidth - stackWidth
-            : cardLeft;
+            settings.Overlay.X = string.Equals(align, Settings.HAnchorRight, StringComparison.Ordinal)
+                ? cardLeft + cardWidth - stackWidth
+                : cardLeft;
 
-        settings.Overlay.Monitor = monitor;
-        // G-14：被拖到哪台显示器，就把那台的设备名一起落盘，之后枚举顺序变化也能找回来。
-        settings.Overlay.MonitorDevice = ScreenGeometry.DeviceNameOf(monitor);
+            settings.Overlay.Monitor = monitor;
+            // G-14：被拖到哪台显示器，就把那台的设备名一起落盘，之后枚举顺序变化也能找回来。
+            settings.Overlay.MonitorDevice = ScreenGeometry.DeviceNameOf(monitor);
 
-        // 拖动中已按同一口径限制过落点，这里不再做第二次「贴边吸附」：
-        // 两套 clamp 不一致正是松手回跳的来源；EndDrag 的 Layout 会复现同一结果。
-        Log.Debug($"拖动落点: 卡片({landedX:0.#},{landedY:0.#})→({cardLeft:0.#},{cardTop:0.#}) "
-                  + $"卡内偏移={offsetY:0.#} 锚点=({settings.Overlay.X:0.#},{anchorY:0.#}) "
-                  + $"整叠={plan.StackHeight:0.#} 工作区={workWidth:0}x{workHeight:0} 对齐={align}");
+            // 拖动中已按同一口径限制过落点，这里不再做第二次「贴边吸附」：
+            // 两套 clamp 不一致正是松手回跳的来源；EndDrag 的 Layout 会复现同一结果。
+            Log.Debug($"拖动落点: 卡片({landedX:0.#},{landedY:0.#})→({cardLeft:0.#},{cardTop:0.#}) "
+                      + $"卡内偏移={offsetY:0.#} 锚点=({settings.Overlay.X:0.#},{anchorY:0.#}) "
+                      + $"整叠={plan.StackHeight:0.#} 工作区={workWidth:0}x{workHeight:0} 对齐={align}");
+        }
 
         _layout.EndDrag(slot, align);
         if (persist) SaveSettings();

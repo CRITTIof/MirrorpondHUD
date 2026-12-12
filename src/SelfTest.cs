@@ -1753,8 +1753,97 @@ internal static class SelfTest
                         && layoutTarget.Cards[0].Hotkey == "F1"
                         && layoutMessage.IndexOf("1 张卡片当前不存在", StringComparison.Ordinal) >= 0;
 
+            // 10) 布局模型归一化（C3）：模式 / 水平锚 / 垂直锚 / 旧 CardAlign 迁移 / 非法组合收窄 / 边缘条方向。
+            bool normalizeOk =
+                Settings.NormalizeLayoutMode("horizontal") == Settings.LayoutModeHorizontal
+                && Settings.NormalizeLayoutMode("H") == Settings.LayoutModeHorizontal
+                && Settings.NormalizeLayoutMode("free") == Settings.LayoutModeFree
+                && Settings.NormalizeLayoutMode(null) == Settings.LayoutModeVertical
+                && Settings.NormalizeLayoutMode("纵向") == Settings.LayoutModeVertical
+                && Settings.NormalizeHorizontalAnchor("middle") == Settings.HAnchorAuto
+                && Settings.NormalizeHorizontalAnchor("center") == Settings.HAnchorCenter
+                && Settings.NormalizeHorizontalAnchor("LEFT") == Settings.HAnchorLeft
+                && Settings.NormalizeVerticalAnchor("center") == Settings.VAnchorMiddle
+                && Settings.NormalizeVerticalAnchor("bottom") == Settings.VAnchorBottom
+                && Settings.NormalizeVerticalAnchor(null) == Settings.VAnchorAuto
+                && Settings.MigrateHorizontalAnchor("Right") == Settings.HAnchorRight
+                && Settings.MigrateHorizontalAnchor("Auto") == Settings.HAnchorAuto
+                && Settings.NormalizeEdgeBarSide("TOP") == Settings.EdgeBarSideTop;
+
+            var narrowed = new OverlaySettings { LayoutMode = Settings.LayoutModeVertical, VerticalAnchor = Settings.VAnchorBottom };
+            Settings.ApplyLayoutCombination(narrowed);
+            var kept = new OverlaySettings { LayoutMode = Settings.LayoutModeVertical, VerticalAnchor = Settings.VAnchorMiddle };
+            Settings.ApplyLayoutCombination(kept);
+            var rowKept = new OverlaySettings { LayoutMode = Settings.LayoutModeHorizontal, VerticalAnchor = Settings.VAnchorBottom };
+            Settings.ApplyLayoutCombination(rowKept);
+            bool combinationOk = narrowed.VerticalAnchor == Settings.VAnchorTop
+                              && kept.VerticalAnchor == Settings.VAnchorMiddle
+                              && rowKept.VerticalAnchor == Settings.VAnchorBottom;
+
+            bool edgeSideOk =
+                Settings.ResolveEdgeBarSide(Settings.EdgeBarSideTop, Settings.LayoutModeVertical, Settings.HAnchorLeft,
+                                            Settings.VAnchorTop, 100, 1920) == Settings.EdgeBarSideTop
+                && Settings.ResolveEdgeBarSide(Settings.EdgeBarSideAuto, Settings.LayoutModeVertical, Settings.HAnchorLeft,
+                                               Settings.VAnchorTop, 100, 1920) == Settings.EdgeBarSideLeft
+                && Settings.ResolveEdgeBarSide(Settings.EdgeBarSideAuto, Settings.LayoutModeVertical, Settings.HAnchorRight,
+                                               Settings.VAnchorTop, 1900, 1920) == Settings.EdgeBarSideRight
+                && Settings.ResolveEdgeBarSide(Settings.EdgeBarSideAuto, Settings.LayoutModeHorizontal, Settings.HAnchorLeft,
+                                               Settings.VAnchorBottom, 100, 1920) == Settings.EdgeBarSideBottom
+                && Settings.ResolveEdgeBarSide(Settings.EdgeBarSideAuto, Settings.LayoutModeHorizontal, Settings.HAnchorLeft,
+                                               Settings.VAnchorTop, 100, 1920) == Settings.EdgeBarSideTop
+                && Settings.ResolveEdgeBarSide(Settings.EdgeBarSideAuto, Settings.LayoutModeFree, Settings.HAnchorLeft,
+                                               Settings.VAnchorTop, 100, 1920) == Settings.EdgeBarSideLeft;
+
+            // 11) 横向排列几何（C3）：主轴起点按左 / 中 / 右锚点，交叉轴按顶 / 中 / 底对齐，间距压缩不缩卡。
+            double[] rowWidths = { 100, 200, 150 };
+            double[] rowHeights = { 100, 80, 120 };
+            double[] rowGaps = { 0, 10, 10 };
+            CardLayoutCoordinator.RowPlan rowLeft = CardLayoutCoordinator.PlanRow(
+                50, 100, 800, 1000, rowWidths, rowHeights, rowGaps,
+                Settings.HAnchorLeft, false, 0, Settings.VAnchorTop);
+            CardLayoutCoordinator.RowPlan rowCenter = CardLayoutCoordinator.PlanRow(
+                50, 100, 800, 1000, rowWidths, rowHeights, rowGaps,
+                Settings.HAnchorCenter, false, 0, Settings.VAnchorTop);
+            CardLayoutCoordinator.RowPlan rowRight = CardLayoutCoordinator.PlanRow(
+                50, 100, 800, 1000, rowWidths, rowHeights, rowGaps,
+                Settings.HAnchorRight, true, 800, Settings.VAnchorTop);
+            CardLayoutCoordinator.RowPlan rowMiddle = CardLayoutCoordinator.PlanRow(
+                50, 100, 800, 1000, rowWidths, rowHeights, rowGaps,
+                Settings.HAnchorLeft, false, 0, Settings.VAnchorMiddle);
+            CardLayoutCoordinator.RowPlan rowBottom = CardLayoutCoordinator.PlanRow(
+                50, 100, 800, 1000, rowWidths, rowHeights, rowGaps,
+                Settings.HAnchorLeft, false, 0, Settings.VAnchorBottom);
+            bool rowOk = Math.Abs(rowLeft.RowWidth - 470) < 0.01
+                      && Math.Abs(rowLeft.RowHeight - 120) < 0.01
+                      && Math.Abs(rowLeft.StartX - 50) < 0.01
+                      && Math.Abs(rowLeft.StartY - 100) < 0.01
+                      && Math.Abs(rowLeft.Lefts[1] - 110) < 0.01
+                      && Math.Abs(rowLeft.Lefts[2] - 320) < 0.01
+                      && Math.Abs(rowLeft.Tops[0] - 100) < 0.01
+                      && Math.Abs(rowCenter.StartX - 165) < 0.01
+                      && Math.Abs(rowRight.StartX - 330) < 0.01
+                      && Math.Abs(rowMiddle.StartY - 440) < 0.01
+                      && Math.Abs(rowMiddle.Tops[0] - 450) < 0.01
+                      && Math.Abs(rowMiddle.Tops[1] - 460) < 0.01
+                      && Math.Abs(rowBottom.StartY - 880) < 0.01
+                      && Math.Abs(rowBottom.Tops[1] - 920) < 0.01;
+
+            double[] wide = { 300, 300, 300 };
+            CardLayoutCoordinator.RowPlan squeezed = CardLayoutCoordinator.PlanRow(
+                0, 0, 600, 1000, wide, new[] { 100.0, 100.0, 100.0 }, rowGaps,
+                Settings.HAnchorLeft, false, 0, Settings.VAnchorTop);
+            bool squeezeOk = Math.Abs(squeezed.SpacingScale) < 0.01
+                          && Math.Abs(squeezed.RowWidth - 900) < 0.01
+                          && Math.Abs(squeezed.Lefts[1] - 300) < 0.01;
+
+            // 整行放得下：卡片的合法左边缘由整行框住（落点越界时夹回）；行内左边缘是绝对值。
+            bool rowClampOk = Math.Abs(CardLayoutCoordinator.ClampCardLeftInRow(-40, 0, rowLeft)) < 0.01
+                           && Math.Abs(CardLayoutCoordinator.ClampCardLeftInRow(200, 1, rowLeft) - 200) < 0.01
+                           && Math.Abs(CardLayoutCoordinator.ClampCardLeftInRow(900, 1, rowLeft) - 440) < 0.01;
+
             layoutOk = measured && legalDrops && bottomOk && topOk && overflowOk && singleOk
-                       && horizontalOk && dpiOk && convergeOk && captureSafe && applyOk;
+                       && horizontalOk && dpiOk && convergeOk && captureSafe && applyOk
+                       && normalizeOk && combinationOk && edgeSideOk && rowOk && squeezeOk && rowClampOk;
         }
         catch (Exception ex)
         {

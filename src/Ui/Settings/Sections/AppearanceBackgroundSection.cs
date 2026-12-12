@@ -157,7 +157,7 @@ internal sealed class AppearanceBackgroundSection : SettingsSectionBase
         cornerContent.Children.Add(cornerBox);
 
         _cornerHint = SettingsSectionControls.HostHint(
-            "Apple 圆角为连续曲率。", new Thickness(10, 0, 0, 0));
+            "圆角由系统绘制。", new Thickness(10, 0, 0, 0));
         _cornerHint.VerticalAlignment = VerticalAlignment.Center;
         _cornerHint.Visibility = Visibility.Collapsed;
         cornerContent.Children.Add(_cornerHint);

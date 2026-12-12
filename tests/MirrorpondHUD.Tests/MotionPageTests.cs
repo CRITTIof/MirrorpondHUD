@@ -16,7 +16,7 @@ public sealed class MotionPageTests
         Assert.Contains(motion.Sections, factory => factory(context) is AppearanceMotionSection);
         Assert.DoesNotContain(SettingsSectionCatalog.Find("appearance").Sections,
             factory => factory(context) is AppearanceMotionSection);
-        Assert.Equal(new[] { "content", "appearance", "motion", "data", "behavior", "hotkeys" },
+        Assert.Equal(new[] { "content", "appearance", "motion", "data", "behavior", "hotkeys", "about" },
             SettingsSectionCatalog.Pages.Select(page => page.Id));
     }
 }

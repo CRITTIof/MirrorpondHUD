@@ -24,8 +24,8 @@ public sealed class WindowRegionGeometryTests
         Assert.False(CardShapeGeometry.IsApple("Round"));
         Assert.True(CardShapeGeometry.IsApple("Apple"));
         var size = new System.Windows.Size(200, 100);
-        var round = CardShapeGeometry.Build(size, "Round", radius, false, false).GetFlattenedPathGeometry();
-        var apple = CardShapeGeometry.Build(size, "Apple", radius, false, false).GetFlattenedPathGeometry();
+        var round = CardShapeGeometry.Build(size, "Round", radius, false, null).GetFlattenedPathGeometry();
+        var apple = CardShapeGeometry.Build(size, "Apple", radius, false, null).GetFlattenedPathGeometry();
         Assert.Single(apple.Figures);
         Assert.True(apple.Figures[0].IsClosed);
         Assert.True(apple.FillContains(new System.Windows.Point(100, 50)));
@@ -45,6 +45,22 @@ public sealed class WindowRegionGeometryTests
                 Assert.False(apple.FillContains(outside), $"Apple 圆角不应包含 {outside}，半径={radius}");
             }
         }
+    }
+
+    [Theory]
+    [InlineData("Left")]
+    [InlineData("Right")]
+    [InlineData("Top")]
+    [InlineData("Bottom")]
+    [InlineData(null)]
+    public void EdgeBarSideProducesClosedGeometryInEveryDirection(string side)
+    {
+        var size = new System.Windows.Size(200, 100);
+        var geometry = CardShapeGeometry.Build(size, "Apple", 12, true, side).GetFlattenedPathGeometry();
+
+        Assert.Single(geometry.Figures);
+        Assert.True(geometry.Figures[0].IsClosed);
+        Assert.True(geometry.FillContains(new System.Windows.Point(100, 50)));
     }
 
     static System.Windows.Point CornerPoint(System.Windows.Size size, double inset, bool right, bool bottom) =>

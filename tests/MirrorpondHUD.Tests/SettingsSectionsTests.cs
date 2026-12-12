@@ -194,7 +194,7 @@ public sealed class SettingsSectionsTests
 
         // 目录顺序即标签页顺序：内容页在第 0 位。
         Assert.Same(page, SettingsSectionCatalog.Pages[0]);
-        Assert.Equal(new[] { "content", "appearance", "motion", "data", "behavior", "hotkeys" },
+        Assert.Equal(new[] { "content", "appearance", "motion", "data", "behavior", "hotkeys", "about" },
             SettingsSectionCatalog.Pages.Select(p => p.Id));
     }
 
@@ -524,7 +524,7 @@ public sealed class SettingsSectionsTests
                 devices: new StubDeviceSource(2)));
 
         ComboBox[] combos = FindAll<ComboBox>(page).ToArray();
-        ComboBox display = combos.Single(combo => combo.Items.Count == 2 && combo.Items[0] is ComboBoxItem);
+        ComboBox display = combos.Single(combo => combo.Items.Count == 3 && combo.Items[0] is ComboBoxItem);
         ComboBox logLevel = combos.Single(combo => combo.Items.Count == 4);
         ComboBox monitor = combos.Single(combo => combo.Items.Count == 2 && combo.Items[0] is string);
 
@@ -1480,7 +1480,7 @@ public sealed class SettingsSectionsTests
         Assert.Equal("\uE1DD", page.IconGlyph);
 
         List<ISettingsSection> sections = page.Sections.Select(factory => factory(CreateContext())).ToList();
-        Assert.Equal(11, sections.Count);
+        Assert.Equal(12, sections.Count);
         Assert.Collection(sections,
             section =>
             {
@@ -1501,6 +1501,14 @@ public sealed class SettingsSectionsTests
                 Assert.Equal("appearance.cards", section.Id);
                 Assert.Equal("卡片", section.Title);
                 Assert.Equal(12, section.Order);
+                Assert.False(section.IsFlat);
+            },
+            section =>
+            {
+                // C3：布局是几何分区，必须排在「卡片」(12) 与「文字」(15) 之间，不能并进卡片分区。
+                Assert.Equal("appearance.layout", section.Id);
+                Assert.Equal("布局", section.Title);
+                Assert.Equal(13, section.Order);
                 Assert.False(section.IsFlat);
             },
             section =>
@@ -1572,10 +1580,10 @@ public sealed class SettingsSectionsTests
             SettingsSectionCatalog.Find(SettingsSectionCatalog.AppearancePageId), CreateContext());
 
         // 外观页没有 legacy 子树，Markdown 排在文字之后；动效使用独立页面。
-        Assert.Equal(11, page.Panel.Children.Count);
+        Assert.Equal(12, page.Panel.Children.Count);
         Assert.Equal(new[]
                      {
-                         "appearance.theme", "appearance.palette", "appearance.cards",
+                         "appearance.theme", "appearance.palette", "appearance.cards", "appearance.layout",
                          "appearance.text", "appearance.markdown", "appearance.cli", "appearance.background",
                          "appearance.decoration", "appearance.contour",
                          "appearance.endfield", "appearance.advanced",
@@ -1649,8 +1657,8 @@ public sealed class SettingsSectionsTests
         Assert.True(EffectiveVisible(source));
         source.SelectedIndex = 1;
         Assert.Equal("Gpu", settings.Style.GlassSource);
-        TextBlock sourceHint = FindAll<TextBlock>(advanced).Single(block => block.Text.Contains("DXGI"));
-        Assert.True(EffectiveVisible(sourceHint));
+        TextBlock modeHint = FindAll<TextBlock>(advanced).Single(block => block.Text.Contains("卡片后方取样"));
+        Assert.True(EffectiveVisible(modeHint));
 
         // 滑块 → 设置树 + 数字框同步。
         blur.Value = 26;
@@ -1726,30 +1734,22 @@ public sealed class SettingsSectionsTests
         List<Slider> sliders = FindAll<Slider>(advanced).ToList();
         Slider blur = sliders.Single(slider => Math.Abs(slider.Maximum - 60) < 0.1);
         Slider fps = sliders.Single(slider => Math.Abs(slider.Maximum - 30) < 0.1);
-        TextBlock modeHint = FindAll<TextBlock>(advanced).Single(block => block.Text.Contains("独立底板"));
-        TextBlock fpsHint = FindAll<TextBlock>(advanced).Single(block => block.Text.Contains("桌面静止时可降到 5 帧"));
+        TextBlock modeHint = FindAll<TextBlock>(advanced).Single(block => block.Text.Contains("由系统绘制"));
 
         // 系统亚克力：模糊强度 / 帧率 / 取图方式都不可调，提示解释「由系统决定」。
         Assert.True(EffectiveVisible(acrylic));
         Assert.False(EffectiveVisible(blur));
         Assert.False(EffectiveVisible(fps));
-        Assert.False(EffectiveVisible(fpsHint));
         Assert.False(EffectiveVisible(source));
-        Assert.Contains("独立底板", modeHint.Text);
+        Assert.Contains("模糊与帧率不可调", modeHint.Text);
 
-        // 桌面取样：模糊 / 帧率可调，取图方式出现，提示切换为「抓屏 + 排除自己」。
+        // 桌面取样：模糊 / 帧率可调，取图方式出现，提示说明截图不可见。
         mode.SelectedIndex = 1;
         Assert.True(EffectiveVisible(blur));
         Assert.True(EffectiveVisible(fps));
-        Assert.True(EffectiveVisible(fpsHint));
         Assert.True(EffectiveVisible(source));
         Assert.True(source.IsEnabled);
-        Assert.Contains("排除在截屏之外", modeHint.Text);
-
-        // 取图方式提示随选择切换（旧 UpdateGlassUiState 的三段文案）。
-        source.SelectedIndex = 2;
-        TextBlock sourceHint = FindAll<TextBlock>(advanced).Single(block => block.Text.Contains("GDI BitBlt"));
-        Assert.True(EffectiveVisible(sourceHint));
+        Assert.Contains("截图与录屏看不到卡片", modeHint.Text);
 
         // 兼容：可调模糊 / 帧率，但不抓屏，所以不显示取图方式。
         mode.SelectedIndex = 2;
@@ -1757,7 +1757,7 @@ public sealed class SettingsSectionsTests
         Assert.True(EffectiveVisible(fps));
         Assert.False(EffectiveVisible(source));
         Assert.False(source.IsEnabled);
-        Assert.Contains("当作卡片底色", modeHint.Text);
+        Assert.Contains("抓取卡片后方画面并模糊", modeHint.Text);
 
         // 关掉毛玻璃：整段选项隐藏；重新打开后仍按当前模式显示。
         acrylic.IsChecked = false;
@@ -2037,7 +2037,6 @@ public sealed class SettingsSectionsTests
         ComboBox motionProfile = ComboByTag(motion, "Off");
         ComboBox loopEffect = ComboByTag(motion, "Contour");
         TextBox welcome = FindAll<TextBox>(motion).Single(box => box.Text == "Welcome Back");
-        TextBlock particleHint = FindAll<TextBlock>(motion).Single(block => block.Text.Contains("粒子只在预设"));
         Slider particleSize = SliderByRange(motion, 0.8, 4.0);
         CardFormRow durationRow = RowByLabel(motion, "循环时长");
         CardFormRow amplitudeRow = RowByLabel(motion, "呼吸幅度");
@@ -2048,14 +2047,12 @@ public sealed class SettingsSectionsTests
         // 默认（无粒子、动效开）：启动动画入口与选项组可见，粒子面板 / 说明隐藏。
         Assert.True(EffectiveVisible(intro));
         Assert.True(EffectiveVisible(welcome));
-        Assert.False(EffectiveVisible(particleHint));
         Assert.False(EffectiveVisible(particleSize));
 
-        // 粒子聚字：启动打字动画入口收起，粒子说明与参数面板出现。
+        // 粒子聚字：启动打字动画入口收起，粒子参数面板出现。
         textEffect.SelectedIndex = 1;
         Assert.False(EffectiveVisible(intro));
         Assert.False(EffectiveVisible(welcome));
-        Assert.True(EffectiveVisible(particleHint));
         Assert.True(EffectiveVisible(particleSize));
         Assert.True(particleSize.IsEnabled);
 
@@ -2421,7 +2418,7 @@ public sealed class SettingsSectionsTests
         context.VisibilityHub.Notify();
         CardFormRow cornerRow = RowByLabel(background, "角处理");
         TextBlock cornerHint = FindAll<TextBlock>(background)
-            .Single(block => block.Text.Contains("系统亚克力"));
+            .Single(block => block.Text.Contains("圆角由系统绘制"));
         Assert.False(cornerRow.IsEnabled);
         Assert.Equal(0.55, cornerRow.Opacity);
         Assert.True(EffectiveVisible(cornerHint));
@@ -2434,7 +2431,7 @@ public sealed class SettingsSectionsTests
 
         // 配色镜像登记：背景色 / 边缘条颜色的原控件已接进上下文注册表。
         Assert.NotNull(context.Colors.Find("背景色")?.Source);
-        Assert.NotNull(context.Colors.Find("边缘条颜色")?.Source);
+        Assert.NotNull(context.Colors.Find("边缘色")?.Source);
 
         // Reload（保存换副本 / 恢复默认 / 导入主题）：控件跟随新树，旧树不变。
         var next = new Settings();
@@ -2564,7 +2561,7 @@ public sealed class SettingsSectionsTests
         Assert.True(appearanceChanges > 0);
         Assert.NotNull(context.Colors.Find("成功色")?.Source);
         Assert.NotNull(context.Colors.Find("警告色")?.Source);
-        Assert.NotNull(context.Colors.Find("进度条颜色")?.Source);
+        Assert.NotNull(context.Colors.Find("进度色")?.Source);
 
         // Reload：新树回填，旧树不变；显隐按新树的纹样重算。
         var next = new Settings();
@@ -2926,9 +2923,9 @@ public sealed class SettingsSectionsTests
         Assert.Equal(
             new[]
             {
-                "文字颜色", "背景色", "强调色", "危险色", "成功色", "警告色", "进度条颜色",
-                "弱化色", "边框色", "面板色", "滚动条", "滚动条悬停", "描边颜色",
-                "边缘条颜色", "预览底色",
+                "文字颜色", "背景色", "强调色", "危险色", "成功色", "警告色", "进度色",
+                "弱化色", "边框色", "面板色", "滚动条", "悬停色", "描边颜色",
+                "边缘色", "预览底色",
             },
             context.Colors.Fields.Select(field => field.Label).ToArray());
 
@@ -3056,10 +3053,10 @@ public sealed class SettingsSectionsTests
     // ==================== 外观页 M4d：卡片 / 文字 / CLI ====================
 
     [Fact]
-    public void AppearanceCardsWritesBackReloadsAndKeepsThemeIdentity() => RunSta(() =>
+    public void AppearanceCardsKeepsValidityAndLeavesAlignmentToLayout() => RunSta(() =>
     {
         var settings = new Settings();
-        settings.Style.CardAlign = "Auto";
+        settings.Style.ShowValidityMark = true;
 
         int changes = 0;
         int appearanceChanges = 0;
@@ -3070,30 +3067,88 @@ public sealed class SettingsSectionsTests
             SettingsSectionCatalog.Find(SettingsSectionCatalog.AppearancePageId), context);
         DependencyObject cards = SectionBody(page, "appearance.cards");
 
-        ComboBox align = FindAll<ComboBox>(cards).Single(combo =>
+        // C3：对齐方式整行迁到「布局」分区。这里留下同款下拉就会双写（改了不生效）。
+        Assert.DoesNotContain(FindAll<ComboBox>(cards), combo =>
             combo.Items.OfType<ComboBoxItem>().Any(item => (item.Tag as string) == "Right"));
-        Assert.Equal(0, align.SelectedIndex);   // 自动
 
-        // 写回只有三档：Auto / Left / Right。卡片对齐是外观字段，只走 AppearanceChanged。
-        align.SelectedIndex = 1;
-        Assert.Equal("Left", settings.Style.CardAlign);
+        CardFormRow validityRow = RowByLabel(cards, "有效性标记");
+        CardToggle validity = FindAll<CardToggle>(validityRow).Single();
+        Assert.True(validity.IsChecked);
+
+        // 有效性标记是外观字段：只走 AppearanceChanged，标脏路径不能接管。
+        validity.IsChecked = false;
+        // CheckBox 的 Click 只在用户交互时触发，程序化改 IsChecked 不会走写回。
+        validity.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent, validity));
+        Assert.False(settings.Style.ShowValidityMark);
         Assert.True(appearanceChanges > 0);
         Assert.Equal(0, changes);
 
-        align.SelectedIndex = 2;
-        Assert.Equal("Right", settings.Style.CardAlign);
-
         // Reload（保存换副本 / 恢复默认 / 导入主题）：控件跟新树，旧树保持原值。
         var next = new Settings();
-        next.Style.CardAlign = "Left";
+        next.Style.ShowValidityMark = true;
         page.Reload(next);
-        Assert.Equal(1, align.SelectedIndex);
-        Assert.Equal("Right", settings.Style.CardAlign);
+        Assert.True(validity.IsChecked);
+        Assert.False(settings.Style.ShowValidityMark);
+    });
 
-        // Reload 后继续编辑必须写新树，而不是保存前的旧树。
-        align.SelectedIndex = 0;
-        Assert.Equal("Auto", next.Style.CardAlign);
-        Assert.Equal("Right", settings.Style.CardAlign);
+    [Fact]
+    public void AppearanceLayoutWritesOverlayAnchorsAndSendsDirtyOnly() => RunSta(() =>
+    {
+        var settings = new Settings();
+        settings.Overlay.LayoutMode = Settings.LayoutModeVertical;
+        settings.Overlay.HorizontalAnchor = Settings.HAnchorLeft;
+        settings.Overlay.VerticalAnchor = Settings.VAnchorMiddle;
+
+        int changes = 0;
+        int appearanceChanges = 0;
+        var context = CreateContext(settings,
+            changed: () => changes++,
+            appearanceChanged: () => appearanceChanges++);
+        var page = new SettingsPageHost(
+            SettingsSectionCatalog.Find(SettingsSectionCatalog.AppearancePageId), context);
+        DependencyObject layout = SectionBody(page, "appearance.layout");
+
+        ComboBox mode = FindAll<ComboBox>(layout).Single(combo =>
+            combo.Items.OfType<ComboBoxItem>().Any(item => (item.Tag as string) == "Horizontal"));
+        ComboBox hAnchor = FindAll<ComboBox>(layout).Single(combo =>
+            combo.Items.OfType<ComboBoxItem>().Any(item => (item.Tag as string) == "Right"));
+        // 纵向只列顶 / 居中两档：宽松的「底 / 自动」不给用户选，避免选了被静默收窄。
+        ComboBox vAnchor = FindAll<ComboBox>(layout).Single(combo =>
+            combo.Items.OfType<ComboBoxItem>().Any(item => (item.Tag as string) == "Middle"));
+        Assert.Equal(2, vAnchor.Items.Count);
+        Assert.Equal(0, mode.SelectedIndex);
+        Assert.Equal(0, hAnchor.SelectedIndex);
+        Assert.Equal(1, vAnchor.SelectedIndex);
+
+        // 布局是几何：写 Overlay 字段，只标脏，绝不能触发外观快照（C-1 同源）。
+        mode.SelectedIndex = 1;
+        Assert.Equal(Settings.LayoutModeHorizontal, settings.Overlay.LayoutMode);
+        Assert.True(changes > 0);
+        Assert.Equal(0, appearanceChanges);
+        Assert.Equal(4, vAnchor.Items.Count);
+        Assert.Equal(Settings.VAnchorMiddle, settings.Overlay.VerticalAnchor);
+
+        hAnchor.SelectedIndex = 1;   // 左 / 居中 / 右 / 自动
+        Assert.Equal(Settings.HAnchorCenter, settings.Overlay.HorizontalAnchor);
+
+        vAnchor.SelectedIndex = 2;
+        Assert.Equal(Settings.VAnchorBottom, settings.Overlay.VerticalAnchor);
+
+        // Reload：控件跟新树；旧树保留原值。
+        var next = new Settings();
+        next.Overlay.LayoutMode = Settings.LayoutModeHorizontal;
+        next.Overlay.HorizontalAnchor = Settings.HAnchorRight;
+        next.Overlay.VerticalAnchor = Settings.VAnchorBottom;
+        page.Reload(next);
+        Assert.Equal(1, mode.SelectedIndex);
+        Assert.Equal(2, hAnchor.SelectedIndex);
+        Assert.Equal(2, vAnchor.SelectedIndex);
+        Assert.Equal(Settings.HAnchorCenter, settings.Overlay.HorizontalAnchor);
+
+        // 切回纵向：垂直下拉收成两档，字段值保留（不收窄），只改显示。
+        mode.SelectedIndex = 0;
+        Assert.Equal(2, vAnchor.Items.Count);
+        Assert.Equal(Settings.VAnchorBottom, next.Overlay.VerticalAnchor);
     });
 
     [Fact]

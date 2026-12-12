@@ -59,7 +59,8 @@ public sealed class OverlaySurface : Border
     string _cornerStyle = CardShapeGeometry.Round;
     double _shapeRadius = 10;
     bool _edgeBar;
-    bool _barRight;
+    /// <summary>边缘条位置（C5）：Left / Right / Top / Bottom。由 Manual 设置或布局解析出来，决定条的方向与角处理。</summary>
+    string _barSide = Settings.EdgeBarSideLeft;
     readonly Border _contourHost;
     readonly TextBlock _metaTop;
     readonly TextBlock _metaBottom;
@@ -356,9 +357,7 @@ public sealed class OverlaySurface : Border
         // 对齐方向变了，边缘条要换边，角处理也要把新边缘侧改成直角。
         if (_lastSettings is not null)
         {
-            _barRight = ResolveEdgeBarRight(_lastSettings.Style);
-            _accentBar.HorizontalAlignment = _barRight ? HorizontalAlignment.Right : HorizontalAlignment.Left;
-            _cardFrame.Configure(_cornerStyle, _shapeRadius, _edgeBar, _barRight, _cardFrame.Stroke);
+            ApplyEdgeBarSide();
             UpdateCardShape();
         }
         UpdateTextAlignment();
@@ -876,17 +875,15 @@ public sealed class OverlaySurface : Border
 
         _imageLayer.CornerRadius = new CornerRadius(0);
         _edgeBar = style.EdgeBar;
-        _barRight = ResolveEdgeBarRight(style);
-        _accentBar.Width = Math.Max(1, Math.Min(10, style.EdgeBarWidth));
         _accentBar.Background = string.IsNullOrWhiteSpace(style.EdgeBarColor)
             ? new SolidColorBrush(tokens.Accent)
             : GetBrush(style.EdgeBarColor, 1.0);
-        _accentBar.HorizontalAlignment = _barRight ? HorizontalAlignment.Right : HorizontalAlignment.Left;
         _accentBar.Visibility = _edgeBar ? Visibility.Visible : Visibility.Collapsed;
+        ApplyEdgeBarSide();
         // 默认「圆角 + 无边缘条」保持旧观感；切角或边缘条开启时才画设计稿的 1px 轮廓。
         _cardFrame.Visibility = _edgeBar || _cornerStyle == CardShapeGeometry.Cut
             ? Visibility.Visible : Visibility.Collapsed;
-        _cardFrame.Configure(_cornerStyle, _shapeRadius, _edgeBar, _barRight,
+        _cardFrame.Configure(_cornerStyle, _shapeRadius, _edgeBar, _barSide,
                              GetBrush(style.Foreground, 0.22));
         UpdateCardShape();
         ApplyImage(style);
@@ -1047,24 +1044,96 @@ public sealed class OverlaySurface : Border
         double h = _root.ActualHeight > 0 ? _root.ActualHeight : ActualHeight;
         if (w < 1 || h < 1) return;
 
-        _root.Clip = CardShapeGeometry.Build(new Size(w, h), _cornerStyle, _shapeRadius, _edgeBar, _barRight);
+        _root.Clip = CardShapeGeometry.Build(new Size(w, h), _cornerStyle, _shapeRadius, _edgeBar, _barSide);
         _cardFrame.InvalidateVisual();
     }
 
-    /// <summary>边缘条跟随卡片对齐：右对齐在右，其余在左；Auto 按卡片在屏幕的位置解析。</summary>
-    /// <summary>2.48.2：边缘条当前是否在右侧（擦入方向由它决定）。</summary>
-    internal bool EdgeBarOnRight => _barRight;
+    /// <summary>2.48.2 / C5：边缘条当前是否在右侧（横向擦入方向由它决定）。</summary>
+    internal bool EdgeBarOnRight => string.Equals(_barSide, Settings.EdgeBarSideRight, StringComparison.Ordinal);
 
-    bool ResolveEdgeBarRight(StyleSettings style)
+    /// <summary>
+    /// 把边缘条摆到解析出的方向并同步角处理：竖条（左 / 右）用 Width，横条（上 / 下）用 Height，
+    /// 另一维留 NaN（WPF 的 Auto），否则会撑成一条通栏色块。
+    /// </summary>
+    void ApplyEdgeBarSide()
     {
-        if (!style.EdgeBar) return false;
-        string align = _resolvedCardAlign;
-        if (string.IsNullOrEmpty(align))
+        StyleSettings style = _lastSettings?.Style;
+        string side = ResolveEdgeBarSide(style);
+        _barSide = side;
+        double thickness = Math.Max(1, Math.Min(10, style?.EdgeBarWidth ?? 3));
+        bool vertical = string.Equals(side, Settings.EdgeBarSideLeft, StringComparison.Ordinal)
+                        || string.Equals(side, Settings.EdgeBarSideRight, StringComparison.Ordinal);
+        if (vertical)
         {
-            align = Settings.NormalizeCardAlign(style.CardAlign);
-            if (string.Equals(align, "Auto", StringComparison.OrdinalIgnoreCase)) align = ResolveAutoCardAlign();
+            _accentBar.Width = thickness;
+            _accentBar.Height = double.NaN;
         }
-        return string.Equals(align, "Right", StringComparison.OrdinalIgnoreCase);
+        else
+        {
+            _accentBar.Width = double.NaN;
+            _accentBar.Height = thickness;
+        }
+        _accentBar.HorizontalAlignment = side switch
+        {
+            Settings.EdgeBarSideRight => HorizontalAlignment.Right,
+            Settings.EdgeBarSideTop => HorizontalAlignment.Stretch,
+            Settings.EdgeBarSideBottom => HorizontalAlignment.Stretch,
+            _ => HorizontalAlignment.Left
+        };
+        _accentBar.VerticalAlignment = side switch
+        {
+            Settings.EdgeBarSideTop => VerticalAlignment.Top,
+            Settings.EdgeBarSideBottom => VerticalAlignment.Bottom,
+            _ => VerticalAlignment.Stretch
+        };
+    }
+
+    /// <summary>
+    /// 解析边缘条方向（C5）：手选方向优先；Auto 跟随布局——纵向按水平对齐取左 / 右，
+    /// 横向按垂直对齐取上 / 下。表面拿不到布局对“自动（上下）”的解算结果（现有通道只传左 / 右），
+    /// 因此这里用卡片自身中心估算上 / 下半边，与布局的锚点判据同口径。
+    /// </summary>
+    string ResolveEdgeBarSide(StyleSettings style)
+    {
+        if (style is null || !style.EdgeBar) return Settings.EdgeBarSideLeft;
+
+        OverlaySettings overlay = _lastSettings?.Overlay;
+        string hAnchor = _resolvedCardAlign;
+        if (string.IsNullOrEmpty(hAnchor)) hAnchor = overlay?.HorizontalAnchor;
+        string vAnchor = overlay?.VerticalAnchor ?? Settings.VAnchorTop;
+
+        double workWidth = 0;
+        double workHeight = 0;
+        double centerX = 0;
+        double centerY = 0;
+        try
+        {
+            ScreenInfo screen = ScreenGeometry.Get(overlay?.Monitor ?? 0, overlay?.MonitorDevice);
+            if (screen is not null)
+            {
+                double scaleX = screen.ScaleX > 0.1 ? screen.ScaleX : 1.0;
+                double scaleY = screen.ScaleY > 0.1 ? screen.ScaleY : 1.0;
+                workWidth = screen.WorkWidth / scaleX;
+                workHeight = screen.WorkHeight / scaleY;
+            }
+            double width = ActualWidth > 0 ? ActualWidth : 320;
+            double height = ActualHeight > 0 ? ActualHeight : 64;
+            centerX = (overlay?.X ?? 0) + width / 2.0;
+            centerY = (overlay?.Y ?? 0) + height / 2.0;
+        }
+        catch (Exception ex)
+        {
+            Log.Warn($"解析边缘条方向失败，按左侧条绘制: {ex.Message}");
+        }
+
+        string layoutMode = Settings.NormalizeLayoutMode(overlay?.LayoutMode);
+        if (string.Equals(layoutMode, Settings.LayoutModeHorizontal, StringComparison.Ordinal)
+            && string.Equals(Settings.NormalizeVerticalAnchor(vAnchor), Settings.VAnchorAuto, StringComparison.Ordinal))
+        {
+            vAnchor = workHeight > 1 && centerY < workHeight / 2 ? Settings.VAnchorTop : Settings.VAnchorBottom;
+        }
+
+        return Settings.ResolveEdgeBarSide(style.EdgeBarSide, layoutMode, hAnchor, vAnchor, centerX, workWidth);
     }
 
     void ApplyDecoration(StyleSettings style, ThemeTokens tokens)

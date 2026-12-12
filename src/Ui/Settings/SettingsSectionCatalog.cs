@@ -83,6 +83,7 @@ internal static class SettingsSectionCatalog
         _ => new AppearanceThemeSection(),
         _ => new AppearancePaletteSection(),
         _ => new AppearanceCardsSection(),
+        _ => new AppearanceLayoutSection(),
         _ => new AppearanceTextSection(),
         _ => new AppearanceMarkdownSection(),
         _ => new AppearanceCliSection(),
