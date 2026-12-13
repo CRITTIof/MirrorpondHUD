@@ -63,6 +63,20 @@ public static class ConfigStore
 
             if (_path is not null) return _path;
 
+            // F1.2 安装版：安装器在 exe 同目录写 installed.marker，数据固定落数据目录。
+            // 安装目录（%LocalAppData%\Programs\MirrorpondHUD）对当前用户可写，若继续走下面的便携探测，
+            // settings.json / layouts.json / cards 会落进安装目录，卸载时整目录删除会把用户配置一起带走。
+            // 程序目录与数据目录分离，才能“卸载丢程序、不丢配置”。便携版没有 marker，行为与之前完全一致。
+            if (IsInstalledLayout())
+            {
+                string dataDir = System.IO.Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                    "MirrorpondHUD");
+                Directory.CreateDirectory(dataDir);
+                _path = System.IO.Path.Combine(dataDir, "settings.json");
+                return _path;
+            }
+
             string portable = System.IO.Path.Combine(AppContext.BaseDirectory, "settings.json");
             if (DirectoryProbe.CanWrite(AppContext.BaseDirectory))
             {
@@ -79,6 +93,11 @@ public static class ConfigStore
             return _path;
         }
     }
+
+    /// <summary>安装版标记（安装器 F1.2 写入）。与日志侧同一判断口径，但两边各自实现：
+    /// 本文件编进宿主程序集，<c>Log</c> 编进 Contracts，Contracts 不允许反向引用宿主（AGENTS §3）。</summary>
+    static bool IsInstalledLayout() =>
+        File.Exists(System.IO.Path.Combine(AppContext.BaseDirectory, "installed.marker"));
 
     public static Settings Load()
     {

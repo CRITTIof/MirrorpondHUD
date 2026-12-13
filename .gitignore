@@ -24,6 +24,10 @@ docs/liquid-glass.md
 docs/glass-system-mode.md
 docs/glass-probe-*.png
 
+# 安装器构建产物（payload、中间 obj 与生成的 Setup.exe 不进仓库）
+/installer/build/
+/installer/dist/
+
 # WPF 编译期临时工程与本地构建日志
 *_wpftmp.csproj
 publish-run.log

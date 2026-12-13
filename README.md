@@ -47,13 +47,15 @@
 
 ## 快速开始
 
-到 [Releases](https://github.com/CRITTIof/MirrorpondHUD/releases) 下载最新版，先安装
-[.NET 8 桌面运行时](https://dotnet.microsoft.com/download/dotnet/8.0)，再解压运行：
+到 [Releases](https://github.com/CRITTIof/MirrorpondHUD/releases) 下载最新版。推荐直接运行安装器，它会检测并按需安装 .NET 8 桌面运行时：
 
 | 文件 | 适用 |
 | --- | --- |
-| `MirrorpondHUD-x64-requires-dotnet.zip` | 普通电脑（x64） |
-| `MirrorpondHUD-arm64-requires-dotnet.zip` | Windows on ARM |
+| `MirrorpondHUD-Setup.exe` | 普通电脑（x64），自动安装运行时 |
+| `MirrorpondHUD-x64-selfcontained.zip` | 普通电脑（x64），解压即用，无需 .NET |
+| `MirrorpondHUD-arm64-selfcontained.zip` | Windows on ARM，解压即用，无需 .NET |
+| `MirrorpondHUD-x64-requires-dotnet.zip` | 普通电脑（x64），需预装 .NET 8 桌面运行时 |
+| `MirrorpondHUD-arm64-requires-dotnet.zip` | Windows on ARM，需预装 .NET 8 桌面运行时 |
 
 从源码运行：
 

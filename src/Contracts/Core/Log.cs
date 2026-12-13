@@ -120,13 +120,19 @@ public static class Log
         string overridePath = Environment.GetEnvironmentVariable("MIRRORPONDHUD_LOG");
         if (!string.IsNullOrWhiteSpace(overridePath)) return overridePath;
 
-        // 1) exe 同目录：最直观，也不受 %LOCALAPPDATA% 被重定向的影响
-        try
+        // 1) exe 同目录：最直观，也不受 %LOCALAPPDATA% 被重定向的影响。
+        //    F1.2 安装版例外：安装器会在 exe 同目录写 installed.marker，此时日志必须跟配置一起放
+        //    %LOCALAPPDATA%\MirrorpondHUD——安装目录（%LocalAppData%\Programs\MirrorpondHUD）卸载即整目录删除，
+        //    日志留在里面会随卸载消失，用户没法追溯安装/卸载问题。便携版没有 marker，这一支照旧。
+        if (!IsInstalledLayout())
         {
-            string exeDir = AppContext.BaseDirectory;
-            if (DirectoryProbe.CanWrite(exeDir)) return Path.Combine(exeDir, "mirrorpond.log");
+            try
+            {
+                string exeDir = AppContext.BaseDirectory;
+                if (DirectoryProbe.CanWrite(exeDir)) return Path.Combine(exeDir, "mirrorpond.log");
+            }
+            catch { }
         }
-        catch { }
 
         // 2) %LOCALAPPDATA%
         try
@@ -152,6 +158,11 @@ public static class Log
 
         return "mirrorpond.log";
     }
+
+    /// <summary>安装版标记（安装器 F1.2 写入）。与 ConfigStore 同一判断口径，各自实现——本文件在 Contracts
+    /// 程序集，不能反向引用宿主的 ConfigStore（AGENTS §3）。</summary>
+    static bool IsInstalledLayout() =>
+        File.Exists(Path.Combine(AppContext.BaseDirectory, "installed.marker"));
 
     /// <summary>DEBUG 级别默认关闭；MIRRORPONDHUD_DEBUG=1 / true 打开。</summary>
     static bool DebugEnabled

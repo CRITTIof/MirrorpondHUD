@@ -1,0 +1,5 @@
+#include "resource_ids.h"
+
+// 只放图标：版本信息由 build.ps1 生成（build/generated/version.generated.rc），
+// 因为 rc 预处理器不支持 version.h 里的 __has_include 判断，把版本宏留在 C++ 侧更省事。
+IDI_APP ICON "MirrorpondHUDLogoBlack.ico"

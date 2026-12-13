@@ -46,13 +46,15 @@
 
 ## Quick start
 
-Download the latest build from [Releases](https://github.com/CRITTIof/MirrorpondHUD/releases), install the
-[.NET 8 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/8.0), then unzip and run:
+Download the latest build from [Releases](https://github.com/CRITTIof/MirrorpondHUD/releases). The installer is recommended and will detect and install the .NET 8 Desktop Runtime when needed:
 
 | File | Applies to |
 | --- | --- |
-| `MirrorpondHUD-x64-requires-dotnet.zip` | Regular PCs (x64) |
-| `MirrorpondHUD-arm64-requires-dotnet.zip` | Windows on ARM |
+| `MirrorpondHUD-Setup.exe` | Regular PCs (x64), installs the runtime automatically |
+| `MirrorpondHUD-x64-selfcontained.zip` | Regular PCs (x64), no .NET required |
+| `MirrorpondHUD-arm64-selfcontained.zip` | Windows on ARM, no .NET required |
+| `MirrorpondHUD-x64-requires-dotnet.zip` | Regular PCs (x64), requires the .NET 8 Desktop Runtime |
+| `MirrorpondHUD-arm64-requires-dotnet.zip` | Windows on ARM, requires the .NET 8 Desktop Runtime |
 
 Run from source:
 
