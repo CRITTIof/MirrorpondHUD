@@ -44,6 +44,8 @@
 - [明日方舟界面](design/ui-arknights-明日方舟界面.md)
 - [赛博朋克 2077 界面](design/ui-cyberpunk-赛博朋克2077界面.md)
 - [液态玻璃（Liquid Glass）](design/ui-liquid-glass-液态玻璃.md)
+- [安装器设计](design/installer-安装器设计.md)
+- [界面字符串资源方案（i18n）](design/i18n-界面字符串资源方案.md)
 
 ## 落地记录
 
@@ -99,7 +101,6 @@
 
 历史存档，仅作追溯；结论可能已被后续实现或评审取代。
 
-- [版本记录（2.4.1 → 2.44.2，已停更）](archive/version-history-2.4.1-2.44.2-版本记录归档.md)
 - [终末地旧版调研（已被现行规范取代）](archive/ui-endfield-old-终末地旧版调研.md)
 
 ### 评审报告（2026）

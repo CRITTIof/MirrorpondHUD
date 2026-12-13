@@ -146,6 +146,8 @@ tools\find-control.ps1 圆环 -Max 3     # 多个关键词 = 同时命中，全�
 | 发布说明 | 由提交正文与 tag 生成，不再维护 version history 文档；大版本行为同时补主题/插件文档 |
 | 文档索引 | `docs/README.md`（新增、改名或归档文档时同步；文件名统一 `<英文标识>-<中文标题>.md`） |
 
+- 内部参考、调研、审阅记录、一次性计划等无关文档只留本地，不入库；确需入库的文档必须被 `AGENTS.md`、`docs/README.md` 索引或代码注释引用。
+
 - 版本号唯一来源：`Directory.Build.props` 的 `<Version>`；9 个 manifest 由 `tools/write-manifests.ps1` 构建生成：卡片 `version` 独立维护（1.0.0 起），`appVersion` 由构建写入当前宿主版本，不要手改这两个字段。
 
 ## 9. 提交纪律
