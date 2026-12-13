@@ -252,8 +252,11 @@ internal sealed class RenderScheduler : IDisposable
         {
             return TemplateEngine.RenderPlaceholder(CardTemplate(slot), "---");
         }
-        catch
+        catch (Exception ex)
         {
+            // 首帧占位符失败时卡片会显示空白：行为保持不变（不显示假的 0），但原因必须留痕。
+            // 复用该卡片的渲染节流器，避免采样每轮失败时刷屏（与正式渲染路径同一口径）。
+            GetRenderThrottle(slot).Failure($"占位符渲染失败: {ex.Message}");
             return "";
         }
     }

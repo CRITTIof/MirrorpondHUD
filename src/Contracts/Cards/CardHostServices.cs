@@ -34,6 +34,24 @@ public interface ICardShellService
 
     /// <summary>在资源管理器中定位文件（或打开文件夹）。</summary>
     void RevealPath(string path);
+
+    /// <summary>
+    /// 读剪贴板里的纯文本（A2-13）。剪贴板被别的进程占用时返回 false，<paramref name="text"/> 为空串。
+    ///
+    /// 为什么放进契约：WPF 的 Clipboard 在 Office / 远程桌面占用时会抛 COMException，宿主已有
+    /// 一套 3 次重试 + 日志的实现（ClipboardService）；插件裸调只会偶发失败且无从解释。
+    /// 失败由宿主记 Warn，插件只需按「没有可用文本」继续，不要自己弹错误。
+    ///
+    /// 默认实现（返回 false + 空串）是 ABI 取舍：追加成员不改既有接口槽位，已编译的第三方宿主
+    /// 替身与截图用的假 Shell 不会被打崩，做法与 ICardModule.Description 一致。
+    /// apiVersion 不升（仍为 2）；要调用它的插件必须针对含本成员的 Contracts 编译
+    /// （contractsVersion 由构建写入，高于宿主会被拒绝加载）。
+    /// </summary>
+    bool TryGetClipboardText(out string text)
+    {
+        text = "";
+        return false;
+    }
 }
 
 /// <summary>

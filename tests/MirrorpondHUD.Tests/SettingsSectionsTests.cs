@@ -85,8 +85,6 @@ public sealed class SettingsSectionsTests
         SettingsPageDefinition page = SettingsSectionCatalog.Find(SettingsSectionCatalog.BehaviorPageId);
         Assert.NotNull(page);
         Assert.Equal("behavior", page.Id);
-        Assert.Equal("行为", page.Title);
-        Assert.Equal("\uE29A", page.IconGlyph);
 
         List<ISettingsSection> sections = page.Sections.Select(factory => factory(CreateContext())).ToList();
         Assert.Equal(
@@ -149,7 +147,7 @@ public sealed class SettingsSectionsTests
         legacy.Children.Add(new TextBlock { Text = "legacy" });
 
         var definition = new SettingsPageDefinition(
-            "mixed", "混排", "",
+            "mixed",
             _ => new RecordingSection("late", "后", 20),
             _ => new RecordingSection("early", "前", 10));
 
@@ -167,7 +165,7 @@ public sealed class SettingsSectionsTests
     {
         var legacy = new TextBlock { Text = "legacy" };
         var definition = new SettingsPageDefinition(
-            "flat-mixed", "扁平混排", "",
+            "flat-mixed",
             _ => new RecordingSection("normal", "普通", 10),
             _ => new RecordingSection("flat", "扁平", 20) { Flat = true });
 
@@ -186,9 +184,7 @@ public sealed class SettingsSectionsTests
         SettingsPageDefinition page = SettingsSectionCatalog.Find(SettingsSectionCatalog.ContentPageId);
         Assert.NotNull(page);
         Assert.Equal("content", page.Id);
-        Assert.Equal("内容", page.Title);
         // 与 XAML 内容页 TabItem.Tag 同源：图标对不上会让导航与页定义脱节。
-        Assert.Equal("\uE0FF", page.IconGlyph);
         // M5 只换页壳：卡片列表 / CardEditor 不拆成分区。
         Assert.Empty(page.Sections);
 
@@ -224,7 +220,7 @@ public sealed class SettingsSectionsTests
     [Fact]
     public void FixedPageHostRejectsPagesWithSections() => RunSta(() =>
     {
-        var definition = new SettingsPageDefinition("bad", "坏页", "",
+        var definition = new SettingsPageDefinition("bad",
             _ => new RecordingSection("bad.section", "分区", 10));
 
         // 固定页壳没有滚动 / 堆叠容器可放分区：误用要在构造时立刻暴露，不能静默丢分区。
@@ -337,12 +333,12 @@ public sealed class SettingsSectionsTests
         var window = (SettingsWindow)RuntimeHelpers.GetUninitializedObject(typeof(SettingsWindow));
         var pages = new[]
         {
-            new SettingsPageHost(new SettingsPageDefinition("content", "内容", ""), CreateContext()),
-            new SettingsPageHost(new SettingsPageDefinition("appearance", "外观", ""), CreateContext()),
-            new SettingsPageHost(new SettingsPageDefinition("motion", "动效", ""), CreateContext()),
-            new SettingsPageHost(new SettingsPageDefinition("data", "数据源", ""), CreateContext()),
-            new SettingsPageHost(new SettingsPageDefinition("behavior", "行为", ""), CreateContext()),
-            new SettingsPageHost(new SettingsPageDefinition("hotkeys", "热键", ""), CreateContext()),
+            new SettingsPageHost(new SettingsPageDefinition("content"), CreateContext()),
+            new SettingsPageHost(new SettingsPageDefinition("appearance"), CreateContext()),
+            new SettingsPageHost(new SettingsPageDefinition("motion"), CreateContext()),
+            new SettingsPageHost(new SettingsPageDefinition("data"), CreateContext()),
+            new SettingsPageHost(new SettingsPageDefinition("behavior"), CreateContext()),
+            new SettingsPageHost(new SettingsPageDefinition("hotkeys"), CreateContext()),
         };
         string[] fields = { "_contentPage", "_appearancePage", "_motionPage", "_dataPage", "_behaviorPage", "_hotkeysPage" };
         for (int i = 0; i < fields.Length; i++)
@@ -368,7 +364,7 @@ public sealed class SettingsSectionsTests
         var first = new RecordingSection("first", "一", 10);
         var second = new RecordingSection("second", "二", 20) { ValidateResult = "第二分区有坏值" };
         var definition = new SettingsPageDefinition(
-            "page", "页", "",
+            "page",
             _ => first,
             _ => second);
 
@@ -395,7 +391,7 @@ public sealed class SettingsSectionsTests
         var first = new RecordingSection("first", "一", 10);
         var second = new RecordingSection("second", "二", 20);
         var definition = new SettingsPageDefinition(
-            "page", "页", "",
+            "page",
             _ => first,
             _ => second);
 
@@ -418,7 +414,7 @@ public sealed class SettingsSectionsTests
         var good = new RecordingSection("good", "好", 10);
         var statuses = new List<string>();
         var definition = new SettingsPageDefinition(
-            "broken", "坏页", "",
+            "broken",
             _ => throw new InvalidOperationException("工厂炸了"),
             _ => good);
 
@@ -437,7 +433,7 @@ public sealed class SettingsSectionsTests
         var settings = new Settings();
         var section = new RecordingSection("bad", "坏分区", 10) { ValidateResult = "固定宽度超出范围" };
         var page = new SettingsPageHost(
-            new SettingsPageDefinition("page", "页", "", _ => section), CreateContext(settings));
+            new SettingsPageDefinition("page", _ => section), CreateContext(settings));
 
         // I-3：分区 Validate 返回错误时保存被阻止（错误串就是要写进状态行的文案）。
         Assert.False(SettingsWindow.TryValidateSections(page, settings, out string error));
@@ -459,11 +455,11 @@ public sealed class SettingsSectionsTests
     {
         var settings = new Settings();
         var behavior = new SettingsPageHost(
-            new SettingsPageDefinition("behavior", "行为", "",
+            new SettingsPageDefinition("behavior",
                 _ => new RecordingSection("behavior.window", "窗口", 10)),
             CreateContext(settings));
         var hotkeys = new SettingsPageHost(
-            new SettingsPageDefinition("hotkeys", "热键", "",
+            new SettingsPageDefinition("hotkeys",
                 _ => new RecordingSection("hotkeys.cards", "卡片动作", 20)
                 {
                     Flat = true,
@@ -770,8 +766,6 @@ public sealed class SettingsSectionsTests
         SettingsPageDefinition page = SettingsSectionCatalog.Find(SettingsSectionCatalog.HotkeysPageId);
         Assert.NotNull(page);
         Assert.Equal("hotkeys", page.Id);
-        Assert.Equal("热键", page.Title);
-        Assert.Equal("\uE284", page.IconGlyph);
 
         List<ISettingsSection> sections = page.Sections.Select(factory => factory(CreateContext())).ToList();
         Assert.Equal(new[] { "hotkeys.global", "hotkeys.cards" }, sections.Select(s => s.Id).ToArray());
@@ -1045,8 +1039,6 @@ public sealed class SettingsSectionsTests
         SettingsPageDefinition page = SettingsSectionCatalog.Find(SettingsSectionCatalog.DataPageId);
         Assert.NotNull(page);
         Assert.Equal("data", page.Id);
-        Assert.Equal("数据源", page.Title);
-        Assert.Equal("\uE0AD", page.IconGlyph);
 
         List<ISettingsSection> sections = page.Sections.Select(factory => factory(CreateContext())).ToList();
         Assert.Equal(
@@ -1498,8 +1490,6 @@ public sealed class SettingsSectionsTests
         SettingsPageDefinition page = SettingsSectionCatalog.Find(SettingsSectionCatalog.AppearancePageId);
         Assert.NotNull(page);
         Assert.Equal("appearance", page.Id);
-        Assert.Equal("外观", page.Title);
-        Assert.Equal("\uE1DD", page.IconGlyph);
 
         List<ISettingsSection> sections = page.Sections.Select(factory => factory(CreateContext())).ToList();
         Assert.Equal(12, sections.Count);
@@ -2914,7 +2904,7 @@ public sealed class SettingsSectionsTests
         var recorded = new RecordingSection("fake.appearance", "假外观", 10);
         var context = CreateContext();
         var page = new SettingsPageHost(
-            new SettingsPageDefinition("fake", "假页", "", _ => recorded), context);
+            new SettingsPageDefinition("fake", _ => recorded), context);
 
         Assert.Equal(0, recorded.RefreshAppearanceCalls);
         var style = new StyleSettings { FixedWidth = 512 };

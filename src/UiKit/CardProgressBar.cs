@@ -1,5 +1,4 @@
 using System;
-using System.Reflection;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -25,61 +24,39 @@ public enum CardMeterShape
 }
 
 /// <summary>
-/// 把字符串令牌解析成 <see cref="CardMeterShape"/>，并读取可选的全局样式字段。
+/// 把字符串令牌解析成 <see cref="CardMeterShape"/>，并读取全局样式字段。
 ///
-/// 为什么用反射：<c>StyleSettings.ProgressShape</c> / <c>RingShape</c> 由设置任务单独
-/// 落库，UiKit 不能反向依赖一个尚未存在的字段；字段一旦随设置任务加入，下一次构建后
-/// 这里会自动读到，不需要再改 UiKit。字段缺失 / 读取失败都按 Auto 处理，不阻塞控件。
+/// 以前这里按字符串反射找 <c>StyleSettings.ProgressShape</c> / <c>RingShape</c>，
+/// 字段早已存在（位于 Contracts 的 Settings.cs），反射只会把改名提前成运行期 Auto 兜底，
+/// 编译器看不见（A2-01）。现在直接读字段；词表统一走 <see cref="CardShapes"/>（A3-01）。
 /// </summary>
 internal static class CardMeterShapeParser
 {
-    static readonly FieldInfo ProgressShapeField = ShapeField("ProgressShape");
-    static readonly FieldInfo RingShapeField = ShapeField("RingShape");
-
-    static FieldInfo ShapeField(string name)
+    /// <summary>
+    /// 解析 "Auto" / "Square" / "Round" / "Segmented"；空串表示「未设置」= Auto，
+    /// 未知值按已声明的默认 Round 处理并记 Warn（Auto 不再兼任错误兜底）。
+    /// </summary>
+    public static CardMeterShape Parse(string value, string context)
     {
-        try { return typeof(StyleSettings).GetField(name, BindingFlags.Public | BindingFlags.Instance); }
-        catch (Exception ex)
+        if (string.IsNullOrWhiteSpace(value)) return CardMeterShape.Auto;
+
+        string normalized = CardShapes.Normalize(value, CardShapes.Round, context);
+        return normalized switch
         {
-            Log.Warn($"查找样式字段 {name} 失败: {ex.Message}");
-            return null;
-        }
+            CardShapes.Square => CardMeterShape.Square,
+            CardShapes.Segmented => CardMeterShape.Segmented,
+            CardShapes.Round => CardMeterShape.Round,
+            _ => CardMeterShape.Auto
+        };
     }
 
-    /// <summary>解析 "Auto" / "Square" / "Round" / "Segmented"；空串与未知值回落 Auto。</summary>
-    public static CardMeterShape Parse(string value)
-    {
-        switch ((value ?? "").Trim().ToLowerInvariant())
-        {
-            case "square":
-            case "直角":
-                return CardMeterShape.Square;
-            case "round":
-            case "圆角":
-                return CardMeterShape.Round;
-            case "segmented":
-            case "segment":
-            case "分段":
-                return CardMeterShape.Segmented;
-            default:
-                return CardMeterShape.Auto;
-        }
-    }
-
-    /// <summary>读全局令牌；设置任务还没加字段时返回 Auto（= 保持旧行为）。</summary>
+    /// <summary>读全局令牌；未设置返回 Auto（= 跟随旧行为）。</summary>
     public static CardMeterShape FromStyle(StyleSettings style, bool ring)
     {
         if (style is null) return CardMeterShape.Auto;
-
-        FieldInfo field = ring ? RingShapeField : ProgressShapeField;
-        if (field is null) return CardMeterShape.Auto;
-
-        try { return Parse(field.GetValue(style) as string); }
-        catch (Exception ex)
-        {
-            Log.Warn($"读取{(ring ? "圆环" : "进度条")}样式令牌失败: {ex.Message}");
-            return CardMeterShape.Auto;
-        }
+        return ring
+            ? Parse(style.RingShape, "全局圆环形态")
+            : Parse(style.ProgressShape, "全局进度条形态");
     }
 }
 

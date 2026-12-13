@@ -9,6 +9,7 @@ using System.Windows.Media.Animation;
 using System.Windows.Media.Effects;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
+using MirrorpondHUD.Cards;
 using MirrorpondHUD.Core;
 using MirrorpondHUD.Ui.Contour;
 using MirrorpondHUD.Ui.Controls;
@@ -68,6 +69,11 @@ public sealed class OverlaySurface : Border
     readonly TextBlock _metaTop;
     readonly TextBlock _metaBottom;
     CardSettings _metaConfig;
+    /// <summary>
+    /// 当前卡片模块（A2-03）：铭牌与粒子聚字都改读 ICardModule.ShowsMeta，
+    /// 不再自己比较 Kind 字面量。模块缺失时为 null，CardMeta 会退回契约默认判定。
+    /// </summary>
+    ICardModule _metaModule;
     Thickness _textMargin;
     DispatcherTimer _contourTimer;
     readonly Stopwatch _contourWatch = new();
@@ -99,13 +105,13 @@ public sealed class OverlaySurface : Border
     /// 2.45.3：模板动态掩码定位失败的节流打点（30s）。降级是"正确性优先"的正常路径，
     /// 不是错误，但必须留痕（Debug）——否则"某个字面量为什么还在动"会变成没法排查的黑盒。
     /// </summary>
-    long _particleMaskFallbackTicks;
+    static readonly UiLogGate _particleMaskFallbackLog = new(30000);
 
     /// <summary>
     /// 2.45.4：文本已变但本次不播粒子时，旧遮罩必须立刻撤销。指标卡 120ms 刷新一次，
     /// 这是正常降级，按 30s 节流记 Debug，避免把限频误记成失败。
     /// </summary>
-    long _particleMaskStaleTicks;
+    static readonly UiLogGate _particleMaskStaleLog = new(30000);
 
     /// <summary>
     /// D3 后台节省：卡片被其它进程窗口完全盖住时由宿主置位。
@@ -305,7 +311,8 @@ public sealed class OverlaySurface : Border
     bool ParticleEnabled()
     {
         if (_lastSettings is null || _metaConfig is null) return false;
-        if (!string.Equals(_metaConfig.Kind, "infotext", StringComparison.OrdinalIgnoreCase)) return false;
+        // 铭牌开着时不聚字：文字卡默认没有铭牌，富内容卡不该被粒子盖住（与 DisplayMeta 同一判定）。
+        if (CardMeta.ShowsMeta(_metaConfig, _metaModule)) return false;
         return CardMotion.ParticleTextEnabled(_lastSettings);
     }
 
@@ -314,6 +321,13 @@ public sealed class OverlaySurface : Border
     {
         bool kindChanged = !string.Equals(_metaConfig?.Kind, config?.Kind, StringComparison.OrdinalIgnoreCase);
         _metaConfig = config;
+        // 模块可能在注册表初始化晚于首次挂卡；未命中时每次重试，避免把 null 缓存成永久状态。
+        if (kindChanged || _metaModule is null)
+        {
+            _metaModule = !string.IsNullOrEmpty(config?.Kind) && CardRegistry.TryGet(config.Kind, out ICardModule module)
+                ? module
+                : null;
+        }
         if (kindChanged)
         {
             // Stop 会同步触发 Finished；必须先丢弃挂起帧，否则取消瞬间会把它再应用一次。
@@ -329,7 +343,7 @@ public sealed class OverlaySurface : Border
     void UpdateMeta()
     {
         bool textMode = !HasContent && _lastSettings is not null && _metaConfig is not null
-                        && CardMeta.Enabled(_lastSettings, _metaConfig);
+                        && CardMeta.Enabled(_lastSettings, _metaConfig, _metaModule);
         string header = textMode ? CardMeta.Header(_lastSettings, _metaConfig) : "";
         string footer = textMode ? CardMeta.Footer(_lastSettings, _metaConfig) : "";
         string title = textMode ? (_metaConfig.Name ?? "") : "";
@@ -575,15 +589,7 @@ public sealed class OverlaySurface : Border
 
         _canvas.ClearHiddenChars();
 
-        long now = Stopwatch.GetTimestamp();
-        if (_particleMaskStaleTicks != 0
-            && Stopwatch.GetElapsedTime(_particleMaskStaleTicks, now).TotalMilliseconds < 30000)
-        {
-            return;
-        }
-
-        _particleMaskStaleTicks = now;
-        Log.Debug($"粒子遮罩已恢复显示: {reason}");
+        if (_particleMaskStaleLog.TryPass()) Log.Debug($"粒子遮罩已恢复显示: {reason}");
     }
 
     /// <summary>
@@ -674,15 +680,8 @@ public sealed class OverlaySurface : Border
     /// <summary>2.45.3：掩码降级按 30s 节流写 Debug（保守回退不是错误，但必须可见）。</summary>
     void LogParticleMaskFallback(string reason)
     {
-        long now = Stopwatch.GetTimestamp();
-        if (_particleMaskFallbackTicks != 0
-            && Stopwatch.GetElapsedTime(_particleMaskFallbackTicks, now).TotalMilliseconds < 30000)
-        {
-            return;
-        }
-
-        _particleMaskFallbackTicks = now;
-        Log.Debug($"粒子动态掩码退回「仅排除图标/键帽」: {reason}");
+        if (_particleMaskFallbackLog.TryPass())
+            Log.Debug($"粒子动态掩码退回「仅排除图标/键帽」: {reason}");
     }
 
     /// <summary>统一换行：TextCanvas 的 Split 会把 CRLF / CR 归一成 LF，

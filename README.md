@@ -79,7 +79,7 @@ run.bat
 
 ## 配置
 
-`settings.json` 当前 `SchemaVersion=7`，保存时保留 `.bak`，损坏时另存 `.broken-时间戳`。
+`settings.json` 当前 `SchemaVersion=8`，保存时保留 `.bak`，损坏时另存 `.broken-时间戳`。
 `Cards` 顺序即叠层顺序；`Extras.command` / `Extras.media` / `Extras.lyrics` / `Extras.account` / `Extras.data` 属于各自卡片。
 外观（`Style`）是全局的；卡片只负责内容与位置。
 
@@ -98,7 +98,7 @@ publish.bat    :: 生成四个单文件包（x64 / ARM64 × 自带 / 依赖运�
 
 ## 已知限制
 
-- 开发阶段以最终效果优先，不保留旧版配置兼容；2.14.7 起只保留 v6→v7 迁移。
+- 开发阶段以最终效果优先，不保留旧版配置兼容；2.14.7 起不再链式迁移历史 Schema，只保留 v6→v8 与 v7→v8 两段一次性迁移（0–5 按损坏处理）。
 - 视频子窗口无法画在分层窗口内，视频区域不支持卡片内拖动 / 点击。
 - 需要输入或点击的卡片（AI / 命令行 / 中转站 / 按钮）不穿透，会挡住桌面点击。
 - AI 上下文只在内存，重启 / 隐藏即清空；回答为非流式。

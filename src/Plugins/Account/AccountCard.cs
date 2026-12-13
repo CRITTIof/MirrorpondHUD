@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Text.Json;
@@ -31,9 +31,10 @@ public sealed class AccountExtras
     public const string KindBar = "Bar";
     public const string KindRing = "Ring";
     public const string KindCompact = "Compact";
-    public const string ShapeSquare = "Square";
-    public const string ShapeRound = "Round";
-    public const string ShapeSegmented = "Segmented";
+    // 形态值的唯一来源是 Contracts 的 CardShapes（A3-01）；这里只保留同值别名供本卡内部引用。
+    public const string ShapeSquare = CardShapes.Square;
+    public const string ShapeRound = CardShapes.Round;
+    public const string ShapeSegmented = CardShapes.Segmented;
 
     public string Cred = "";
     public string Salt = "";
@@ -94,14 +95,12 @@ public sealed class AccountExtras
         return KindCompact;
     }
 
-    /// <summary>第二级归一化：Square / Round / Segmented；空或未知一律回落 Segmented。</summary>
-    public static string NormalizeDisplayShape(string value)
-    {
-        string key = (value ?? "").Trim().ToLowerInvariant();
-        if (key == "square") return ShapeSquare;
-        if (key == "round") return ShapeRound;
-        return ShapeSegmented;
-    }
+    /// <summary>
+    /// 第二级归一化：Square / Round / Segmented；空或未知一律回落 Segmented（旧默认观感）。
+    /// 词表与中文标签都在 Contracts 的 CardShapes，账号卡不再自己维护一份（A3-01）。
+    /// </summary>
+    public static string NormalizeDisplayShape(string value) =>
+        CardShapes.NormalizeExplicit(value, ShapeSegmented, "账号卡圆环形态");
 
     /// <summary>
     /// 旧 MeterStyle 迁移到两级模型：Bar → Bar，Ring → Compact（旧 Ring 画的就是紧凑圆环）。
@@ -137,7 +136,6 @@ public sealed class AccountExtras
 
     // ===== 两级显示设置的中文标签 / 值互换 =====
     public static readonly string[] KindLabels = { "进度条", "圆环", "紧凑圆环" };
-    public static readonly string[] ShapeLabels = { "直角", "圆角", "分段" };
 
     public static string KindLabelOf(string kind) => NormalizeDisplayKind(kind) switch
     {
@@ -153,19 +151,6 @@ public sealed class AccountExtras
         _ => KindCompact
     };
 
-    public static string ShapeLabelOf(string shape) => NormalizeDisplayShape(shape) switch
-    {
-        ShapeSquare => "直角",
-        ShapeRound => "圆角",
-        _ => "分段"
-    };
-
-    public static string ShapeOfLabel(string label) => label switch
-    {
-        "直角" => ShapeSquare,
-        "圆角" => ShapeRound,
-        _ => ShapeSegmented
-    };
 }
 
 /// <summary>
@@ -212,7 +197,25 @@ public sealed class AccountCard : RichCardModuleBase, ICardSettingsModule, ICard
     public override bool NeedsMouseInput => true;
 
     public override FrameworkElement CreateContent(CardRenderContext context)
-        => new AccountView(context.Settings, context.Config);
+        => new AccountView(context.Settings, context.Config, context.Host);
+
+    /// <summary>
+    /// A5-02：应用设置会换掉整棵设置树，但内容签名没变时宿主只调这里、不重建控件。
+    /// 视图必须跟着换成宿主当前这棵树，否则运行期写回的 salt（401 自动续期）与首次解析到的
+    /// uid 会落在已脱离树的旧 CardSettings 上，下次保存被整份覆盖 —— 表现为每次启动都要
+    /// 重走一次 401 续期与绑定查询。
+    ///
+    /// 这里只换引用、不重建控件：签名相等说明 Game / DisplayKind 等影响布局的字段没变，
+    /// 样式与几何在创建期已固化（本卡不实现 ICardStyleAware，换肤由宿主重建处理）；
+    /// 重建反而会打断正在进行的一次刷新，并把已取到的数据再请求一遍。
+    /// </summary>
+    public override void UpdateContent(FrameworkElement content, CardRenderContext context)
+    {
+        if (content is not AccountView view || context is null) return;
+        view.Refresh(context.Settings,
+            context.Config ?? (context.Host is null ? null : context.Host.Config),
+            context.Host);
+    }
 
     public void InitializeCard(CardSettings config)
     {
@@ -304,8 +307,8 @@ public sealed class AccountCard : RichCardModuleBase, ICardSettingsModule, ICard
         kindSelect.ApplyStyle(settings is null ? null : settings.Style,
                               settings is null || settings.Overlay is null ? 8 : settings.Overlay.CornerRadius);
 
-        var shapeSelect = new CardSelect("圆环形态", AccountExtras.ShapeLabels) { Margin = new Thickness(0, 0, 0, 2) };
-        shapeSelect.SelectedItem = AccountExtras.ShapeLabelOf(extras.DisplayShape);
+        var shapeSelect = new CardSelect("圆环形态", CardShapes.Labels) { Margin = new Thickness(0, 0, 0, 2) };
+        shapeSelect.SelectedItem = CardShapes.LabelOf(extras.DisplayShape);
         shapeSelect.Label = AccountExtras.NormalizeDisplayKind(extras.DisplayKind) == AccountExtras.KindBar
             ? "进度条形态" : "圆环形态";
         shapeSelect.ApplyStyle(settings is null ? null : settings.Style,
@@ -396,7 +399,7 @@ public sealed class AccountCard : RichCardModuleBase, ICardSettingsModule, ICard
         };
         shapeSelect.SelectionChanged += label =>
         {
-            extras.DisplayShape = AccountExtras.ShapeOfLabel(label);
+            extras.DisplayShape = CardShapes.NormalizeExplicit(label, AccountExtras.ShapeSegmented, "账号卡圆环形态");
             Commit();
         };
 
@@ -655,7 +658,13 @@ public sealed class AccountCard : RichCardModuleBase, ICardSettingsModule, ICard
         scan.Click += (s, e) =>
         {
             var dialog = new QrLoginDialog(Window.GetWindow(host), settings?.Style);
-            if (dialog.ShowDialog() != true) { loginState.Text = "已取消"; return; }
+            if (dialog.ShowDialog() != true)
+            {
+                // A5-08：扫码窗超时 / 失败会自动关窗并留下结论，这里要显示出来，
+                // 否则用户只会看到「已取消」，误以为是自己误触关掉的。
+                loginState.Text = string.IsNullOrEmpty(dialog.Conclusion) ? "已取消" : dialog.Conclusion;
+                return;
+            }
             string credStored = AccountSecrets.ProtectPlain(dialog.Cred);
             string saltStored = AccountSecrets.ProtectPlain(dialog.Salt);
             if (credStored.Length == 0 || saltStored.Length == 0)
@@ -904,8 +913,9 @@ public sealed class AccountCard : RichCardModuleBase, ICardSettingsModule, ICard
             if (AccountExtras.NormalizeDisplayShape("nope") != AccountExtras.ShapeSegmented) return "账号卡：未知边角形态没有回落到分段";
             if (AccountExtras.KindLabelOf(AccountExtras.KindCompact) != "紧凑圆环") return "账号卡：紧凑圆环标签映射失败";
             if (AccountExtras.KindOfLabel("紧凑圆环") != AccountExtras.KindCompact) return "账号卡：紧凑圆环标签反查失败";
-            if (AccountExtras.ShapeLabelOf(AccountExtras.ShapeSquare) != "直角") return "账号卡：直角标签映射失败";
-            if (AccountExtras.ShapeOfLabel("分段") != AccountExtras.ShapeSegmented) return "账号卡：分段标签反查失败";
+            if (CardShapes.LabelOf(AccountExtras.ShapeSquare) != "直角") return "账号卡：直角标签映射失败";
+            if (!CardShapes.TryNormalize("分段", out string segmentedLabel) || segmentedLabel != AccountExtras.ShapeSegmented)
+                return "账号卡：分段标签反查失败";
 
             var legacyBar = new AccountExtras { MeterStyle = "Bar", DisplayKind = "", DisplayShape = "" };
             AccountExtras.MigrateLegacyStyle(legacyBar);
@@ -1629,9 +1639,12 @@ public sealed class EndfieldSnapshot
 /// </summary>
 internal sealed class AccountView : Grid
 {
-    readonly Settings _settings;
-    readonly CardSettings _config;
-    readonly AccountExtras _extras;
+    // A5-02：应用设置后宿主会换成新的 Settings / CardSettings，这三项必须能在 Refresh 里换掉；
+    // 样式与几何仍在创建期固化（本卡不做就地换肤，宿主按样式签名重建）。
+    Settings _settings;
+    CardSettings _config;
+    AccountExtras _extras;
+    ICardHost _host;
     readonly StyleSettings _style;
     readonly double _corner;
     readonly string _game;
@@ -1654,9 +1667,10 @@ internal sealed class AccountView : Grid
     bool _unverifiedFieldsLogged;
     string _failure = "";
 
-    public AccountView(Settings settings, CardSettings config)
+    public AccountView(Settings settings, CardSettings config, ICardHost host)
     {
         _settings = settings ?? new Settings();
+        _host = host;
         _config = config;
         _style = _settings.Style ?? new StyleSettings();
         _corner = _settings.Overlay is null ? 10 : _settings.Overlay.CornerRadius;
@@ -1730,6 +1744,79 @@ internal sealed class AccountView : Grid
             _busy = false;
             _cts.Cancel();
         };
+    }
+
+    // ==================== 配置刷新（A5-02） ====================
+
+    /// <summary>
+    /// 应用设置后宿主换成了新的 Settings / CardSettings 对象树，但内容签名没变时不会重建控件。
+    /// 这里把引用换到当前树上：数据不重取，只保证之后的写回落在新树里。
+    /// 不做 _disposed 短路 —— 卡片隐藏期间也可能应用设置，再显示时不该继续捏旧树。
+    /// </summary>
+    public void Refresh(Settings settings, CardSettings config, ICardHost host)
+    {
+        if (settings is not null) _settings = settings;
+        _host = host;
+        if (config is null) return;
+        _config = config;
+        _extras = config.ExtrasAs<AccountExtras>(AccountCard.SettingsKey);
+    }
+
+    /// <summary>
+    /// A5-02：凭据派生字段（salt / uid）必须在**写入时**解析宿主当前设置树。
+    /// 构造时捕获的 CardSettings 在应用设置后就已经脱离树，往它上面写不会落盘；
+    /// 只有写进宿主当前树、并确认这张卡仍在 Cards 列表里（引用比较），才是可保存的写入。
+    /// 找不到当前卡片时宁可放弃本次写入并记一条 Warn：绝不把用户刚保存的新配置整份回滚成旧值。
+    /// </summary>
+    void PersistCredentialFields(Action<AccountExtras> mutate)
+    {
+        if (mutate is null) return;
+        mutate(_extras);
+
+        CardSettings live = FindLiveCard();
+        if (live is null)
+        {
+            Log.Warn("账号卡：写回 salt / uid 时找不到宿主当前设置树里的这张卡片，本次写入放弃（不写旧树）");
+            return;
+        }
+
+        if (!ReferenceEquals(live, _config))
+        {
+            // 宿主已经换成新树：改用新树里的 extras 再改一次，避免整份覆盖掉设置窗里刚改的字段。
+            _config = live;
+            _extras = live.ExtrasAs<AccountExtras>(AccountCard.SettingsKey);
+            mutate(_extras);
+        }
+
+        live.SetExtras(AccountCard.SettingsKey, _extras);
+
+        if (_host is null) return;
+        if (!_host.SaveSettings())
+        {
+            Log.Warn("账号卡：刷新后的 salt / uid 保存失败（宿主拒绝或配置只读）");
+            return;
+        }
+        // Extras 变了：把内容签名刷成当前配置，避免下一次应用设置因此重建视图、把数据重新取一遍。
+        _host.RefreshContentSignature();
+    }
+
+    /// <summary>在当前设置树里找这张账号卡；找不到返回 null（旧视图，不能写盘）。</summary>
+    CardSettings FindLiveCard()
+    {
+        Settings live = _settings;
+        if (live?.Cards is null) return null;
+
+        // 宿主服务的 Config 永远是当前对象；还要确认它确实挂在这份 Settings 的列表里。
+        CardSettings hostCard = _host?.Config;
+        if (hostCard is not null && live.Cards.Contains(hostCard)) return hostCard;
+
+        // 没有 host（截图 / 自检）时按引用回溯；只认 account 卡，避免往别的卡片写一份账号设置。
+        foreach (CardSettings card in live.Cards)
+        {
+            if (card is null || !string.Equals(card.Kind, "account", StringComparison.OrdinalIgnoreCase)) continue;
+            if (ReferenceEquals(card, _config)) return card;
+        }
+        return null;
     }
 
     TextBlock Text(string text, double size, double alpha, bool bold) => new()
@@ -1947,11 +2034,7 @@ internal sealed class AccountView : Grid
                 Log.Warn("账号卡：刷新后的 salt 加密失败，保留旧值（不会写明文）");
                 return;
             }
-            IfNotDisposed(() =>
-            {
-                _extras.Salt = stored;
-                if (_config is not null) _config.SetExtras(AccountCard.SettingsKey, _extras);
-            }, token);
+            IfNotDisposed(() => PersistCredentialFields(extras => extras.Salt = stored), token);
         }
     }
 
@@ -1978,11 +2061,7 @@ internal sealed class AccountView : Grid
                     return;
                 }
                 uid = role.Uid;
-                _extras.Uid = uid;
-                IfNotDisposed(() =>
-                {
-                    if (_config is not null) _config.SetExtras(AccountCard.SettingsKey, _extras);
-                }, token);
+                IfNotDisposed(() => PersistCredentialFields(extras => extras.Uid = uid), token);
             }
 
             (string json, string error) = await client.GetArknightsInfoAsync(uid, token);

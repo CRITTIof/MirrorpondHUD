@@ -39,11 +39,17 @@ internal sealed class ScreenInfo
 ///
 /// WPF 的 <c>Window.Left/Top</c> 在 PerMonitorV2 下会按目标屏 DPI 再乘一次，
 /// 混合 DPI 时无法用 DIP 可靠跨屏（4K@300% 上 Left=1920 会被放到物理 5760）。
-/// 因此定位一律走 <see cref="Native.SetWindowPos"/> 物理坐标；锚点仍是 DIP，
+/// 因此定位一律走 Native.SetWindowPos 物理坐标；锚点仍是 DIP，
 /// 用本类按目标屏缩放换算。
 ///
-/// 缓存只在首次访问 / <see cref="Invalidate"/> 后重建；DPI 变化由窗口的
-/// DpiChanged 事件触发失效，避免每帧枚举显示器。
+/// 缓存只在首次访问 / <see cref="Invalidate"/> 后重建。缓存签名里含每屏有效 DPI（A4-10）：
+/// 缩放变化时即使窗口没收到 DpiChanged 也会重建，避免继续用旧比例算物理坐标。
+///
+/// 为什么在 Contracts（A2-05）：CardModel.Normalize 在 Load / Save 的归一化路径上要按设备名
+/// 解析显示器；它原先在宿主 Ui 里，于是 src/Cards 反向 using 宿主 Ui、测试工程被迫引用 WinExe。
+/// 类型连同 ScreenInfo 一起下沉到契约程序集（只对宿主 + 测试开放），Cards 只依赖 Contracts。
+/// 命名空间仍叫 MirrorpondHUD.Ui：宿主里 20 多个调用点和一个测试文件按它引用，改成 Core
+/// 只是把一次下沉变成一次跨目录重排；程序集边界由 csproj 决定，不由命名空间承担。
 /// </summary>
 internal static class ScreenGeometry
 {
@@ -65,6 +71,9 @@ internal static class ScreenGeometry
 
     static readonly object Sync = new();
     static readonly LogThrottle _enumFailure = new("枚举显示器", 60000);
+    // A4-10：DPI 读不到 / 越界时的兜底不再是静默降级——降级本身可以接受，看不见不行。
+    // 60s 节流：Ensure 每次访问都会读 DPI，坏一次不刷屏；好起来由 Success 记一条恢复。
+    static readonly LogThrottle _dpiFailure = new("读取显示器 DPI", 60000);
     static List<ScreenInfo> _screens;
     static int _signature;
 
@@ -295,9 +304,9 @@ internal static class ScreenGeometry
 
     static void Ensure()
     {
-        // 显示器数量 / 矩形变了（插拔、改分辨率、换主屏）就重建；DPI 单独变化由
-        // 窗口的 DpiChanged 调 Invalidate。这里只枚举 Screen（便宜），不重复调
-        // GetDpiForMonitor —— 后者才是需要缓存的 P/Invoke。
+        // 显示器数量 / 矩形 / 缩放变了（插拔、改分辨率、换主屏、改缩放）就重建。A4-10 之后
+        // 签名里含每屏 DPI：多一次 MonitorFromPoint + GetDpiForMonitor 的代价，换来「缩放被改
+        // 但窗口没收到 DpiChanged」时也能自愈；真收到 DpiChanged 时仍会调 Invalidate 提前生效。
         Screen[] screens;
         try
         {
@@ -326,7 +335,11 @@ internal static class ScreenGeometry
         }
     }
 
-    /// <summary>只覆盖几何变化的轻量签名：数量 + 每屏 bounds / work / 主屏标记。</summary>
+    /// <summary>
+    /// 轻量签名：数量 + 每屏 bounds / work / 主屏标记 + 有效 DPI（A4-10）。
+    /// 只比 DIP 几何的话，用户把缩放从 100% 调到 150% 而窗口没收到 DpiChanged 时不会重建，
+    /// 之后所有物理坐标换算都按旧比例算，表现为卡片整体偏移。
+    /// </summary>
     static int Signature(Screen[] screens)
     {
         unchecked
@@ -347,9 +360,59 @@ internal static class ScreenGeometry
                 hash = hash * 31 + w.Width;
                 hash = hash * 31 + w.Height;
                 hash = hash * 31 + (screen.Primary ? 1 : 0);
+
+                // A4-10：缩放百分比也进签名，见上面的方法注释。
+                ReadDpi(screen, out int dpiX, out int dpiY);
+                hash = hash * 31 + dpiX;
+                hash = hash * 31 + dpiY;
             }
             return hash;
         }
+    }
+
+    /// <summary>
+    /// 读一台显示器的有效 DPI（A4-10）。三级降级都按 96 继续，但每级都把原因交给节流日志：
+    /// 取不到 HMONITOR、shcore 返回非 0、返回值越界。以前两级兜底全静默，混合 DPI 下布局错乱时
+    /// 日志里只有「坐标不对」的现象，查不到根因。
+    /// </summary>
+    static void ReadDpi(Screen screen, out int dpiX, out int dpiY)
+    {
+        Rectangle bounds = screen.Bounds;
+        var center = new Point32
+        {
+            X = bounds.Left + bounds.Width / 2,
+            Y = bounds.Top + bounds.Height / 2
+        };
+
+        IntPtr monitor = MonitorFromPoint(center, MonitorDefaultToNearest);
+        if (monitor == IntPtr.Zero)
+        {
+            dpiX = 96;
+            dpiY = 96;
+            _dpiFailure.Failure($"{screen.DeviceName} 取不到 HMONITOR（MonitorFromPoint 返回 0），按 96 DPI 计算");
+            return;
+        }
+
+        int hr = GetDpiForMonitor(monitor, MdtEffectiveDpi, out uint rawX, out uint rawY);
+        if (hr != 0)
+        {
+            dpiX = 96;
+            dpiY = 96;
+            _dpiFailure.Failure($"{screen.DeviceName} GetDpiForMonitor 失败 hr=0x{hr:X8}，按 96 DPI 计算");
+            return;
+        }
+
+        if (rawX < 48 || rawX > 960 || rawY < 48 || rawY > 960)
+        {
+            _dpiFailure.Failure($"{screen.DeviceName} 报告 DPI {rawX}x{rawY} 超出 48..960，越界的一维按 96 计算");
+            dpiX = (rawX < 48 || rawX > 960) ? 96 : (int)rawX;
+            dpiY = (rawY < 48 || rawY > 960) ? 96 : (int)rawY;
+            return;
+        }
+
+        dpiX = (int)rawX;
+        dpiY = (int)rawY;
+        _dpiFailure.Success();
     }
 
     static List<ScreenInfo> Build(Screen[] screens)
@@ -377,27 +440,10 @@ internal static class ScreenGeometry
                 WorkHeight = work.Height
             };
 
+            ReadDpi(screen, out int dpiX, out int dpiY);
 
-            var center = new Point32
-            {
-                X = bounds.Left + bounds.Width / 2,
-                Y = bounds.Top + bounds.Height / 2
-            };
-
-            IntPtr monitor = MonitorFromPoint(center, MonitorDefaultToNearest);
-            if (monitor != IntPtr.Zero && GetDpiForMonitor(monitor, MdtEffectiveDpi, out var dpiX, out var dpiY) == 0)
-            {
-                if (dpiX < 48 || dpiX > 960) dpiX = 96;
-                if (dpiY < 48 || dpiY > 960) dpiY = 96;
-            }
-            else
-            {
-                dpiX = 96;
-                dpiY = 96;
-            }
-
-            info.DpiX = (int)dpiX;
-            info.DpiY = (int)dpiY;
+            info.DpiX = dpiX;
+            info.DpiY = dpiY;
             info.ScaleX = dpiX / 96.0;
             info.ScaleY = dpiY / 96.0;
 

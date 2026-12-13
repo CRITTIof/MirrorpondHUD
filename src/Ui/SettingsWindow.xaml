@@ -1,6 +1,7 @@
 <Window x:Class="MirrorpondHUD.Ui.SettingsWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:ui="clr-namespace:MirrorpondHUD.Ui.Controls;assembly=MirrorpondHUD.UiKit"
         xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
         Title="镜潭一览 · 设置" Width="1120" Height="820" MinWidth="1000" MinHeight="700"
         WindowStyle="None" ResizeMode="CanResize"
@@ -92,7 +93,8 @@
              动效）。这里用窗口级隐式样式接管设置页全部原生 ComboBox：不透明弹层 + Fade + 圆角 6
              + 强调色选中 + 无系统蓝。Theme.xaml 的全局样式保持不变，其它窗口不受影响。
              只改视觉：x:Name / 事件方法名 / Tag 语义均未改动；CardSelect 内部的 ComboBox 已显式
-             设置 Template / ItemContainerStyle，因此不会被这里的隐式样式覆盖。 -->
+             设置 Template / ItemContainerStyle，因此不会被这里的隐式样式覆盖。
+             A6-03 起「布局」「预设」两处直接用 CardSelect（设置页与卡片区块同一份下拉视觉）。 -->
         <Style TargetType="ComboBoxItem">
             <Setter Property="SnapsToDevicePixels" Value="True" />
             <Setter Property="Padding" Value="8,5" />
@@ -435,9 +437,11 @@
                                         <!-- P10：布局快照。只存顺序 / 常驻 / 热键 / 间距；不复制内容与凭据。 -->
                                         <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
                                             <TextBlock Text="布局" VerticalAlignment="Center" Margin="0,0,7,0" />
-                                            <ComboBox x:Name="LayoutCombo" Width="150" VerticalAlignment="Center"
-                                                      SelectionChanged="LayoutSelectionChanged"
-                                                      ToolTip="已保存的卡片布局" />
+                                            <!-- A6-03：裸 ComboBox 让给 UiKit CardSelect。CardSelect 只有带参构造，XAML 无参
+                                                 实例化会 NRE，而 UiKit 不在本轮写域；所以这里放宿主，控件在 LayoutComboHostLoaded
+                                                 里建，LayoutCombo 字段仍指向它的内部 ComboBox（Cards.cs 用法不变）。 -->
+                                            <ContentControl Loaded="LayoutComboHostLoaded" Width="150" VerticalAlignment="Center"
+                                                            ToolTip="已保存的卡片布局" />
                                             <Button x:Name="SaveLayoutButton" Content="保存布局" Padding="10,4" Margin="8,0,0,0"
                                                     Click="SaveLayoutClick"
                                                     ToolTip="把当前卡片顺序 / 常驻 / 热键 / 间距存为新布局" />
@@ -564,14 +568,19 @@
                                                                     <TextBlock Text="名称" VerticalAlignment="Center" />
                                                                     <TextBox Grid.Column="1" Margin="0,0,20,0"
                                                                              Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}" />
-                                                                    <CheckBox Grid.Column="2" Content="常驻"
+                                                                    <!-- ui:CardToggle 的文案走 Text 属性：XAML 里写 Content="…" 会被 BAML 静默丢弃（实测 Content 为空、Tag/Text 正常），标签就没了。 -->
+                                                                    <ui:CardToggle Grid.Column="2" Text="常驻"
                                                                               IsChecked="{Binding Resident}"
+                                                                              Checked="CardEditorToggleChanged"
+                                                                              Unchecked="CardEditorToggleChanged"
                                                                               IsEnabled="{Binding ResidentEnabled}"
                                                                               VerticalAlignment="Center"
                                                                               ToolTip="常驻：叠层显示时一直在屏幕上；关闭后需要用呼出热键打开" />
                                                                     <!-- J4-A2：单卡动效静音，只影响这张卡自己的补位 / 呼出 / 松手复位。 -->
-                                                                    <CheckBox Grid.Column="3" Content="动效" Margin="16,0,0,0"
+                                                                    <ui:CardToggle Grid.Column="3" Text="动效" Margin="16,0,0,0"
                                                                               IsChecked="{Binding Animation}"
+                                                                              Checked="CardEditorToggleChanged"
+                                                                              Unchecked="CardEditorToggleChanged"
                                                                               VerticalAlignment="Center"
                                                                               ToolTip="关闭后这张卡换边、呼出和松手复位都直接到位，不播动画" />
                                                                 </Grid>
@@ -600,22 +609,16 @@
                                                                                 ToolTip="立即在叠层上显示这张卡片，不改配置也不保存" />
                                                                     </StackPanel>
                                                                     <StackPanel Grid.Column="2" Orientation="Horizontal">
-                                                                        <TextBlock Text="与上方卡片间距" VerticalAlignment="Center"
-                                                                                   Margin="0,0,8,0" />
-                                                                        <Slider Width="140" Minimum="0" Maximum="120"
-                                                                                Value="{Binding Spacing}"
-                                                                                IsEnabled="{Binding SpacingEnabled}" />
-                                                                        <TextBlock Text="{Binding SpacingText}" Width="28"
-                                                                                   TextAlignment="Right" VerticalAlignment="Center"
-                                                                                   Margin="6,0,0,0" />
+                                                                        <!-- A6-03：裸 Slider 让给 UiKit CardSlider（无无参构造，Loaded 里建）。
+                                                                             标签与数值由控件自己画，原来的 SpacingText 文本块随迁删除。 -->
+                                                                        <ContentControl Loaded="CardSpacingHostLoaded" VerticalAlignment="Center" />
                                                                     </StackPanel>
                                                                 </Grid>
 
                                                                 <StackPanel Visibility="{Binding PresetVisibility}" Orientation="Horizontal" Margin="0,4,0,8">
-                                                                    <TextBlock Text="预设" VerticalAlignment="Center" Margin="0,0,10,0" />
-                                                                    <ComboBox Width="200"
-                                                                              ItemsSource="{Binding PresetItems}"
-                                                                              SelectedIndex="{Binding PresetIndex}" />
+                                                                    <!-- A6-03：裸 ComboBox 让给 UiKit CardSelect（无无参构造，Loaded 里建）；
+                                                                         「预设」标签由 CardSelect.Label 承担。 -->
+                                                                    <ContentControl Loaded="CardPresetHostLoaded" VerticalAlignment="Center" />
                                                                 </StackPanel>
 
                                                                 <StackPanel Visibility="{Binding ContentVisibility}">
@@ -624,11 +627,10 @@
                                                                              Text="{Binding Content, UpdateSourceTrigger=PropertyChanged}"
                                                                              AcceptsReturn="True" AcceptsTab="False" />
                                                                     <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
-                                                                        <ComboBox x:Name="TokenCombo" Width="270"
-                                                                                  ItemsSource="{Binding Tokens}"
-                                                                                  DisplayMemberPath="Display"
-                                                                                  Tag="{Binding ElementName=ContentBox}"
-                                                                                  SelectionChanged="InsertTokenClick" />
+                                                                        <!-- A6-03：裸 ComboBox 让给 UiKit CardSelect（只有带参构造，XAML 无参实例化会 NRE，
+                                                                             控件在 TokenComboHostLoaded 里建）；事件方法名 InsertTokenClick 不变。 -->
+                                                                        <ContentControl Loaded="TokenComboHostLoaded" Width="270"
+                                                                                                  VerticalAlignment="Center" />
                                                                         <TextBlock Text="选择占位符插入到光标处" Style="{StaticResource Hint}"
                                                                                    Margin="10,0,0,0" VerticalAlignment="Center" />
                                                                     </StackPanel>
@@ -701,7 +703,7 @@
 
             <!-- ==================== 关于 ==================== -->
             <!-- J2 C12：常驻导航入口，不再是行为页末尾的分区。页标识 about（SettingsSectionCatalog.AboutPageId），
-                 图标码位 E0F9 与左栏导航、Icons.TabAbout 三处同源；页内条目刻意不用 CardFormRow，
+                 图标码位 E0F9 只与左栏导航同源（页定义不再登记导航标题 / 图标，见 A6-02）；页内条目刻意不用 CardFormRow，
                  因此全局设置搜索搜不到本页（隔离契约由 SettingsWindow.ExperienceProbe 断言）。 -->
             <TabItem Header="关于" Tag="&#xE0F9;">
                 <ContentControl x:Name="AboutPageContent"

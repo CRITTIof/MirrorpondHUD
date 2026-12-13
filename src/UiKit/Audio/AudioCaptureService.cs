@@ -437,6 +437,11 @@ public sealed class AudioCaptureService : IDisposable
         public Action<float[], int, double> SampleSink;
 
         readonly AudioFormatConverter _converter = new();
+        /// <summary>
+        /// 帧数异常包（0 帧之外的上限溢出）属于设备/驱动异常，按 30s 节流留证据（A5-03）；
+        /// 采集线程里频繁打日志会比丢包更伤性能。
+        /// </summary>
+        static readonly LogThrottle OversizeThrottle = new("音频回环帧数异常", 30000);
         float[] _mono = new float[32768];
         bool _started;
         double _lastPollSeconds;
@@ -605,10 +610,20 @@ public sealed class AudioCaptureService : IDisposable
                 hr = Capture.GetBuffer(out IntPtr data, out uint frames, out uint flags, out _, out _);
                 if (hr == WasapiInterop.AudioBufferEmpty) return 0;
                 if (hr < 0) return hr;
-                if (frames == 0 || frames > MaxFramesPerPacket) return 0;
 
+                // A5-03：GetBuffer 成功后就已经欠一次 ReleaseBuffer，任何提前 return 都会让
+                // 后续 GetBuffer 恒返回 AUDCLNT_E_OUT_OF_ORDER（音频永久静默）。所以上限判断、
+                // 0 帧判断全部放进 try，释放只留 finally 这一个出口。
+                bool oversized = frames > MaxFramesPerPacket;
                 try
                 {
+                    if (frames == 0) return 0;
+                    if (oversized)
+                    {
+                        OversizeThrottle.Failure($"单包 {frames} 帧超过上限 {MaxFramesPerPacket}，已丢弃本包");
+                        continue;
+                    }
+
                     int count = (int)frames;
                     if (_mono.Length < count) _mono = new float[count];
 

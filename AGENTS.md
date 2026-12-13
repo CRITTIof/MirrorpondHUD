@@ -28,6 +28,8 @@ run.bat / build.bat / publish.bat                        :: 运行 / 构建 / �
 门禁：
 - `global.json` 固定 SDK **8.0.4xx**；`TreatWarningsAsErrors` + `EnforceCodeStyleInBuild` + `AnalysisLevel=latest`。`IDE0090` 在 `.editorconfig` 显式降为 suggestion。
 - 空 catch 棘轮：`tools/check-empty-catches.ps1` 对比 `tools/empty-catch-baseline.txt`，只降不升。
+- 静默 catch 棘轮（同一脚本）：catch 体非空却既无 `Log.`/`Trace.`/`Debug.`/`throw`/`LastError`/`.Message`，也无 `// allow-silent-catch: 原因` → 计入 `tools/silent-catch-baseline.txt`，只降不升。
+- 设置页控件棘轮：`tools/check-settings-controls.ps1` 对比 `tools/settings-control-baseline.txt`，CI 与本地都要跑。
 - `publish.bat` 不删除 `bin/obj` 用户数据、不经 `%TEMP%` 中转；实例运行时明确报错退出。
 
 ## 3. 程序集边界（最容易踩坑）
@@ -35,8 +37,8 @@ run.bat / build.bat / publish.bat                        :: 运行 / 构建 / �
 | 路径 | 程序集 | 说明 |
 | --- | --- | --- |
 | 其余 `src/**` | `MirrorpondHUD`（WinExe） | App、Ui、Core、Cards 加载器、Metrics |
-| `src/Contracts/**` | Contracts | Settings、Json、Log、ConfigStore 契约、ICard* 接口 |
-| `src/UiKit/**` | UiKit | 主题化控件 + Media + HudDialog |
+| `src/Contracts/**` | `MirrorpondHUD.Contracts` | Settings、Json、Log、ConfigStore 契约、ICard* 接口 |
+| `src/UiKit/**` | `MirrorpondHUD.UiKit` | 主题化控件 + Media + HudDialog |
 | `src/Plugins/<Name>/**` | 各自 `MirrorpondHUD.Cards.<Name>.csproj` | 9 张内置卡本身就是运行时 DLL 插件 |
 | `tests/**` | 测试 | 不编进宿主 |
 

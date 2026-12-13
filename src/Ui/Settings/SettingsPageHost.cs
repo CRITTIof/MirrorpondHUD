@@ -102,7 +102,9 @@ internal sealed class SettingsPageHost : UserControl
             catch (Exception ex)
             {
                 Log.Error($"设置页「{definition.Id}」有分区工厂失败，已跳过", ex);
-                _context.SetStatus?.Invoke($"设置页「{definition.Title}」有一个分区加载失败，详情见日志");
+                // A6-02：页定义不再带标题（导航归 XAML），状态行只说「有一个分区失败」；
+                // 具体页 / 分区已由上面的 Log.Error 带 Id 记全，页内还会出现失败占位。
+                _context.SetStatus?.Invoke("设置页有一个分区加载失败，详情见日志");
                 failures.Add(FailureText("设置分区加载失败，详情见日志"));
                 continue;
             }
@@ -136,6 +138,7 @@ internal sealed class SettingsPageHost : UserControl
         List<ISettingsSectionHost> ordered = _sections.OrderBy(host => host.Section.Order).ToList();
         _sections.Clear();
         _sections.AddRange(ordered);
+        ValidateOrder(definition);
         foreach (ISettingsSectionHost host in _sections) _panel.Children.Add((FrameworkElement)host);
         // 失败占位排在模块分区之后：不参与 Order 排序，也不冒充可交互分区。
         foreach (FrameworkElement failure in failures) _panel.Children.Add(failure);
@@ -147,6 +150,38 @@ internal sealed class SettingsPageHost : UserControl
 
     /// <summary>页内分区容器（测试 / 宿主定位用；普通与扁平分区按 Order 混排）。</summary>
     internal IReadOnlyList<ISettingsSectionHost> Sections => _sections;
+
+    /// <summary>
+    /// 分区 Order 自检（A6-10）：Order 是 12 个分区文件各自写的常量，页壳只做稳定排序。
+    /// 重复时后一个会静默退回注册顺序，未声明（≤ 0）时会静默排到页首——两种都不产生编译错误，
+    /// 只能在这里一次性告警，日志带页 Id 与冲突分区的 Id / Order。
+    ///
+    /// 不检查 Order 之间的空档：页目录刻意按 10 的间隔留插槽（见 SettingsSectionCatalog），
+    /// 空档是设计而不是缺陷，逐页告警只会淹没真正的问题。
+    /// 不抛异常：单个页面的排序问题不能挡住整个设置窗启动。
+    /// </summary>
+    void ValidateOrder(SettingsPageDefinition definition)
+    {
+        var byOrder = new Dictionary<int, string>();
+        var problems = new List<string>();
+        foreach (ISettingsSectionHost host in _sections)
+        {
+            int order = host.Section.Order;
+            if (order <= 0)
+            {
+                problems.Add($"「{host.Section.Id}」未声明 Order（{order}）");
+                continue;
+            }
+
+            if (byOrder.TryGetValue(order, out string first))
+                problems.Add($"Order {order} 重复：「{first}」与「{host.Section.Id}」");
+            else
+                byOrder.Add(order, host.Section.Id);
+        }
+
+        if (problems.Count > 0)
+            Log.Warn($"设置页「{definition.Id}」分区 Order 有重复或未声明：{string.Join("；", problems)}");
+    }
 
     /// <summary>
     /// 页内容面板（测试检查 legacy 与模块的排列顺序）：可滚动页壳是

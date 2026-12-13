@@ -25,7 +25,7 @@ namespace MirrorpondHUD.Ui;
 ///
 /// C13 分组：把同一批行按使用频率拆成「常用」7 行与「高级」8 行两段，每段自带标题与
 /// 「说明」按钮（展开本段说明并滚到它）。分组只改**摆放**：行仍由
-/// <see cref="SettingsColorRegistry"/> 创建一次，标题文字是注册键，不新增第二套颜色控件，
+/// <see cref="SettingsColorRegistry"/> 创建一次，登记键是设置字段路径（标题只用于显示），不新增第二套颜色控件，
 /// 也不改读写委托——所以颜色同步、判脏回收与外观包皮肤都沿用原路径。
 ///
 /// 未创建不提交：行只在 <see cref="CreateView"/> 里创建一次；分区没创建就没有行，
@@ -94,8 +94,9 @@ internal sealed class AppearancePaletteSection : SettingsSectionBase, ISettingsC
     // ==================== 行 ====================
 
     /// <summary>
-    /// 15 行映射。标题 / 空值语义 / 严格模式 / 提示文案逐字照抄迁移前 <c>BuildColorMirrors</c>：
-    /// 标题是注册键，改字会让分区登记找不到行。
+    /// 15 行映射。标题 / 空值语义 / 严格模式 / 提示文案逐字照抄迁移前 <c>BuildColorMirrors</c>。
+    /// A6-12：标题只用于显示，登记键改成设置字段路径（<c>Style.Foreground</c> 等）；
+    /// 这样调整文案不会让分区登记的原控件静默接不上镜像行。
     ///
     /// 调用顺序仍是迁移前的固定顺序，只是把前 7 行路由到「常用」、后 8 行路由到「高级」；
     /// 行在注册表里的插入顺序因此保持不变（<see cref="SettingsColorRegistry.Reload"/> /
@@ -114,39 +115,39 @@ internal sealed class AppearancePaletteSection : SettingsSectionBase, ISettingsC
         }
 
         // ---- 常用：定基调的 7 行 ----
-        Add(context, _commonPanel, "文字颜色", false, "7 位 #RRGGBB",
+        Add(context, _commonPanel, "Style.Foreground", "文字颜色", false, "7 位 #RRGGBB",
             s => s.Style.Foreground, (s, v) => s.Style.Foreground = v, ColorTextMode.StrictRgb);
-        Add(context, _commonPanel, "背景色", false, "7 位 #RRGGBB，透明度用背景不透明度",
+        Add(context, _commonPanel, "Style.Background", "背景色", false, "7 位 #RRGGBB，透明度用背景不透明度",
             s => s.Style.Background, (s, v) => s.Style.Background = v, ColorTextMode.StrictRgb);
-        Add(context, _commonPanel, "强调色", false, "#RRGGBB / #AARRGGBB；选中态、主按钮与强调元素",
+        Add(context, _commonPanel, "Style.Accent", "强调色", false, "#RRGGBB / #AARRGGBB；选中态、主按钮与强调元素",
             s => s.Style.Accent, (s, v) => s.Style.Accent = v);
-        Add(context, _commonPanel, "危险色", false, "#RRGGBB / #AARRGGBB；错误文字与危险按钮",
+        Add(context, _commonPanel, "Style.Danger", "危险色", false, "#RRGGBB / #AARRGGBB；错误文字与危险按钮",
             s => s.Style.Danger, (s, v) => s.Style.Danger = v);
-        Add(context, _commonPanel, "成功色", true, "空 = 沿用强调色",
+        Add(context, _commonPanel, "Style.Success", "成功色", true, "空 = 沿用强调色",
             s => s.Style.Success, (s, v) => s.Style.Success = v);
-        Add(context, _commonPanel, "警告色", true, "空 = 前景色 90%",
+        Add(context, _commonPanel, "Style.Warning", "警告色", true, "空 = 前景色 90%",
             s => s.Style.Warning, (s, v) => s.Style.Warning = v);
-        Add(context, _commonPanel, "进度色", true, "空 = 跟随强调色",
+        Add(context, _commonPanel, "Style.Progress", "进度色", true, "空 = 跟随强调色",
             s => s.Style.Progress, (s, v) => s.Style.Progress = v);
 
         // ---- 高级：逐项微调的 8 行 ----
-        Add(context, _advancedPanel, "弱化色", true, "空 = 前景色 45%",
+        Add(context, _advancedPanel, "Style.Muted", "弱化色", true, "空 = 前景色 45%",
             s => s.Style.Muted, (s, v) => s.Style.Muted = v);
-        Add(context, _advancedPanel, "边框色", true, "空 = 前景色 10%",
+        Add(context, _advancedPanel, "Style.Border", "边框色", true, "空 = 前景色 10%",
             s => s.Style.Border, (s, v) => s.Style.Border = v);
-        Add(context, _advancedPanel, "面板色", true, "空 = 前景色 4.5%",
+        Add(context, _advancedPanel, "Style.Panel", "面板色", true, "空 = 前景色 4.5%",
             s => s.Style.Panel, (s, v) => s.Style.Panel = v);
-        Add(context, _advancedPanel, "滚动条", true, "空 = 前景色 18%",
+        Add(context, _advancedPanel, "Style.Scrollbar", "滚动条", true, "空 = 前景色 18%",
             s => s.Style.Scrollbar, (s, v) => s.Style.Scrollbar = v);
-        Add(context, _advancedPanel, "悬停色", true, "空 = 前景色 40%",
+        Add(context, _advancedPanel, "Style.ScrollbarHot", "悬停色", true, "空 = 前景色 40%",
             s => s.Style.ScrollbarHot, (s, v) => s.Style.ScrollbarHot = v);
-        Add(context, _advancedPanel, "描边颜色", true, "空 = 不描边",
+        Add(context, _advancedPanel, "Style.OutlineColor", "描边颜色", true, "空 = 不描边",
             s => s.Style.OutlineColor, (s, v) => s.Style.OutlineColor = v);
-        Add(context, _advancedPanel, "边缘色", true, "空 = 跟随强调色",
+        Add(context, _advancedPanel, "Style.EdgeBarColor", "边缘色", true, "空 = 跟随强调色",
             s => s.Style.EdgeBarColor, (s, v) => s.Style.EdgeBarColor = v);
         // 预览底色不在 Style 上；行没有 Style 读写委托，靠主题分区登记的原控件同步。
         // 如果宿主没有主题分区（理论上不会），行仍可通过委托写 Behavior。
-        Add(context, _advancedPanel, "预览底色", false, "设置窗主题缩略图的衬底色",
+        Add(context, _advancedPanel, "Behavior.SettingsPreviewBg", "预览底色", false, "设置窗主题缩略图的衬底色",
             s => s.Behavior?.SettingsPreviewBg,
             (s, v) =>
             {
@@ -162,15 +163,19 @@ internal sealed class AppearancePaletteSection : SettingsSectionBase, ISettingsC
         ApplyDerivedColorPreviews();
     }
 
-    /// <summary>建一行并加进指定分组的面板；读写委托与回调原样交给注册表。</summary>
-    void Add(SettingsSectionContext context, WrapPanel panel, string label, bool allowEmpty, string hint,
+    /// <summary>
+    /// 建一行并加进指定分组的面板；<paramref name="key"/> 是稳定登记键（设置字段路径），
+    /// <paramref name="label"/> 只用于显示。读写委托与回调原样交给注册表。
+    /// </summary>
+    void Add(SettingsSectionContext context, WrapPanel panel, string key, string label, bool allowEmpty, string hint,
              Func<Settings, string> read, Action<Settings, string> write,
              ColorTextMode mode = ColorTextMode.Flexible, Action<string> changed = null)
     {
         SettingsColorRegistry.Field field = context.Colors.AddRow(
             label, allowEmpty, hint, read, write,
-            changed ?? (_ => context.AppearanceChanged?.Invoke()), mode);
-        panel.Children.Add(field.Row);
+            changed ?? (_ => context.AppearanceChanged?.Invoke()), mode, key);
+        // 同一键复用的已有行可能已经挂在别的面板上：直接 Add 会把它从原面板搬走。
+        if (!panel.Children.Contains(field.Row)) panel.Children.Add(field.Row);
     }
 
     // ==================== 分组外壳 ====================

@@ -2,6 +2,9 @@
 
   <PropertyGroup>
     <UseWPF>true</UseWPF>
+    <!-- A2-05：屏幕几何（ScreenInfo / ScreenGeometry）从宿主 Ui 下沉到这里，Cards 只依赖契约。
+         枚举显示器用的是 System.Windows.Forms.Screen，与宿主同一套坐标来源，所以契约也要开 WinForms。 -->
+    <UseWindowsForms>true</UseWindowsForms>
     <OutputType>Library</OutputType>
     <AssemblyName>MirrorpondHUD.Contracts</AssemblyName>
     <RootNamespace>MirrorpondHUD</RootNamespace>

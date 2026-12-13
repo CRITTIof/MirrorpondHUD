@@ -316,8 +316,16 @@ internal sealed class ChatView : CliPanelView, IDisposable
 
     string IdleHint()
     {
+        if (_config.ApiKeyProtectFailed)
+            return "! Key 加密失败，已清除，请重填";
+
         if (_config.ApiKeyUnreadable)
             return "! 已存的 API Key 解不开（换过 Windows 用户 / 机器？），去设置里重填";
+
+        // A5-06：明文 Key 仍然可用，但绝不能显示成「一切正常」——账号卡对同一情况是明确拒绝，
+        // 这里至少让用户看见「未加密存储」，并给出一步可修的动作。
+        if (_config.ApiKeyPlaintext)
+            return "! API Key 未加密存储（明文），去设置里重填即可加密";
 
         if (!Configured) return $"! {ConfigHint()}";
 
@@ -327,6 +335,9 @@ internal sealed class ChatView : CliPanelView, IDisposable
     /// <summary>配置不可用时的原因（区分「没填」和「地址不安全」，P1-10）。</summary>
     string ConfigHint()
     {
+        if (_config.ApiKeyProtectFailed)
+            return "Key 加密失败，已清除，请重填";
+
         if (string.IsNullOrEmpty(_config.BaseUrl) || string.IsNullOrEmpty(_config.Model))
             return "还没配置：设置 → 内容 →「AI 接口」填地址、模型、Key";
 
@@ -489,6 +500,12 @@ internal sealed class ChatView : CliPanelView, IDisposable
 
         string text = (Input.Text ?? "").Trim();
         if (text.Length == 0) return;
+
+        if (_config.ApiKeyProtectFailed)
+        {
+            SetStatus("Key 加密失败，已清除，请到设置里重填", true);
+            return;
+        }
 
         if (!Configured)
         {

@@ -9,6 +9,11 @@ namespace MirrorpondHUD.Core;
 /// 以前 <see cref="Log"/> 选日志目录、ConfigStore 选设置文件目录各写了一份探针，
 /// 连探针文件名都不一样；行为相同但改一处容易忘另一处，所以收敛成一处、另一个调用。
 /// internal：只有宿主需要它（InternalsVisibleTo("MirrorpondHUD")），插件不参与目录选址，不进插件 ABI。
+///
+/// 为什么留在契约程序集（A2-08 的裁决）：它并不「只服务宿主」——<see cref="Log"/> 的目录选址
+/// 就在本程序集里，而且发生在宿主初始化之前（启动第一条 Warn 就可能要建日志文件）。搬去
+/// src/Core 只有两种结局：Log 反向引用宿主（程序集红线），或者把探针复制一份回 Contracts
+/// （正是 W2-10 收敛掉的那份重复）。所以保留单一实现，A2-08 按「报告事实有误」结案。
 /// </summary>
 internal static class DirectoryProbe
 {

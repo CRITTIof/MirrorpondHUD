@@ -42,9 +42,14 @@ internal sealed class DesktopFrameSource : IDisposable
     const uint CpuAccessRead = 0x20000;
     const uint MapRead = 1;
 
+    // 错误码手写在项目里，原因是零第三方依赖、不能引 Windows SDK 包头（A4-02）。
+    // 依据：Windows SDK 10.0.26100 的 winerror.h —— ACCESS_LOST=0x887A0026（:59490）、
+    // NOT_FOUND=0x887A0002（:59360）；0x887A002A 是 CANNOT_PROTECT_CONTENT，0x887A002D 是
+    // SDK_COMPONENT_MISSING。写错会让「桌面分辨率变化 / 锁屏解锁」后的 ACCESS_LOST 走不进
+    // DropDuplication，只能靠连续失败 3 次才重建复制对象，表现为切换显示后黑屏几秒。
     const int DxgiErrorWaitTimeout = unchecked((int)0x887A0027);
-    const int DxgiErrorAccessLost = unchecked((int)0x887A002A);
-    const int DxgiErrorNotFound = unchecked((int)0x887A002D);
+    const int DxgiErrorAccessLost = unchecked((int)0x887A0026);
+    const int DxgiErrorNotFound = unchecked((int)0x887A0002);
 
     static readonly Guid IidFactory = new("770aae78-f26f-4dba-a829-253c83d1b387");
     static readonly Guid IidOutput1 = new("00cddea8-939b-4b83-a340-a685226666cc");

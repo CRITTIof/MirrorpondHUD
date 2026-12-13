@@ -104,6 +104,7 @@
 
 ### 评审报告（2026）
 
+- [一致性与模块化审阅（2026-12-13）](archive/reviews/2026/2026-12-13-consistency-modularity-review-一致性与模块化审阅.md)
 - [设置搜索与修改页审阅（2026-11-29）](archive/reviews/2026/2026-11-29-settings-results-设置搜索与修改页审阅.md)
 - [主题、粒子与光标审阅（2026-11-29）](archive/reviews/2026/2026-11-29-theme-particle-caret-主题粒子与光标审阅.md)
 - [体验与 Markdown 审阅（2026-11-29）](archive/reviews/2026/2026-11-29-experience-markdown-体验与Markdown审阅.md)

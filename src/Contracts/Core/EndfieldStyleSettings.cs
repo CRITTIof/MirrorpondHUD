@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 
 namespace MirrorpondHUD.Core;
 
@@ -45,15 +45,4 @@ public sealed class EndfieldStyleSettings
         if (FooterText.Length > 160) FooterText = FooterText.Substring(0, 160);
     }
 
-    public EndfieldStyleSettings Clone() => new()
-    {
-        Shadow = Shadow,
-        SelectionBar = SelectionBar,
-        Buttons = Buttons,
-        SegmentProgress = SegmentProgress,
-        Meta = Meta,
-        CornerBrackets = CornerBrackets,
-        CutCorners = CutCorners,
-        FooterText = FooterText
-    };
 }

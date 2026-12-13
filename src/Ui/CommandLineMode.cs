@@ -113,7 +113,7 @@ internal static class CommandLineMode
     static bool TryRunDialogScreenshot(List<string> args, out int exitCode)
     {
         exitCode = 0;
-        string raw = GetOption(args, "--screenshot-dialog");
+        string raw = GetOption(args, "--screenshot-dialog", out _);
         if (raw is null)
         {
             // 只写了选项没写路径：必须明确失败。否则会落回正常启动，
@@ -148,7 +148,7 @@ internal static class CommandLineMode
     static bool TryRunScreenshot(List<string> args, string option, Func<string, bool> capture, out int exitCode)
     {
         exitCode = 0;
-        string raw = GetOption(args, option);
+        string raw = GetOption(args, option, out _);
         if (raw is null) return false;
 
         if (!Screenshots.TryResolveOutputPath(raw, out var path, out var error))
@@ -174,16 +174,13 @@ internal static class CommandLineMode
 
         // --perf：正常起界面，采样 N 秒后输出基线并退出。用于优化 TextCanvas / GlassFeed
         // 之前拿同一台机器上的分配与调用次数；不写设置、不改运行行为。
-        if (args.Contains("--perf") || GetOption(args, "--perf") is not null)
+        string perfValue = GetOption(args, "--perf", out string perfToken);
+        if (perfValue is not null || args.Contains("--perf"))
         {
             int perfSeconds = 12;
-            string perfValue = GetOption(args, "--perf");
-            if (perfValue is not null && !perfValue.StartsWith("--", StringComparison.Ordinal))
-            {
-                if (int.TryParse(perfValue, out var parsed)) perfSeconds = Math.Max(3, Math.Min(120, parsed));
-                args.Remove(perfValue);
-            }
-            args.Remove("--perf");
+            if (perfValue is not null && int.TryParse(perfValue, out var parsed))
+                perfSeconds = Math.Max(3, Math.Min(120, parsed));
+            RemoveOption(args, "--perf", perfToken);
             if (!args.Contains("--minimized") && !args.Contains("--visible")) args.Add("--visible");
 
             PerformanceProbe.Begin();
@@ -199,18 +196,23 @@ internal static class CommandLineMode
             return;
         }
 
-        string smoke = GetOption(args, "--smoke");
-        if (smoke is null) return;
+        string smoke = GetOption(args, "--smoke", out string smokeToken);
+
+        // 秒数是可选的：裸 --smoke、或 --smoke 后面紧跟 --visible 这类开关时都算命中。
+        // 以前只认「--smoke 后面跟着一个值」，于是 --smoke --visible 会把 --visible 当秒数吞掉，
+        // 参数被摘走后冒烟测试不再显示卡片；现在缺值按 6 秒走，那个开关原样留给后续解析。
+        bool smokePresent = smoke is not null || args.Contains("--smoke")
+            || args.Exists(a => a.StartsWith("--smoke=", StringComparison.OrdinalIgnoreCase));
+        if (!smokePresent) return;
 
         // 旧实现的行为原样保留：连秒数一起摘掉；--smoke-visible 改写成 --visible，
         // 否则在没有 --minimized 时补上 --minimized（冒烟默认不弹全屏卡片）。
-        args.Remove(smoke);
-        args.Remove("--smoke");
+        RemoveOption(args, "--smoke", smokeToken);
         bool visible = args.Remove("--smoke-visible");
         if (visible) args.Add("--visible");
         else if (!args.Contains("--minimized")) args.Add("--minimized");
 
-        if (!int.TryParse(smoke, out var seconds)) seconds = 6;
+        if (!int.TryParse(smoke ?? "", out var seconds)) seconds = 6;
 
         var timer = new DispatcherTimer();
         timer.Interval = TimeSpan.FromSeconds(Math.Max(1, seconds));
@@ -258,17 +260,65 @@ internal static class CommandLineMode
         return true;
     }
 
-    /// <summary>取「--name 值」或「--name=值」；两种写法都没有时返回 null。</summary>
-    static string GetOption(List<string> args, string name)
+    /// <summary>
+    /// 取「--name 值」或「--name=值」；两种写法都没有时返回 null。
+    ///
+    /// <paramref name="sourceToken"/> 回带命中的原始 token（空格写法是值本身，等号写法是整条
+    /// 「--name=值」），调用方按它定向摘除——只删「值」删不掉「--name=值」这种写法，参数会漏给后面的解析。
+    /// </summary>
+    static string GetOption(List<string> args, string name, out string sourceToken)
     {
+        sourceToken = null;
+        if (args is null) return null;
+
         int index = args.IndexOf(name);
-        if (index >= 0 && index + 1 < args.Count) return args[index + 1];
+        if (index >= 0)
+        {
+            if (index + 1 >= args.Count) return null;
+
+            // 下一个 token 是开关时不是值：--smoke --visible 曾把 --visible 当成秒数吞掉，
+            // 参数被摘走之后冒烟测试再也不会显示卡片。缺值按 null 返回，该 token 原样留给后续解析。
+            string next = args[index + 1];
+            if (IsSwitchToken(next)) return null;
+
+            sourceToken = next;
+            return next;
+        }
 
         for (int i = 0; i < args.Count; i++)
         {
-            if (args[i].StartsWith($"{name}=", StringComparison.OrdinalIgnoreCase))
-                return args[i].Substring(name.Length + 1);
+            if (!args[i].StartsWith($"{name}=", StringComparison.OrdinalIgnoreCase)) continue;
+
+            // 「--name=」后面为空同样是缺值：空串当路径/秒数继续往下走，只会变成更难查的失败。
+            string value = args[i].Substring(name.Length + 1);
+            if (value.Length == 0) return null;
+
+            sourceToken = args[i];
+            return value;
         }
         return null;
+    }
+
+    /// <summary>
+    /// 形如 <c>--xxx</c> / <c>-x</c> 的 token 视为开关；单独一个 <c>-</c> 仍当作值（可以是标准输入的占位）。
+    /// 本文件的两个数值选项都只收非负秒数，负号不会是合法值，所以不会把负数误判成缺值。
+    /// </summary>
+    static bool IsSwitchToken(string token) => token is not null && token.Length > 1 && token[0] == '-';
+
+    /// <summary>
+    /// 摘掉选项本身：裸开关与「--name=值」两种写法都可能留在 args 里，必须按写法定向删除。
+    /// 以前删的是「值 token」，--smoke=5 / --perf=12 这种写法一个都删不到，参数会继续往下传。
+    /// </summary>
+    static void RemoveOption(List<string> args, string name, string valueToken)
+    {
+        args.Remove(name);
+
+        // 空格写法：值单独占一个 token；等号写法整条 token 由下面的前缀扫描统一摘。
+        if (valueToken is not null) args.Remove(valueToken);
+
+        for (int i = args.Count - 1; i >= 0; i--)
+        {
+            if (args[i].StartsWith($"{name}=", StringComparison.OrdinalIgnoreCase)) args.RemoveAt(i);
+        }
     }
 }

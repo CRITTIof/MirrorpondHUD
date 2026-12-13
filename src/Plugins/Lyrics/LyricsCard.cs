@@ -128,31 +128,13 @@ public sealed class LyricsCard : RichCardModuleBase, ICardSettingsModule, ICardE
         CardSelect source = form.AddSelect("歌词来源", SourceLabels, SourceLabel(extras.Source));
 
         // ---------- 本地 LRC ----------
-        var lrc = new TextBox { Text = extras.LrcPath ?? "", MinHeight = 30 };
-        var browse = new Button
+        // A3-10：路径行统一用 UiKit 的 CardPathRow（对话框起始目录、取消静默、异常 Warn 保留原值都在控件里）。
+        var lrc = new CardPathRow(null, CardPathTarget.File, "歌词文件 (*.lrc)|*.lrc|所有文件 (*.*)|*.*")
         {
-            Content = "选择…",
-            Margin = new Thickness(6, 0, 0, 0),
-            Padding = new Thickness(9, 2, 9, 2)
+            DialogTitle = "选择 LRC 文件",
         };
-        browse.Click += (s, e) =>
-        {
-            var dialog = new Microsoft.Win32.OpenFileDialog
-            {
-                Title = "选择 LRC 文件",
-                Filter = "歌词文件 (*.lrc)|*.lrc|所有文件 (*.*)|*.*"
-            };
-            if (dialog.ShowDialog() == true) lrc.Text = dialog.FileName;
-        };
-
-        var lrcRow = new Grid();
-        lrcRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        lrcRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        Grid.SetColumn(lrc, 0);
-        Grid.SetColumn(browse, 1);
-        lrcRow.Children.Add(lrc);
-        lrcRow.Children.Add(browse);
-        form.AddRow("本地歌词", lrcRow);
+        lrc.Path = extras.LrcPath ?? "";
+        form.AddRow("本地歌词", lrc);
         form.AddDescription("支持 .lrc；中文歌词站常见的 GBK 编码会自动识别。");
 
         // ---------- 偏移 ----------
@@ -235,7 +217,7 @@ public sealed class LyricsCard : RichCardModuleBase, ICardSettingsModule, ICardE
         void Commit()
         {
             extras.Source = SourceFromLabel(source.SelectedItem);
-            extras.LrcPath = (lrc.Text ?? "").Trim();
+            extras.LrcPath = (lrc.Path ?? "").Trim();
             extras.OffsetMs = int.TryParse(offset.Text, NumberStyles.Integer, CultureInfo.InvariantCulture, out int ms)
                 ? Math.Max(-30000, Math.Min(30000, ms)) : 0;
             extras.Particle = particle.IsChecked == true;
@@ -247,7 +229,8 @@ public sealed class LyricsCard : RichCardModuleBase, ICardSettingsModule, ICardE
             onChanged?.Invoke();
         }
 
-        lrc.TextChanged += (s, e) => Commit();
+        // 手填与「选择…」都走同一个 PathChanged，插件只订阅一次。
+        lrc.PathChanged += _ => Commit();
         offset.TextChanged += (s, e) => Commit();
         bv.TextChanged += (s, e) => Commit();
         particle.Checked += (s, e) => Commit();

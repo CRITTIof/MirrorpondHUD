@@ -429,7 +429,7 @@ transition: clip-path var(--duration-base) var(--ease-standard),
 | 7 | ☆☆☆ | `OverlayIntro` 打字改擦除 | 与规范语汇一致 |
 
 收尾：`dotnet build -c Release` 0 警告 0 错误 → `--selftest` 退出 0 → 涉及 UI 的跑 `--screenshot-*`；
-改 `src/Ui` 会重建宿主与六张内置卡，**无热重载**，验证须整进程重启。
+改 `src/Ui` 会重建宿主与九张内置卡，**无热重载**，验证须整进程重启。
 
 ---
 

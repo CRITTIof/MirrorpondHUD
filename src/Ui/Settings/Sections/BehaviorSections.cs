@@ -267,8 +267,16 @@ internal sealed class BehaviorWindowSection : SettingsSectionBase, ISettingsAnch
 
     void ApplyPositionClick(object sender, RoutedEventArgs e)
     {
-        double x = ParseDouble(_xBox.Text, 48);
-        double y = ParseDouble(_yBox.Text, 48);
+        // A3-06：解析口径收口到 CardNumberInput.TryParseNumber（当前区域 + 不变区域两遍）；
+        // 解析失败不再拿 48 这类兜底值硬移窗口，而是把原因写进状态行。
+        bool xOk = TryReadPosition(_xBox, "X", out double x);
+        bool yOk = TryReadPosition(_yBox, "Y", out double y);
+        if (!xOk || !yOk)
+        {
+            _context?.SetStatus?.Invoke("叠层锚点需要数字，未移动；请检查 X / Y 输入");
+            return;
+        }
+
         int monitor = Math.Max(0, _monitor.SelectedIndex);
 
         _context?.OnPosition?.Invoke(x, y, monitor);
@@ -334,8 +342,14 @@ internal sealed class BehaviorWindowSection : SettingsSectionBase, ISettingsAnch
         // 自由布局下锚点行是只读的：别把上一次遗留的 X/Y 文本写回设置树。
         if (!Settings.IsFreeLayout(Settings.NormalizeLayoutMode(settings.Overlay.LayoutMode)))
         {
-            settings.Overlay.X = ParseDouble(_xBox.Text, settings.Overlay.X);
-            settings.Overlay.Y = ParseDouble(_yBox.Text, settings.Overlay.Y);
+            // A3-06：同口径复用共享解析器；某轴解析失败就保留原值并把原因写进状态行，
+            // 不再静默回落到旧值（保存看起来成功、实际没生效的来源）。
+            bool xOk = TryReadPosition(_xBox, "X", out double x);
+            bool yOk = TryReadPosition(_yBox, "Y", out double y);
+            if (xOk) settings.Overlay.X = x;
+            if (yOk) settings.Overlay.Y = y;
+            if (!xOk || !yOk)
+                _context?.SetStatus?.Invoke("叠层锚点有非数字输入，已保留原值；请检查 X / Y");
             int monitor = Math.Max(0, _monitor.SelectedIndex);
             settings.Overlay.Monitor = monitor;
             settings.Overlay.MonitorDevice = ScreenGeometry.DeviceNameOf(monitor);
@@ -430,10 +444,16 @@ internal sealed class BehaviorWindowSection : SettingsSectionBase, ISettingsAnch
         _monitor.SelectedIndex = index;
     }
 
-    static double ParseDouble(string text, double fallback) =>
-        double.TryParse((text ?? "").Trim(), NumberStyles.Float, CultureInfo.CurrentCulture, out double value)
-            ? value
-            : fallback;
+    /// <summary>
+    /// 读锚点输入框：解析口径统一走 <see cref="CardNumberInput.TryParseNumber"/>（A3-06），
+    /// 失败只记日志，状态行文案由调用方按场景决定，避免各处再写一套 CultureInfo 回落。
+    /// </summary>
+    bool TryReadPosition(TextBox box, string axis, out double value)
+    {
+        if (CardNumberInput.TryParseNumber(box?.Text, out value)) return true;
+        Log.Warn($"叠层锚点 {axis} 不是数字（「{box?.Text}」），本次输入被忽略");
+        return false;
+    }
 }
 
 // ==================== 行为 → 启动 ====================

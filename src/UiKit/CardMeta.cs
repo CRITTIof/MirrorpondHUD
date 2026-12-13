@@ -1,5 +1,6 @@
 using System;
 using System.Reflection;
+using MirrorpondHUD.Cards;
 using MirrorpondHUD.Core;
 
 namespace MirrorpondHUD.Ui.Controls;
@@ -11,13 +12,32 @@ namespace MirrorpondHUD.Ui.Controls;
 /// </summary>
 public static class CardMeta
 {
-    /// <summary>这张卡是否应该显示 M6 铭牌。信息 / 文本卡始终不显示。</summary>
+    /// <summary>
+    /// 这张卡是否应该显示 M6 铭牌。模块未解析时按契约默认判定（纯文字卡不显示）。
+    /// </summary>
     public static bool Enabled(Settings settings, CardSettings config)
     {
         if (settings is null || config is null) return false;
         if (!EndfieldVisuals.Meta(settings.Style)) return false;
-        return !string.Equals(config.Kind, "infotext", StringComparison.OrdinalIgnoreCase);
+        return CardModuleDefaults.ShowsMeta(config.Kind);
     }
+
+    /// <summary>
+    /// 模块已解析时以 <see cref="ICardModule.ShowsMeta"/> 为准（A2-03）：
+    /// 第三方卡片可以覆盖默认判定，UiKit 不再自己认 Kind 字面量。
+    /// </summary>
+    public static bool Enabled(Settings settings, CardSettings config, ICardModule module)
+    {
+        if (settings is null || config is null) return false;
+        if (!EndfieldVisuals.Meta(settings.Style)) return false;
+        return ShowsMeta(config, module);
+    }
+
+    /// <summary>
+    /// 铭牌与粒子聚字共用的「是否显示铭牌」语义；模块未加载时退回契约默认判定。
+    /// </summary>
+    public static bool ShowsMeta(CardSettings config, ICardModule module) =>
+        module is null ? CardModuleDefaults.ShowsMeta(config?.Kind) : module.ShowsMeta;
 
     public static string Code(Settings settings, CardSettings config)
     {

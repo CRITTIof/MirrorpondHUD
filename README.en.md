@@ -78,7 +78,7 @@ Leaving a hotkey empty disables it. If an unmodified hotkey is taken, registrati
 
 ## Configuration
 
-`settings.json` is at `SchemaVersion=7`; saving keeps a `.bak` and a corrupt file is preserved as `.broken-<timestamp>`.
+`settings.json` is at `SchemaVersion=8`; saving keeps a `.bak` and a corrupt file is preserved as `.broken-<timestamp>`.
 `Cards` order is the overlay stacking order; `Extras.command` / `Extras.media` / `Extras.lyrics` / `Extras.account` / `Extras.data` belong to their cards.
 Appearance (`Style`) is global; cards only own content and position.
 
@@ -97,7 +97,7 @@ Full plugin development guide: [card plugin guide](docs/guides/dll-card-plugin-g
 
 ## Known limitations
 
-- Development favors the final design over backward compatibility; since 2.14.7 only the v6→v7 migration remains.
+- Development favors the final design over backward compatibility; since 2.14.7 historical schemas are no longer migrated in a chain — only the one-time v6→v8 and v7→v8 migrations remain (0–5 are treated as corrupt).
 - Video child windows cannot be drawn inside a layered window, so card drag/click does not work over the video area.
 - Cards that need typing or clicking (AI / terminal / drop station / buttons) stay clickable and block desktop clicks beneath.
 - AI context lives in memory only and is cleared on restart or hide; responses are non-streaming.

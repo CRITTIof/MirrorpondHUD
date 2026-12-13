@@ -60,15 +60,8 @@
     构建 / 发布后复制到 <exe>/plugins/cards/<id>/，由 CardPluginLoader 走普通运行时插件路径加载。
   -->
   <ItemGroup>
-    <ProjectReference Include="src\Plugins\InfoText\MirrorpondHUD.Cards.InfoText.csproj" ReferenceOutputAssembly="false" />
-    <ProjectReference Include="src\Plugins\Command\MirrorpondHUD.Cards.Command.csproj" ReferenceOutputAssembly="false" />
-    <ProjectReference Include="src\Plugins\Chat\MirrorpondHUD.Cards.Chat.csproj" ReferenceOutputAssembly="false" />
-    <ProjectReference Include="src\Plugins\Media\MirrorpondHUD.Cards.Media.csproj" ReferenceOutputAssembly="false" />
-    <ProjectReference Include="src\Plugins\DropStation\MirrorpondHUD.Cards.DropStation.csproj" ReferenceOutputAssembly="false" />
-    <ProjectReference Include="src\Plugins\Lyrics\MirrorpondHUD.Cards.Lyrics.csproj" ReferenceOutputAssembly="false" />
-    <ProjectReference Include="src\Plugins\Account\MirrorpondHUD.Cards.Account.csproj" ReferenceOutputAssembly="false" />
-    <ProjectReference Include="src\Plugins\Data\MirrorpondHUD.Cards.Data.csproj" ReferenceOutputAssembly="false" />
-    <ProjectReference Include="src\Plugins\AudioVisualizer\MirrorpondHUD.Cards.AudioVisualizer.csproj" ReferenceOutputAssembly="false" />
+    <!-- A2-12：9 个插件工程用通配符引入，新增一张卡不再回来改这里（只保留 BundledCardPluginFile 的 id 映射）。 -->
+    <ProjectReference Include="src\Plugins\*\*.csproj" ReferenceOutputAssembly="false" />
   </ItemGroup>
 
   <ItemGroup>

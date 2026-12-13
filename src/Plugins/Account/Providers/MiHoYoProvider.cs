@@ -7,6 +7,7 @@ using System.Text;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using static MirrorpondHUD.Cards.ProviderJson;
 
 namespace MirrorpondHUD.Cards;
 
@@ -61,7 +62,7 @@ internal static class MiHoYoProvider
     const string DsSalt = "xV8v4Qu54lUKrEYFZkJhB8cuOh9Asafs";
     const string ClientType = "5";
 
-    static readonly HttpClient Http = CreateClient();
+    static readonly HttpClient Http = CreateClient("okhttp/4.8.0");
 
     public static bool IsMiHoYo(string game) =>
         string.Equals(game, GameGenshin, StringComparison.OrdinalIgnoreCase)
@@ -325,57 +326,12 @@ internal static class MiHoYoProvider
         return root.TryGetProperty("data", out _) ? 0 : -1;
     }
 
-    // ===== 宽容读取 =====
-
-    internal static int Int(JsonElement obj, string name)
-    {
-        if (obj.ValueKind != JsonValueKind.Object || !obj.TryGetProperty(name, out JsonElement value)) return 0;
-        return IntOf(value);
-    }
-
-    static int IntOf(JsonElement value)
-    {
-        if (value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out int number)) return number;
-        if (value.ValueKind == JsonValueKind.String
-            && int.TryParse(value.GetString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsed)) return parsed;
-        return 0;
-    }
-
-    static long Long(JsonElement obj, string name)
-    {
-        if (obj.ValueKind != JsonValueKind.Object || !obj.TryGetProperty(name, out JsonElement value)) return 0;
-        if (value.ValueKind == JsonValueKind.Number && value.TryGetInt64(out long number)) return number;
-        if (value.ValueKind == JsonValueKind.String
-            && long.TryParse(value.GetString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out long parsed)) return parsed;
-        return 0;
-    }
-
-    static string Text(JsonElement obj, string name) =>
-        obj.ValueKind == JsonValueKind.Object
-        && obj.TryGetProperty(name, out JsonElement value)
-        && value.ValueKind is JsonValueKind.String or JsonValueKind.Number
-            ? value.ToString()
-            : "";
-
-    static string FirstNonEmpty(params string[] values)
-    {
-        foreach (string value in values)
-            if (!string.IsNullOrWhiteSpace(value)) return value;
-        return "";
-    }
-
     static string GameLabelOf(string game) => NormalizeGame(game) switch
     {
         GameStarRail => "星铁",
         GameZenless => "绝区零",
         _ => "原神"
     };
-
-    static AccountRow Info(string key, string label, string text) =>
-        new() { Key = key, Label = label, Text = text, Meter = false };
-
-    static string Append(string detail, string extra) =>
-        string.IsNullOrEmpty(detail) ? extra : detail + " · " + extra;
 
     static string FormatAt(long unixSeconds)
     {
@@ -390,13 +346,4 @@ internal static class MiHoYoProvider
         }
     }
 
-    static string Shorten(string text) =>
-        string.IsNullOrEmpty(text) ? "" : text.Length <= 160 ? text : text.Substring(0, 160) + "…";
-
-    static HttpClient CreateClient()
-    {
-        var client = new HttpClient { Timeout = TimeSpan.FromSeconds(12) };
-        client.DefaultRequestHeaders.UserAgent.ParseAdd("okhttp/4.8.0");
-        return client;
-    }
 }

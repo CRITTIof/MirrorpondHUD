@@ -152,7 +152,14 @@ public static class Screenshots
             {
                 if (card is null) continue;
 
-                ICardModule module = CardRegistry.Get(card.Kind);
+                // 同 A2-06：缺卡时 Get 会返回 UnavailableCardModule，截图照样成功退出 0 是假绿。
+                // 内置卡片 DLL 没加载出来属于真实故障，按截图失败处理。
+                if (!CardRegistry.TryGet(card.Kind, out ICardModule module))
+                {
+                    Log.Error($"截图缺少卡片模块：{card.Kind}");
+                    return false;
+                }
+
                 var surface = new OverlaySurface();
 
                 // 每张卡片外面再包一层来留间距：OverlaySurface.Apply 会重写自己的 Margin（投影留白）。
@@ -287,13 +294,25 @@ public static class Screenshots
             string text;
             if (first is not null)
             {
-                text = CardRegistry.Get(first.Kind).Render(
+                // A2-06：Get 对未知 Kind 返回占位模块而不是 null，缺卡也会渲染出空白样张、
+                // 退出码仍是 0；这里改用 TryGet，缺卡按截图失败处理。
+                if (!CardRegistry.TryGet(first.Kind, out ICardModule firstModule))
+                {
+                    Log.Error($"截图：找不到卡片模块「{first.Kind}」，无法生成叠层样张");
+                    return false;
+                }
+                text = firstModule.Render(
                     new CardRenderContext(settings, snap, keys, first));
             }
             else
             {
                 // 没有真实卡片时用信息卡模块自己的默认模板，避免再维护一份宿主常量。
-                string fallback = CardRegistry.Get("infotext").DefaultContent;
+                if (!CardRegistry.TryGet(CardModuleDefaults.PlainTextKind, out ICardModule plainModule))
+                {
+                    Log.Error("截图：找不到纯文字卡模块，无法生成叠层样张");
+                    return false;
+                }
+                string fallback = plainModule.DefaultContent;
                 if (string.IsNullOrWhiteSpace(fallback)) fallback = "{cpu:0.0}%";
                 text = TemplateEngine.Render(fallback,
                                              Variables.Build(snap, settings, keys));
@@ -497,18 +516,28 @@ public static class Screenshots
                 Extras = new Dictionary<string, object>()
             };
             FrameworkElement stationView = null;
-            var stationModule = CardRegistry.Get("dropstation") as IRichCardModule;
-            if (stationModule is not null)
+            if (!CardRegistry.TryGet("dropstation", out ICardModule stationCardModule)
+                || stationCardModule is not IRichCardModule stationModule)
             {
-                try
-                {
-                    stationView = stationModule.CreateContent(
-                        new CardRenderContext(settings, null, null, stationConfig, null));
-                }
-                catch (Exception ex) { Log.Warn($"截图创建中转站内容失败: {ex.Message}"); }
+                // A2-06：模块缺失时不能再摆一个灰条「照常成功」，否则样张假绿、退出码骗人。
+                Log.Error("截图：找不到文件中转站卡片模块，无法生成控件样张");
+                return false;
+            }
+            try
+            {
+                stationView = stationModule.CreateContent(
+                    new CardRenderContext(settings, null, null, stationConfig, null));
+            }
+            catch (Exception ex)
+            {
+                Log.Error($"截图创建中转站内容失败，样张不可信: {ex.Message}");
+                return false;
             }
             if (stationView is null)
-                stationView = new TextBlock { Text = "（文件中转站插件不可用）", Foreground = Brushes.Gray };
+            {
+                Log.Error("截图：中转站模块返回空内容，样张不可信");
+                return false;
+            }
 
             var stationCard = new Border
             {
@@ -698,6 +727,7 @@ public static class Screenshots
             // 这样说明文案、已存在数量与交互卡禁用都是用户真正会看到的样子；
             // 演示用既有卡片由 CardModel.Create 生成，与运行期建卡同一条路径。
             var demoExisting = new List<CardSettings>();
+            bool demosOk = true;
             foreach (string kind in new[] { "media", "media", "command" })
             {
                 ICardModule demo = null;
@@ -705,7 +735,13 @@ public static class Screenshots
                 {
                     if (string.Equals(module.Kind, kind, StringComparison.OrdinalIgnoreCase)) { demo = module; break; }
                 }
-                if (demo is null) continue;
+                if (demo is null)
+                {
+                    // 缺演示卡时样张不代表真实设置窗，按失败计（A2-06）。
+                    Log.Error($"截图：找不到卡片模块「{kind}」，添加卡片弹窗样张缺少演示卡");
+                    demosOk = false;
+                    continue;
+                }
                 CardSettings demoCard = CardModel.Create(demo, demoExisting);
                 if (demoCard is not null) demoExisting.Add(demoCard);
             }
@@ -749,7 +785,7 @@ public static class Screenshots
 
             if (!SavePng(rtb, path)) return false;
             Log.Info($"已生成对话框截图（{(light ? "亮色" : "暗色")}）: {path}");
-            return true;
+            return demosOk;
         }
         catch (Exception ex)
         {
@@ -848,10 +884,10 @@ public static class Screenshots
         try
         {
             Settings settings = ConfigStore.Load();
-            var module = CardRegistry.Get("dropstation") as IRichCardModule;
-            if (module is null)
+            if (!CardRegistry.TryGet("dropstation", out ICardModule stationCard)
+                || stationCard is not IRichCardModule module)
             {
-                Log.Warn("中转站插件不可用，跳过显示方式截图");
+                Log.Error("截图：找不到文件中转站卡片模块，无法生成显示方式样张");
                 return false;
             }
 

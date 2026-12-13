@@ -172,7 +172,11 @@ internal static class SklandLogin
         using HttpResponseMessage response = await Http.SendAsync(request, token);
         string body = await response.Content.ReadAsStringAsync(token);
         if (!response.IsSuccessStatusCode)
-            throw new HttpRequestException($"HTTP {(int)response.StatusCode}：{Trim(body)}");
+        {
+            // A5-04：网关错误页可能把 cred / salt / 会话写进正文，而异常文本会被
+            // QrLoginDialog 原样写进持久日志。响应体只用于解析，这里只留状态码 + 业务 msg。
+            throw new HttpRequestException($"HTTP {(int)response.StatusCode}：{FailureMessageOf(body)}");
+        }
 
         try
         {
@@ -180,7 +184,8 @@ internal static class SklandLogin
         }
         catch (JsonException)
         {
-            throw new InvalidOperationException("接口返回的不是 JSON：" + Trim(body));
+            // 解析失败同样不携带响应体，错误页正文可能含凭据。
+            throw new InvalidOperationException("接口返回的不是 JSON，已忽略响应体");
         }
     }
 
@@ -191,9 +196,40 @@ internal static class SklandLogin
         bool ok = root.TryGetProperty("code", out _) ? code == 0 : status == 0;
         if (ok) return;
 
+        string message = BusinessMessage(root);
+        throw new InvalidOperationException($"{action}失败：{(message.Length > 0 ? message : "未知错误")}");
+    }
+
+    /// <summary>
+    /// 业务错误文案的唯一提取路径（A5-04）：EnsureOk 与 HTTP 失败共用，
+    /// 只取 msg / message（含 data 内层），绝不把响应体其它内容带进异常或日志。
+    /// </summary>
+    static string BusinessMessage(JsonElement root)
+    {
         string message = Str(root, "msg");
         if (message.Length == 0) message = Str(root, "message");
-        throw new InvalidOperationException($"{action}失败：{(message.Length > 0 ? message : "未知错误")}");
+        if (message.Length == 0) message = Str(DataOf(root), "msg", "message");
+        return message;
+    }
+
+    /// <summary>
+    /// 从错误响应里只取业务 msg（A5-04）。响应体除解析外不进入任何日志或异常文本：
+    /// 网关错误页是 HTML，可能原样回显了请求里的 cred / salt / 会话。
+    /// </summary>
+    static string FailureMessageOf(string body)
+    {
+        try
+        {
+            using JsonDocument document = JsonDocument.Parse(body);
+            string message = BusinessMessage(document.RootElement);
+            return message.Length == 0 ? "接口返回错误，未提供原因" : ProviderJson.Shorten(message);
+        }
+        catch (JsonException)
+        {
+            // allow-silent-catch: 非 JSON 错误页可能回显 cred / salt，响应体绝不能进日志；
+            // 原因已经写进调用方可见的错误文案（见下一行 return）。
+            return "接口返回错误页（非 JSON），响应体已忽略";
+        }
     }
 
     static JsonElement DataOf(JsonElement root) =>
@@ -222,19 +258,8 @@ internal static class SklandLogin
 
     static string Escape(string value) => (value ?? "").Replace("\\", "\\\\").Replace("\"", "\\\"");
 
-    static string Trim(string body)
-    {
-        string text = (body ?? "").Replace("\r", " ").Replace("\n", " ").Trim();
-        return text.Length <= 160 ? text : text.Substring(0, 160) + "…";
-    }
-
     static StringContent JsonContent(string json) =>
         new(json, System.Text.Encoding.UTF8, "application/json");
 
-    static HttpClient CreateClient()
-    {
-        var client = new HttpClient { Timeout = TimeSpan.FromSeconds(12) };
-        client.DefaultRequestHeaders.UserAgent.ParseAdd(SklandUa);
-        return client;
-    }
+    static HttpClient CreateClient() => ProviderJson.CreateClient(SklandUa);
 }

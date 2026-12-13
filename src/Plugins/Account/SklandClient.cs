@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Net;
@@ -43,13 +43,7 @@ public sealed class SklandBindings
 /// <summary>森空岛响应的宽容读取：数字偶尔是字符串，字段缺失给默认值而不是抛。</summary>
 internal static class SklandJson
 {
-    public static string FirstNonEmpty(params string[] values)
-    {
-        if (values is null) return "";
-        foreach (string value in values)
-            if (!string.IsNullOrWhiteSpace(value)) return value;
-        return "";
-    }
+    public static string FirstNonEmpty(params string[] values) => ProviderJson.FirstNonEmpty(values);
 
     public static string String(JsonElement obj, string name) =>
         obj.ValueKind == JsonValueKind.Object
@@ -438,7 +432,10 @@ public sealed class SklandClient : IDisposable
                 {
                     return await SendAsync(path, query, token, gameRole, false);
                 }
-                return (null, $"HTTP {(int)response.StatusCode}: {Shorten(text)}");
+                // A5-04：错误文本只留 HTTP 状态码 + 业务 msg。响应体可能是网关错误页，
+                // 那里会原样回显请求头里的 cred 与会话内容；一旦拼进状态行，就会随卡片日志
+                // 落进 mirrorpond.log —— 凭据只应存在于本机设置，不能再被日志复制一份。
+                return (null, HttpFailureText(response.StatusCode, text));
             }
 
             JsonDocument doc = JsonDocument.Parse(text);
@@ -517,14 +514,48 @@ public sealed class SklandClient : IDisposable
         }
     }
 
+    /// <summary>
+    /// 失败文案的唯一出口（A5-04）：只留状态码 + 业务 msg，响应体一概不取。
+    /// 与 SklandLogin.FailureMessageOf 同一口径：两边都不把正文带进状态行或持久日志。
+    /// </summary>
+    static string HttpFailureText(HttpStatusCode status, string body)
+    {
+        string message = BusinessMessageOf(body);
+        return message.Length > 0
+            ? $"HTTP {(int)status}：{ProviderJson.Shorten(message)}"
+            : $"HTTP {(int)status}：接口返回错误页（非 JSON），响应体已忽略";
+    }
+
+    /// <summary>只从错误响应里取 msg / message（含 data 内层），其它字段一律不读（A5-04）。</summary>
+    static string BusinessMessageOf(string body)
+    {
+        try
+        {
+            using JsonDocument document = JsonDocument.Parse(string.IsNullOrWhiteSpace(body) ? "{}" : body);
+            JsonElement root = document.RootElement;
+            string message = SklandJson.Message(root, "");
+            if (message.Length > 0) return message;
+            return root.ValueKind == JsonValueKind.Object
+                   && root.TryGetProperty("data", out JsonElement data)
+                   && data.ValueKind == JsonValueKind.Object
+                ? SklandJson.Message(data, "")
+                : "";
+        }
+        catch (JsonException)
+        {
+            // allow-silent-catch: 非 JSON 错误页（网关 HTML）可能原样回显请求里的 cred / salt，
+            // 响应体绝不能进日志；可见结论由 HttpFailureText 的固定文案承担，所以这里只返回空串。
+            return "";
+        }
+    }
+
     static string Md5(string text)
     {
         byte[] hash = MD5.HashData(Encoding.UTF8.GetBytes(text ?? ""));
         return Convert.ToHexString(hash).ToLowerInvariant();
     }
 
-    static string Shorten(string text) =>
-        string.IsNullOrEmpty(text) ? "" : text.Length <= 160 ? text : text.Substring(0, 160) + "…";
+    static string Shorten(string text) => ProviderJson.Shorten(text);
 
     public void Dispose() => _http.Dispose();
 }

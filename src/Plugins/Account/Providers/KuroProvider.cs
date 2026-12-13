@@ -6,6 +6,7 @@ using System.Text;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using static MirrorpondHUD.Cards.ProviderJson;
 
 namespace MirrorpondHUD.Cards;
 
@@ -57,7 +58,7 @@ internal static class KuroProvider
     const string BaseDataPath = "/aki/roleBox/akiBox/baseData";
     const string RoleListPath = "/gamer/role/list";
 
-    static readonly HttpClient Http = CreateClient();
+    static readonly HttpClient Http = CreateClient("okhttp/3.12.0");
 
     public static async Task<(KuroSnapshot Snapshot, string Error)> FetchAsync(
         string token, string roleId, string serverId, string devCode, CancellationToken cancel)
@@ -329,34 +330,6 @@ internal static class KuroProvider
         snapshot.Rows.Add(new AccountRow { Key = key, Label = label, Current = current, Total = total });
     }
 
-    static AccountRow Info(string key, string label, string text) =>
-        new() { Key = key, Label = label, Text = text, Meter = false };
-
-    // ===== 宽容读取（字段缺失给 0，字符串数字也接受） =====
-
-    internal static int Int(JsonElement obj, string name, int fallback = 0)
-    {
-        if (obj.ValueKind != JsonValueKind.Object || !obj.TryGetProperty(name, out JsonElement value)) return fallback;
-        if (value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out int number)) return number;
-        if (value.ValueKind == JsonValueKind.String
-            && int.TryParse(value.GetString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsed)) return parsed;
-        return fallback;
-    }
-
-    static string Text(JsonElement obj, string name) =>
-        obj.ValueKind == JsonValueKind.Object
-        && obj.TryGetProperty(name, out JsonElement value)
-        && value.ValueKind is JsonValueKind.String or JsonValueKind.Number
-            ? value.ToString()
-            : "";
-
-    static string FirstNonEmpty(params string[] values)
-    {
-        foreach (string value in values)
-            if (!string.IsNullOrWhiteSpace(value)) return value;
-        return "";
-    }
-
     /// <summary>深度遍历找「同时含 roleId 与 serverId 的对象」——角色列表的容器形态在不同版本里变过。</summary>
     static IEnumerable<JsonElement> ObjectsWith(JsonElement node, string first, string second)
     {
@@ -376,18 +349,6 @@ internal static class KuroProvider
         }
     }
 
-    static string Append(string detail, string extra) =>
-        string.IsNullOrEmpty(detail) ? extra : detail + " · " + extra;
-
     static string JsonEscape(string value) => (value ?? "").Replace("\\", "\\\\").Replace("\"", "\\\"");
 
-    static string Shorten(string text) =>
-        string.IsNullOrEmpty(text) ? "" : text.Length <= 160 ? text : text.Substring(0, 160) + "…";
-
-    static HttpClient CreateClient()
-    {
-        var client = new HttpClient { Timeout = TimeSpan.FromSeconds(12) };
-        client.DefaultRequestHeaders.UserAgent.ParseAdd("okhttp/3.12.0");
-        return client;
-    }
 }

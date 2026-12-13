@@ -262,16 +262,14 @@ public sealed class MetricEngine : IDisposable
         total = Clamp01(total);
         snap.GpuAvailable = instances.Count > 0;
 
+        // A4-04：序号必须走 GpuIdentity，和设置页 / 自检的「GPU 数量」同一口径；
+        // 排序放在这里做会漏掉「枚举顺序」这个隐藏语义，后续再改就没人知道哪里才是唯一定义。
         int index = s.Data.GpuIndex;
-        if (index >= 0 && index < keys.Count)
-        {
-            keys.Sort(StringComparer.OrdinalIgnoreCase);
-            snap.GpuPercent = Clamp01(byLuid[keys[index]]);
-        }
+        List<string> ordered = GpuIdentity.OrderedLuids(keys);
+        if (index >= 0 && index < ordered.Count)
+            snap.GpuPercent = Clamp01(byLuid[ordered[index]]);
         else
-        {
             snap.GpuPercent = total;
-        }
     }
 
     static string ExtractLuid(string instanceName)
@@ -676,14 +674,16 @@ public sealed class MetricEngine : IDisposable
 
     public static int GetGpuCount()
     {
+        // A4-04：与利用率共用 GpuIdentity 的 LUID 去重/排序口径，数量就是序号上界；
+        // 以前这里自己攒 HashSet，排序在 SampleGpu 里另写一份，两处随时可能漂移。
         string[] raw = PdhQuery.EnumerateInstances(GpuPath);
-        var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var luids = new List<string>(raw.Length);
         for (int i = 0; i < raw.Length; i++)
         {
             string luid = ExtractLuid(raw[i]);
-            if (luid.Length > 0) set.Add(luid);
+            if (luid.Length > 0) luids.Add(luid);
         }
-        return set.Count;
+        return GpuIdentity.OrderedLuids(luids).Count;
     }
 
     static double Clamp01(double percent)

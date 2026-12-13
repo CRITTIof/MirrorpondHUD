@@ -492,7 +492,7 @@ BitmapSource.Create → OverlaySurface.SetGlass
 - 主题只提供颜色/圆角/字体；材质读取这些令牌，但不由主题文件控制开关；
 - 新增字段（`GlassEdge`、`LiquidGlass`、`LensStrength` 等）都是**带默认值的增量字段**，旧配置缺字段会走默认值，不需要像 v6→v7 那样做一次性迁移；
 - 但要在 `Settings.Normalize()` / `StyleSettings.Normalize()` 里钳制范围，并在 [`SelfTest.cs`](../../src/SelfTest.cs) 加断言：非法值/越界值被夹回；`LiquidGlass=true` + `GlassMode=System` 时策略必须拒绝并给出原因；
-- 版本记录在 [`../archive/version-history-2.4.1-2.44.2-版本记录归档.md`](../archive/version-history-2.4.1-2.44.2-版本记录归档.md) 补一条；如果改了 `Contracts`，六张内置卡会一起重建，且没有热重载（AGENTS §3）。
+- 如果改了 `Contracts`，9 张内置卡会一起重建，且没有热重载（AGENTS §3）。
 
 ### 5.8 反模式清单
 

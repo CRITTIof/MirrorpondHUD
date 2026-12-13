@@ -137,6 +137,8 @@ function Get-ColorRowPickButtons([string]$Path) {
 function Read-Baseline([string]$Path) {
     $values = @{
         'settingswindow.bare-checkbox'         = 0
+        'settingswindow.bare-select'           = 0
+        'settingswindow.bare-slider'           = 0
         'settingswindow.settings-color-row'    = 0
         'settingswindow.color-row-pick-button' = 0
     }
@@ -343,6 +345,13 @@ if (-not (Test-Path -LiteralPath $srcDir)) {
 $bareItems = Get-MatchLines -Path $xamlPath -Pattern '<CheckBox(?![A-Za-z0-9_])' -CommentStyle xaml
 $bareCount = Sum-Matches $bareItems
 
+# A6-03：棘轮口径原先只统计裸 CheckBox，XAML 里的裸 ComboBox / Slider 完全不计。
+# 这两类同样绕开 SettingsSelect / SettingsSlider 样式与 CardSettingsForm 的行距/联动，一起进棘轮（只降不升）。
+$bareSelectItems = Get-MatchLines -Path $xamlPath -Pattern '<ComboBox(?![A-Za-z0-9_])' -CommentStyle xaml
+$bareSelectCount = Sum-Matches $bareSelectItems
+$bareSliderItems = Get-MatchLines -Path $xamlPath -Pattern '<Slider(?![A-Za-z0-9_])' -CommentStyle xaml
+$bareSliderCount = Sum-Matches $bareSliderItems
+
 $colorRowItems = Get-MatchLines -Path $xamlPath -Pattern '\bSettingsColorRow\b' -CommentStyle xaml
 $colorRowCount = Sum-Matches $colorRowItems
 
@@ -428,12 +437,16 @@ foreach ($file in (Get-SourceFiles -Directory $srcDir -Filter '*.cs')) {
 # ---------- 报告 ----------
 
 $baseBare = $baseline['settingswindow.bare-checkbox']
+$baseSelect = $baseline['settingswindow.bare-select']
+$baseSlider = $baseline['settingswindow.bare-slider']
 $baseColorRow = $baseline['settingswindow.settings-color-row']
 $basePick = $baseline['settingswindow.color-row-pick-button']
 
 Write-Host ('[INFO] 设置页控件棘轮（基线：{0}）' -f (Get-RelativePath $baselinePath).Replace('\', '/'))
 Write-Host '[INFO] 扫描：SettingsWindow.xaml、src/Ui/Settings/**/*.cs、src/**/*.cs 的取色调用与 CheckBox 模板、src/**/*.xaml 的 CheckBox 模板'
 Write-Host ('       裸 <CheckBox（{0}）：{1} / 基线 {2}' -f $xamlRel, $bareCount, $baseBare)
+Write-Host ('       裸 <ComboBox（{0}）：{1} / 基线 {2}' -f $xamlRel, $bareSelectCount, $baseSelect)
+Write-Host ('       裸 <Slider（{0}）：{1} / 基线 {2}' -f $xamlRel, $bareSliderCount, $baseSlider)
 Write-Host ('       SettingsColorRow 引用（{0}）：{1} / 基线 {2}' -f $xamlRel, $colorRowCount, $baseColorRow)
 Write-Host ('       颜色行 Button Content="选择…"（{0}）：{1} / 基线 {2}（另有 {3} 处图片/文件选择不计）' -f $xamlRel, $pickCount, $basePick, $imagePickCount)
 Write-Host ('       模块裸控件 new CheckBox/ComboBox/Slider（src/Ui/Settings）：{0} 处（禁用；allow-settings-control 豁免 {1} 处）' -f $moduleItems.Count, $moduleExemptCount)
@@ -448,6 +461,16 @@ if ($bareCount -gt $baseBare) {
     $groups++
     $violations.Add(('[超基线] 裸 <CheckBox：{0} 处 > 基线 {1}。新增设置行请用 CardSettingsForm / CardToggle。' -f $bareCount, $baseBare))
     foreach ($item in $bareItems) { $violations.Add(('       {0}:{1}  {2}' -f $xamlRel, $item.Line, $item.Text)) }
+}
+if ($bareSelectCount -gt $baseSelect) {
+    $groups++
+    $violations.Add(('[超基线] 裸 <ComboBox：{0} 处 > 基线 {1}。设置行请用 CardSelect（或 CardSettingsForm 的 Add*）。' -f $bareSelectCount, $baseSelect))
+    foreach ($item in $bareSelectItems) { $violations.Add(('       {0}:{1}  {2}' -f $xamlRel, $item.Line, $item.Text)) }
+}
+if ($bareSliderCount -gt $baseSlider) {
+    $groups++
+    $violations.Add(('[超基线] 裸 <Slider：{0} 处 > 基线 {1}。设置行请用 CardSlider（或 CardSettingsForm 的 Add*）。' -f $bareSliderCount, $baseSlider))
+    foreach ($item in $bareSliderItems) { $violations.Add(('       {0}:{1}  {2}' -f $xamlRel, $item.Line, $item.Text)) }
 }
 if ($colorRowCount -gt $baseColorRow) {
     $groups++
@@ -507,6 +530,12 @@ if ($groups -gt 0) {
 
 if ($bareCount -lt $baseBare) {
     Write-Host ('[INFO] 裸 <CheckBox 已少于基线（{0} → {1}），请把 tools/settings-control-baseline.txt 调小到 {1}。' -f $baseBare, $bareCount) -ForegroundColor Yellow
+}
+if ($bareSelectCount -lt $baseSelect) {
+    Write-Host ('[INFO] 裸 <ComboBox 已少于基线（{0} → {1}），请把 tools/settings-control-baseline.txt 调小到 {1}。' -f $baseSelect, $bareSelectCount) -ForegroundColor Yellow
+}
+if ($bareSliderCount -lt $baseSlider) {
+    Write-Host ('[INFO] 裸 <Slider 已少于基线（{0} → {1}），请把 tools/settings-control-baseline.txt 调小到 {1}。' -f $baseSlider, $bareSliderCount) -ForegroundColor Yellow
 }
 if ($colorRowCount -lt $baseColorRow) {
     Write-Host ('[INFO] SettingsColorRow 引用已少于基线（{0} → {1}），请同步调小基线。' -f $baseColorRow, $colorRowCount) -ForegroundColor Yellow

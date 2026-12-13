@@ -501,10 +501,10 @@ public sealed class CardEditor : INotifyPropertyChanged
     public bool SupportsContent => _module is not null && _module.SupportsContent;
 
     // 命令行卡片的设置（工具 / 自定义命令 / 工作目录 / 返回内容 / 提示符预览）
-    // 已搬到模块自己身上：见 src/Cards/CommandCardEditor.cs 与 ICardEditorSection。
+    // 已搬到模块自己身上：见 src/Plugins/Command/CommandCardEditor.cs 与 ICardEditorSection。
 
     // 媒体卡与 AI 对话卡的设置区块已搬到模块自己身上：
-    // 见 src/Cards/MediaCardSettingsView.xaml(.cs) 与 ChatCardSettingsView.xaml(.cs)。
+    // 见 src/Plugins/Media/MediaCardSettingsView.xaml(.cs) 与 src/Plugins/Chat/ChatCardSettingsView.xaml(.cs)。
 
     /// <summary>卡片标题栏的摘要可能需要刷新（改完设置后调用）。</summary>
     public void RefreshSummary() => Raise("Summary");

@@ -168,6 +168,76 @@ internal static class AtomicFile
     }
 
     /// <summary>
+    /// 把损坏的主文件改名成 <c>path.broken-yyyyMMdd-HHmmss-fff</c>，供 .bak 恢复前调用（A4-05）。
+    ///
+    /// 为什么是「改名」而不是像 ConfigStore.TryBackupBroken 那样「复制」：那里的恢复写入用
+    /// createBackup=false（Move 覆盖），坏文件留着也会被覆盖掉；而 CardStateStore / CardLayoutStore
+    /// 的写入走 createBackup=true，<see cref="MoveIntoPlace"/> 的 File.Replace 会把**当前主文件**
+    /// 顶成 .bak。如果只复制不搬走，下一次保存就会拿损坏内容覆盖唯一的好备份——刚恢复过的数据
+    /// 反而在随后的写入中彻底丢失。改名让主路径消失，Replace 自然走「目标不存在 → Move」分支，
+    /// 好 .bak 保持原样，直到下一次正常写入才被上一版好内容替换。
+    ///
+    /// 失败只 Warn 不抛：此时调用方手上已经有 .bak 可读，隔离失败不该把「能恢复」变成「读失败」；
+    /// 但必须留痕，因为主文件还在，就仍可能在下一次保存时顶掉好备份。
+    /// 命名 / 同毫秒去重 / 只留 3 份的规则与 ConfigStore.TryBackupBroken、CleanupBrokenBackups 一致。
+    /// </summary>
+    public static void QuarantineBroken(string path)
+    {
+        try
+        {
+            if (!File.Exists(path)) return;
+
+            string stamp = DateTime.Now.ToString("yyyyMMdd-HHmmss-fff", System.Globalization.CultureInfo.InvariantCulture);
+            string broken = $"{path}.broken-{stamp}";
+            for (int i = 2; File.Exists(broken); i++)
+                broken = $"{path}.broken-{stamp}-{i}";
+
+            File.Move(path, broken);
+            Log.Warn($"已隔离损坏的文件到 {broken}");
+            PruneBrokenBackups(path);
+        }
+        catch (Exception ex)
+        {
+            // 磁盘只读 / 杀软锁文件等：不抛出，但把「后续仍可能覆盖 .bak」的后果写清楚。
+            Log.Warn($"隔离损坏文件失败（主文件仍在，下一次保存可能覆盖 .bak）({path}): {ex.Message}");
+        }
+    }
+
+    /// <summary>
+    /// 同一个目标文件的 .broken-* 只保留最近 3 个，规则与 ConfigStore.CleanupBrokenBackups 相同。
+    /// 收敛点放在隔离之后而不是每次读取时：正常读取不该每轮都扫目录，而损坏/恢复本来就是低频事件；
+    /// 每次隔离最多新增 1 个文件，随即裁到 3 个，不会无限累积。
+    /// </summary>
+    static void PruneBrokenBackups(string path)
+    {
+        try
+        {
+            string dir = Path.GetDirectoryName(path);
+            if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir)) return;
+
+            string[] broken = Directory.GetFiles(dir, $"{Path.GetFileName(path)}.broken-*");
+            if (broken.Length <= 3) return;
+
+            // 与 ConfigStore 一致：先各取一次时间再排，避免比较器里反复打 IO。
+            var stamps = new (string File, DateTime TimeUtc)[broken.Length];
+            for (int i = 0; i < broken.Length; i++)
+                stamps[i] = (broken[i], File.GetLastWriteTimeUtc(broken[i]));
+            Array.Sort(stamps, (a, b) => b.TimeUtc.CompareTo(a.TimeUtc));
+
+            for (int i = 3; i < stamps.Length; i++)
+            {
+                try { File.Delete(stamps[i].File); }
+                catch (Exception ex) { Log.Debug($"清理旧损坏备份失败({stamps[i].File}): {ex.Message}"); }
+            }
+            Log.Info($"已清理 {broken.Length - 3} 个旧的损坏备份");
+        }
+        catch (Exception ex)
+        {
+            Log.Debug($"清理损坏备份失败: {ex.Message}");
+        }
+    }
+
+    /// <summary>
     /// 清理临时文件。它只是一个没有被任何地方引用的中间文件，删不掉不能反过来把
     /// 已经成功的保存/写入报成失败，所以只留 DEBUG 级痕迹（默认不输出）。
     /// </summary>

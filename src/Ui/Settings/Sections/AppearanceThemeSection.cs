@@ -110,7 +110,7 @@ internal sealed class AppearanceThemeSection : SettingsSectionBase,
         // 预览底色是「配色方案」第 15 行的原控件；主题分区先创建（Order 10），
         // 登记表先挂起，等配色方案分区建行后自动接线。
         context.Colors?.RegisterSource("预览底色", _previewBgBox, context.Settings, context.Dark,
-            ThemePreviewBgChanged);
+            ThemePreviewBgChanged, "Behavior.SettingsPreviewBg");
         // 装载时同步出第一帧（迁移前 LoadUi 末尾也是同步 RenderThemePreview：
         // 截图 / 首帧不能等 160ms 防抖计时器）。
         RenderPreviewNow();
@@ -1056,8 +1056,7 @@ internal sealed class AppearanceThemeSection : SettingsSectionBase,
     public override void Reload(Settings settings)
     {
         if (settings is null || _themeCombo is null) return;
-        Settings styleSettings = settings;
-        _context.Settings = styleSettings;
+        // 页宿主 Reload 已把 context.Settings / Style 重绑到这棵树，这里不再重复赋值。
 
         _syncing = true;
         try
@@ -1066,9 +1065,9 @@ internal sealed class AppearanceThemeSection : SettingsSectionBase,
             _applyingTheme = true;
             try
             {
-                _themeCombo.SelectedIndex = ThemeIndexOf(styleSettings.Style?.ThemeName);
-                _themeNameText.Text = string.IsNullOrWhiteSpace(styleSettings.Style?.ThemeName)
-                    ? "自定义" : styleSettings.Style.ThemeName;
+                _themeCombo.SelectedIndex = ThemeIndexOf(settings.Style?.ThemeName);
+                _themeNameText.Text = string.IsNullOrWhiteSpace(settings.Style?.ThemeName)
+                    ? "自定义" : settings.Style.ThemeName;
             }
             finally { _applyingTheme = wasTheme; }
 
@@ -1085,7 +1084,7 @@ internal sealed class AppearanceThemeSection : SettingsSectionBase,
             _applyingAppearance = true;
             try
             {
-                int appearanceIndex = AppearanceIndexOf(styleSettings.Style?.AppearanceId);
+                int appearanceIndex = AppearanceIndexOf(settings.Style?.AppearanceId);
                 _appearanceCombo.SelectedIndex = appearanceIndex;
                 // 离屏截图 / 首次布局时只改 SelectedIndex 偶尔不会刷新选中项文字；
                 // 显式选回同一个 item，保证界面与持久化 id 一致。
@@ -1094,7 +1093,7 @@ internal sealed class AppearanceThemeSection : SettingsSectionBase,
             }
             finally { _applyingAppearance = wasAppearance; }
 
-            _previewBgBox.Text = styleSettings.Behavior?.SettingsPreviewBg ?? "";
+            _previewBgBox.Text = settings.Behavior?.SettingsPreviewBg ?? "";
         }
         finally
         {

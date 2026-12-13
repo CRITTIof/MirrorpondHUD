@@ -1,17 +1,17 @@
-# DLL 卡片插件开发指南（2.24.0+）
+# DLL 卡片插件开发指南（插件 API v2）
 
 本文面向要在 MirrorpondHUD 里添加**运行时卡片插件**的开发者。插件是一个独立的 .NET 8 WPF 类库（DLL），
 通过 `plugins/cards/<id>/manifest.json` 被宿主加载，可以贡献文字卡或富内容卡，并复用宿主的设置页、
 热键、拖放、状态存储和 `MirrorpondHUD.UiKit` 里的主题化控件。
 
 > 当前插件 API 版本为 **2**。本文是自包含的制作指南：只读本文即可完成 DLL 卡片，不要求阅读宿主源码。
-> 2.14.4 起不再兼容 2.14.3 及更早编译的插件；旧插件必须重新编译并引用 `MirrorpondHUD.Contracts`。
+> 插件必须针对当前 `MirrorpondHUD.Contracts` 重新编译；不保证与旧版编译产物兼容。
 > 插件是**可信本地代码**，`AssemblyLoadContext` 只是加载隔离，不是安全沙箱。
 >
-> **2.20.0 起没有热插拔 / 热重载**：安装、更新、删除插件都通过替换插件目录并**重启宿主**生效；
+> **没有热插拔 / 热重载**：安装、更新、删除插件都通过替换插件目录并**重启宿主**生效；
 > 没有 `--plugin-dev`，没有插件目录监听，也没有运行期替换注册表。
 >
-> **2.16.0 起，9 张内置卡片本身就是 DLL 插件**（`src/Plugins/*`，manifest id `builtin.*`），宿主不再内置任何
+> **9 张内置卡片本身就是 DLL 插件**（`src/Plugins/*`，manifest id `builtin.*`），宿主不再内置任何
 > `ICardModule`；你的用户插件和内置插件走同一条加载路径、同一套契约与宿主服务。
 >
 > **示例工程**：`samples/RuntimeCardExample`（最小文字卡）与 `samples/UiKitGallery`
@@ -20,9 +20,9 @@
 
 ---
 
-## 0. 内置卡片就是插件（2.16.0+）
+## 0. 内置卡片就是插件
 
-从 2.16.0 起，宿主程序集里**没有**任何具体卡片实现：信息与文本 / 数据仪表 / 命令行 / 媒体 / 歌词 / 游戏账号 / AI 对话 / 文件中转站 / 音频可视化
+宿主程序集里**没有**任何具体卡片实现：信息与文本 / 数据仪表 / 命令行 / 媒体 / 歌词 / 游戏账号 / AI 对话 / 文件中转站 / 音频可视化
 9 张内置卡都在 `src/Plugins/<Name>/` 里，各自编成 `MirrorpondHUD.Cards.<Name>.dll` + `manifest.json`
 （id `builtin.*`，`apiVersion=2`）。宿主构建 / 发布时把它们复制到 `<exe>/plugins/cards/builtin.*/`，
 启动时和用户插件一起由 `CardPluginLoader.LoadAll()` 加载；干净环境的启动日志是
@@ -62,12 +62,12 @@
 ### 2.1 目标框架
 
 ```xml
-<TargetFramework>net8.0-windows</TargetFramework>
+<TargetFramework>net8.0-windows10.0.19041.0</TargetFramework>
 <UseWPF>true</UseWPF>
 <OutputType>Library</OutputType>
 ```
 
-插件必须和宿主使用同一个 `net8.0-windows` / WPF 目标，否则契约类型无法统一。
+插件必须与宿主同 TargetFramework（`net8.0-windows10.0.19041.0`）/ WPF 目标，framework 依赖版本随宿主，否则契约类型无法统一。
 
 ### 2.2 引用 Contracts（必须）和 UiKit（可选）
 
@@ -107,14 +107,14 @@
 两种方式二选一即可。**不要把 `MirrorpondHUD.Contracts.dll` / `MirrorpondHUD.UiKit.dll` 复制进插件目录**：
 它们由宿主默认 ALC 提供；插件目录只放自己的 DLL、manifest 和必要的第三方依赖。
 
-宿主和插件必须使用同一个 `net8.0-windows` / WPF 运行时；不要用 `net8.0`（非 Windows）或另一套 WPF 版本。
+宿主和插件必须使用同一个 `net8.0-windows10.0.19041.0` / WPF 运行时，framework 依赖版本随宿主；不要用 `net8.0`（非 Windows）或其他 TargetFramework。
 
 ### 2.3 项目文件完整示例
 
 ```xml
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <TargetFramework>net8.0-windows</TargetFramework>
+    <TargetFramework>net8.0-windows10.0.19041.0</TargetFramework>
     <UseWPF>true</UseWPF>
     <OutputType>Library</OutputType>
     <Nullable>disable</Nullable>
@@ -231,7 +231,7 @@ public sealed class MyCardModule : CardModuleBase
 
 ### 3.2 图标
 
-`Icon` 使用 Lucide 码位（2.26.0 起设置页与卡片模块图标统一 Lucide），推荐直接引用 `MirrorpondHUD.Core.Icons`。
+`Icon` 使用 Lucide 码位（设置页与卡片模块图标统一 Lucide），推荐直接引用 `MirrorpondHUD.Core.Icons`。
 
 | 常量 | 用途 | 常量 | 用途 |
 |---|---|---|---|
@@ -377,6 +377,7 @@ public sealed class MyEditor : ICardEditorSection
 - 一律使用 UiKit 的 `CardSettingsForm` / `CardToggle` / `CardTextBox` / `CardSelect` /
   `CardSlider` / `CardNumberInput` 等 `ICardFormControl` 控件，并在末尾调用
   `form.ApplyStyle(settings.Style, settings.Overlay.CornerRadius)`；
+- 路径选择行（工作目录 / 本地文件 / 目标目录）统一用 UiKit 的 `CardPathRow`（`CardPathTarget.File` / `Folder`，可选 `filter` 与 `withReset`），只订阅 `PathChanged`；不要手拼 `TextBox` + 「选择…」按钮。
 - 确实需要自绘（媒体预览、列表等）时，至少实现 `ICardFormControl` 并在 `ApplyStyle` 里
   重设全部颜色；否则设置页切换明暗 / 外观包时，宿主只能整块重建你的编辑器（会丢焦点与滚动位置）。
 
@@ -456,6 +457,7 @@ public interface ICardFormControl
 | `CardColorPicker` | `CardColorPicker(label, "#FF2F6FEB")`、`Value`、`ValueChanged` | 颜色 |
 | `CardSegmentedControl` | `CardSegmentedControl(label, options)`、`SelectedIndex`、`SelectionChanged` | 分段选择 |
 | `CardFormRow` | `new CardFormRow(label, content)` | 一行标题 + 控件 |
+| `CardPathRow` | `new CardPathRow(label, CardPathTarget.File / Folder, filter, withReset)`、`Path`、`DefaultPath`、`PathChanged` | 路径选择行（文件 / 文件夹） |
 | `CardSettingsForm` | `AddRow` / `AddSlider` / `AddToggle` / `AddSelect` / `AddNumber` / `AddColor` / `AddSegmented` / `AddDescription` / `AddDivider` | 声明式设置表单 |
 
 `CardSettingsForm.ApplyStyle(style, cornerRadius)` 会递归应用到所有行和控件。
@@ -494,7 +496,7 @@ public sealed class MyRichCard : RichCardModuleBase, ICardStyleAware
 
 ---
 
-### 6.2 媒体控件（2.16.0 起在 UiKit）
+### 6.2 媒体控件（UiKit）
 
 媒体卡片的图片 / 动图 / 视频渲染控件从宿主 `MediaView` 迁入 UiKit，更名为 `CardMediaView`，命名空间
 `MirrorpondHUD.Ui.Controls.Media`，同目录还有 `MediaSettings` / `GifAnimator` / `FfmpegPlayer` / `VideoWindow` /
@@ -512,7 +514,7 @@ view.Bind(media);
 `CardMediaView` 负责文件名行、进度条与圆角内边距；视频子窗口会贴到卡片上（分层窗口画不出 `MediaElement`），
 因此视频区域的鼠标事件归子窗口。`MediaCard` 内置插件就是使用它实现的。
 
-### 6.3 数据展示控件（2.17.0 起在 UiKit）
+### 6.3 数据展示控件（UiKit）
 
 面向监控、行情、日志、任务、文件列表这类信息密度高的卡片。全部实现
 `ApplyStyle(StyleSettings style, double cornerRadius)`，换肤时逐个调用即可。
@@ -599,9 +601,9 @@ sanity.ApplyStyle(style, cornerRadius);
 - `CardTable` 内部使用 `ListCollectionView` + 虚拟化 `ListBox`，数据量大时只创建可视行；
 - 排序默认按 `CardTableItem.Cells[i]` 或列 `SortKey` 比较，点表头会切换升/降序并触发 `SortChanged`；
 - `CardTable` / `CardGauge` / `CardProgressRing` 都是 UiKit 控件，不依赖宿主；`CardBadge` / `CardTag` / `CardMetricTile` 可放在任意卡片内容里；
-- 这些控件 2.17.0 只做数据展示，交互浮层（Dialog / Popover / ContextMenu / Toast）在后续版本补齐。
+- 这些控件只做数据展示，交互浮层（Dialog / Popover / ContextMenu / Toast）由 6.5 的控件承担。
 
-### 6.4 图表 / 树 / 时间线（2.18.0 起在 UiKit）
+### 6.4 图表 / 树 / 时间线（UiKit）
 
 面向历史采样、流量、行情、进程树、命令历史、任务时间线。全部控件都实现
 `ApplyStyle(StyleSettings style, double cornerRadius)`，并且是自绘 `FrameworkElement`
@@ -650,9 +652,9 @@ timeline.ApplyStyle(style, cornerRadius);
 - `CardTree` / `CardTimeline` 用回收式虚拟化容器，只创建可视行；深层树只保证顶层虚拟化；
 - 直接修改 `Series` / `Values` 的 live List 不会自动重绘，改完调用 `SetValues` / `Add` / 重新赋值
   `Series` 或 `ApplyStyle` 触发 `InvalidateVisual`；
-- 2.18.0 仍没有“成功色”令牌，`CardTimelineTone.Success` 复用 Accent。
+- 没有独立的“成功色”令牌，`CardTimelineTone.Success` 复用 Accent。
 
-### 6.5 浮层与交互（2.19.0 起在 UiKit）
+### 6.5 浮层与交互（UiKit）
 
 数据控件让卡片“好读”，浮层控件让卡片“能操作”。配合 `ICardActivation`（卡片呼出 / 收起）和
 `NeedsMouseInput`（关闭点击穿透），卡片可以从展示型升级成可操作的小应用。全部用卡片内 / 独立 Popup
@@ -703,7 +705,7 @@ menu.ShowAt(targetElement);
 - `CardToast.Show` 会自动加入宿主、底部居中、按顺序向上堆叠并自动消失；点击 Action 只执行回调，不自动关闭；
 - `CardDialog` 的 Enter = 确认、Esc = 取消；重复 `ShowAsync` 返回同一个 Task，不会叠出第二层遮罩；
 - 浮层颜色 / 字体走 `StyleSettings`，弹窗外框固定为 8 DIP 圆角，`CardContextMenu` 的条目是自绘模板，不使用系统白底；
-- 版本 2.19.0 不包含独立的成功色令牌，`CardToastTone.Success` 用内定的绿色，Warning 用内定黄色。
+- `CardToastTone.Success` 用内定绿色，Warning 用内定黄色。
 
 ### 6.6 控件详解（API / 行为 / 示例）
 
@@ -918,7 +920,7 @@ tip.Attach(target);
 约束：Modal / Dialog 必须加到卡片内容根 `Panel`；Popup / Tooltip / ContextMenu 是独立 HWND，目标必须在可视树里，
 卡片销毁前要 `Close` / `Detach` / `Dismiss`；Toast 底部居中需要 Grid / StackPanel 宿主，Canvas 要套一层 Grid。
 
-#### 6.6.7 图标字体：Lucide（2.21.0 起）
+#### 6.6.7 图标字体：Lucide
 
 项目内嵌 **Lucide 1.66.0**（ISC License），字体文件 `assets/icons/Lucide.ttf`，许可证
 `assets/icons/LICENSE.txt`，来源 https://lucide.dev 与 `lucide-static` npm 包的 `font/lucide.ttf`。
@@ -959,7 +961,7 @@ Lucide 负责全部卡片 / 设置页图标；ReiconFont 只保留键帽字形�
 
 ## 7. 宿主服务与状态
 
-除了 `ICardHost`（状态目录 / 重画 / 布局 / `SaveSettings()` / `Shell`），2.16.0 起 Contracts 还提供一组
+除了 `ICardHost`（状态目录 / 重画 / 布局 / `SaveSettings()` / `Shell`），Contracts 还提供一组
 **通用宿主服务契约**（`src/Contracts/Cards/CardHostServices.cs`），宿主不认具体卡片类型，插件按需实现 / 使用：
 
 | 契约 | 方向 | 用途 |
@@ -968,7 +970,7 @@ Lucide 负责全部卡片 / 设置页图标；ReiconFont 只保留键帽字形�
 | `ICardEditorCommit` | 插件 → 宿主 | 设置区块里的“失焦才提交”草稿（如 API Key 输入框）；宿主点确定前调用 `CommitPendingEdits()` |
 | `ICardScreenshotProvider` | 插件 → 宿主 | 文档截图前把富内容切到可离屏渲染的状态（如视频卡画第一帧封面） |
 | `ICardPresetSource` + `CardPreset` | 插件 → 宿主 | 通用预设下拉（信息与文本卡的四个预设）；宿主设置页不再认识具体卡片 |
-| `ICardDefaultProvider` | 插件 → 宿主 | 2.29.0：模块自报“全新配置里的默认卡片”；不实现就不进默认配置 |
+| `ICardDefaultProvider` | 插件 → 宿主 | 模块自报“全新配置里的默认卡片”；不实现就不进默认配置 |
 | `ICardRuntimeSettingsMerge` | 插件 → 宿主 | 卡片有绕过设置窗直接写 live settings 的运行时字段（对话模式）时，保存前做三方合并 |
 | `ICardSelfTest` | 插件 → 宿主 | 插件自带回归；`--selftest` 会逐个调用，返回 null / 空串表示通过 |
 | `ICardMetricsHost` | 宿主 → 插件 | 可选能力：读取宿主当前 `MetricsSnapshot`（实时 CPU/GPU/内存/磁盘）。富内容卡用 `context.Host as ICardMetricsHost` 探测，截图 / 设置预览拿不到时回落 `CardRenderContext.Snapshot` |
@@ -992,7 +994,7 @@ public sealed class MyCard : RichCardModuleBase, ICardSelfTest, ICardPresetSourc
 新插件拿 `ICardHost` 的正确方式是 `CreateContent(CardRenderContext)` 里的 `context.Host`：它和当前这张卡
 一一对应，`UpdateContent` / `OnVisibilityChanged` 也能从内容控件拿到同一份宿主服务。
 
-**2.29.0 起 `ICardHostAware` 已删除**：模块是单例、Attach 不携带卡片标识，同种卡有多张时无法知道
+**`ICardHostAware` 已删除**：模块是单例、Attach 不携带卡片标识，同种卡有多张时无法知道
 host 属于哪一张，这个扩展点只会被写错。需要宿主服务的插件一律用 `context.Host`，并把它交给当前这张卡
 的内容控件（每个内容控件一份）；不要存进模块字段。旧插件若实现了 `ICardHostAware`，升级到本版本后
 需要删掉该接口与 `Attach` / `Detach` 方法，改为从 `context.Host` 取。
@@ -1047,7 +1049,7 @@ CLI 面板可实现 `IClifFocusTarget`（`CliPanelView` 已实现）。
 
 - 模块实例是**单例**，一张卡的富内容控件按卡片分别创建；不要把某张卡的 `ICardHost` /
   `CardSettings` / 控件存进模块字段；
-- 新插件优先在 `CreateContent` 里用 `context.Host` 拿宿主服务；2.29.0 起不再有
+- 新插件优先在 `CreateContent` 里用 `context.Host` 拿宿主服务；不再有
   `ICardHostAware.Attach / Detach`，宿主服务只跟着内容控件走；
 - 富内容控件实现 `IDisposable` 时，卡片销毁会调用 `Dispose()`；`OnVisibilityChanged(content, false)`
   适合暂停视频 / 动图 / 轮询；
@@ -1099,7 +1101,7 @@ copy MyCard\manifest.json bin\Release\plugins\cards\my-card\
 
 ## 11. 安全与兼容性
 
-当前插件 API 版本为 **2**。2.16.0 新增的宿主服务契约（`CardHostServices.cs`）与 `ICardHost.SaveSettings()` /
+当前插件 API 版本为 **2**。宿主服务契约（`CardHostServices.cs`）与 `ICardHost.SaveSettings()` /
 `Shell` 都是**加法**：旧插件不需要改 manifest，重新编译时引用最新 Contracts / UiKit 即可。
 
 - 只加载**可信本地插件**；ALC 不是沙箱，插件可执行当前用户权限内的任意代码；
@@ -1262,7 +1264,7 @@ public interface ICardModuleLifetime
 
 ### 12.6 宿主服务
 
-`ICardHostAware` 已于 2.29.0 删除；通过 `CardRenderContext.Host` 获取宿主服务，见 §7。
+`ICardHostAware` 已删除；通过 `CardRenderContext.Host` 获取宿主服务，见 §7。
 
 ```csharp
 public interface ICardHost
@@ -1384,13 +1386,13 @@ public interface ICardSelfTest
 
 ## 13. 开发检查清单
 
-- [ ] 目标 `net8.0-windows` + `UseWPF`，引用 Contracts（需要控件时加 UiKit），不引用宿主；
+- [ ] 目标 `net8.0-windows10.0.19041.0` + `UseWPF`（与宿主同 TargetFramework），引用 Contracts（需要控件时加 UiKit），不引用宿主；
 - [ ] `manifest.json`：id / apiVersion=2 / entryType / assembly 正确；
 - [ ] 只使用 `MirrorpondHUD.Cards` / `MirrorpondHUD.Core` / `MirrorpondHUD.Ui` 公开契约；
 - [ ] DTO 使用 public field，通过 `ExtrasAs<T>` / `SetExtras` 读写；
 - [ ] 富内容卡在 `ICardStyleAware.ApplyStyle` 里重套 UiKit 控件样式；
 - [ ] 线程/定时器在 `OnVisibilityChanged` / `ICardModuleLifetime` 里停止；
-- [ ] 不依赖当前用户配置迁移（2.14.7 起旧 Schema 不再迁移）；
+- [ ] 不依赖当前用户配置迁移（旧 Schema 不再迁移）；
 - [ ] 插件目录可被宿主影子复制，源 DLL 不锁定；
 - [ ] 在真实宿主里用日志验证加载、显示、设置保存、热键；
 - [ ] 更新插件后重启验证新 DLL 生效；不要依赖热重载。
@@ -1413,7 +1415,7 @@ MyCard/
 ```xml
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <TargetFramework>net8.0-windows</TargetFramework>
+    <TargetFramework>net8.0-windows10.0.19041.0</TargetFramework>
     <UseWPF>true</UseWPF>
     <OutputType>Library</OutputType>
     <Nullable>disable</Nullable>

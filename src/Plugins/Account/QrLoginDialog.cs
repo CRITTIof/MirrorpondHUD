@@ -16,12 +16,29 @@ namespace MirrorpondHUD.Cards;
 /// </summary>
 internal sealed class QrLoginDialog : Window
 {
+    /// <summary>
+    /// 整个扫码会话的总时长上限（A5-08）。旧实现只按 1.5 秒轮询、永不超时：
+    /// 服务端的二维码早就失效之后，窗口还停在原地一行「等待扫码」，用户只能自己猜着关掉。
+    /// </summary>
+    const int TotalTimeoutSeconds = 180;
+    const int PollIntervalMs = 1500;
+
     readonly CancellationTokenSource _cts = new();
     readonly QrCodeView _qr;
     readonly TextBlock _status;
+    readonly DateTime _deadline = DateTime.UtcNow.AddSeconds(TotalTimeoutSeconds);
+
+    /// <summary>已经给出结论（成功 / 失败 / 超时）：Closed 处理器据此区分「用户主动取消」。</summary>
+    bool _done;
 
     public string Cred { get; private set; } = "";
     public string Salt { get; private set; } = "";
+
+    /// <summary>
+    /// 未成功时的可见结论（失败 / 超时），由账号卡设置页显示在状态行。
+    /// 窗口自动关闭后用户仍要知道刚才发生了什么，不能只剩一句「已取消」（A5-08）。
+    /// </summary>
+    public string Conclusion { get; private set; } = "";
 
     public QrLoginDialog(Window owner, StyleSettings style)
     {
@@ -50,7 +67,7 @@ internal sealed class QrLoginDialog : Window
         });
         panel.Children.Add(new TextBlock
         {
-            Text = "扫描后会自动回填凭据，不需要再找请求头。二维码约 2 分钟内有效。",
+            Text = $"扫描后会自动回填凭据，不需要再找请求头。{TotalTimeoutSeconds} 秒内没有完成会自动关闭。",
             TextWrapping = TextWrapping.Wrap,
             FontSize = 11,
             Opacity = 0.6,
@@ -86,7 +103,12 @@ internal sealed class QrLoginDialog : Window
         panel.Children.Add(cancel);
 
         Content = panel;
-        Closed += (s, e) => _cts.Cancel();
+        Closed += (s, e) =>
+        {
+            _cts.Cancel();
+            // A5-08：用户自己点取消 / 关窗不是故障，但要留一条，才能在日志里和「超时自动关窗」区分开。
+            if (!_done) Log.Info("森空岛扫码登录：用户关闭窗口，已取消");
+        };
         Loaded += async (s, e) => await RunAsync();
     }
 
@@ -102,7 +124,14 @@ internal sealed class QrLoginDialog : Window
 
             while (!_cts.IsCancellationRequested)
             {
-                await Task.Delay(1500, _cts.Token);
+                if (DateTime.UtcNow >= _deadline)
+                {
+                    // A5-08：总时长到点就收尾，不能让「等扫码」的窗口永远挂在屏幕上。
+                    await FinishAsync($"{TotalTimeoutSeconds} 秒内没有完成扫码（二维码多半已失效），请重新发起扫码登录", true);
+                    return;
+                }
+
+                await Task.Delay(PollIntervalMs, _cts.Token);
                 SklandScanResult result = await SklandLogin.PollAsync(session.ScanId, _cts.Token);
                 if (result.State == SklandScanState.Pending)
                 {
@@ -111,7 +140,8 @@ internal sealed class QrLoginDialog : Window
                 }
                 if (result.State == SklandScanState.Failed)
                 {
-                    _status.Text = "登录失败：" + result.Message;
+                    // A5-08：以前只改一行文字、窗口留守，用户面对的是一个已经失效的二维码。
+                    await FinishAsync("登录失败：" + Condense(result.Message), true);
                     return;
                 }
 
@@ -119,6 +149,8 @@ internal sealed class QrLoginDialog : Window
                 (string cred, string salt) = await SklandLogin.CompleteAsync(result, _cts.Token);
                 Cred = cred;
                 Salt = salt;
+                _done = true;
+                Conclusion = "登录成功，凭据已加密保存";
                 DialogResult = true;
                 Close();
                 return;
@@ -126,13 +158,55 @@ internal sealed class QrLoginDialog : Window
         }
         catch (OperationCanceledException)
         {
-            // 用户关窗 / 取消：正常退出，不报错。
+            // 用户关窗 / 取消：正常退出，不报错；Closed 处理器已记一条 Info，能和超时区分开。
+            // allow-silent-catch: 用户主动取消不是故障，已由 Closed 记录，这里重复提示只是噪音。
         }
         catch (Exception ex)
         {
-            _status.Text = "登录失败：" + ex.Message;
-            Log.Warn($"森空岛扫码登录失败: {ex.Message}");
+            // A5-04：只投影「状态与原因」再记录，异常原文可能带接口响应体片段。
+            // A5-08：失败也要给结论并关窗，不能把一个永远轮询不到的窗口留在屏幕上。
+            await FinishAsync("登录失败：" + FailureText(ex), true);
         }
+    }
+
+    /// <summary>
+    /// 给出可见结论（A5-08）：状态行写清原因、日志留一条，短暂停留后自动关窗。
+    /// 超时 / 失败都走这里，避免出现「界面停在等待扫码、二维码其实早已失效」的死窗口。
+    /// </summary>
+    async Task FinishAsync(string message, bool warn)
+    {
+        if (_done) return;
+        _done = true;
+        Conclusion = message;
+        _status.Text = message;
+        if (warn) Log.Warn($"森空岛扫码登录结束: {message}");
+        else Log.Info($"森空岛扫码登录结束: {message}");
+
+        try
+        {
+            // 留一点时间让用户看清结论；期间用户也可能自己点取消，那就直接进 Closed。
+            await Task.Delay(2500, _cts.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            // allow-silent-catch: 用户在这 2.5 秒里主动关窗，关窗路径本身已记 Info。
+        }
+
+        if (IsVisible) Close();
+    }
+
+    /// <summary>
+    /// 界面与持久日志只记单行、限长的原因（A5-04）：换行会打断日志一行一条，
+    /// 过长的接口错误文案会把凭据或 HTML 带进 mirrorpond.log。
+    /// </summary>
+    static string FailureText(Exception ex) => Condense(ex?.Message);
+
+    /// <summary>业务 msg 与异常文案统一走这个口径：单行、去首尾空白、最长 160 字（A5-04 / A5-08）。</summary>
+    static string Condense(string text)
+    {
+        string value = (text ?? "").Replace("\r", " ").Replace("\n", " ").Trim();
+        if (value.Length == 0) return "未知原因（无错误信息）";
+        return value.Length <= 160 ? value : value.Substring(0, 160) + "…";
     }
 }
 

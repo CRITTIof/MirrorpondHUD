@@ -609,7 +609,7 @@ NapCat 官方文档已不推荐 LiteLoader 路线（"自 QQ 9.9.19 后 LiteLoade
 | UI 令牌 | 卡片颜色/字号走 `StyleSettings` + `ThemeResolver`，禁止硬编码 |
 | 提示 | 一律 `UiKit.HudDialog`，不用 `MessageBox` |
 | 原生互操作 | 句柄/句柄释放走 `SafeRelease.Run`；轮询回调校验代次与 `_stop`，旧代晚归作废 |
-| 文档同步 | 新增卡片要同步 `docs/README.md`、`docs/guides/dll-card-plugin-guide-DLL卡片插件指南.md`、`docs/changelog/version-history-版本记录.md` |
+| 文档同步 | 新增卡片要同步 `docs/README.md`、`docs/guides/dll-card-plugin-guide-DLL卡片插件指南.md`；发布说明由提交正文与 tag 生成 |
 
 ### 10.4 必须呈现给用户的边界
 

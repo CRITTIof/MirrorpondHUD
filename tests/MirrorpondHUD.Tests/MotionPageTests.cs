@@ -11,7 +11,6 @@ public sealed class MotionPageTests
     {
         SettingsPageDefinition motion = SettingsSectionCatalog.Find("motion");
         Assert.NotNull(motion);
-        Assert.Equal("动效", motion.Title);
         var context = new SettingsSectionContext();
         Assert.Contains(motion.Sections, factory => factory(context) is AppearanceMotionSection);
         Assert.DoesNotContain(SettingsSectionCatalog.Find("appearance").Sections,

@@ -25,20 +25,44 @@ jobs:
       - name: Build (warnings are errors)
         run: dotnet build MirrorpondHUD.csproj -c Release -nologo
 
-      - name: Empty-catch ratchet (X-9)
+      - name: Empty-catch ratchet (X-9 / A4-03)
         shell: pwsh
         run: ./tools/check-empty-catches.ps1
+
+      - name: Settings-control ratchet (K-17)
+        shell: pwsh
+        run: ./tools/check-settings-controls.ps1
+
+      # A1-06 / A3-09：公开 UiKit 类型必须在速查表登记，否则“轮子已经造好但没人登记”
+      - name: UI catalog ratchet (A1-06)
+        shell: pwsh
+        run: ./tools/check-ui-catalog.ps1
+
+      # A1-07：速查表的“文件:行”是机械事实，由脚本维护；漂移即失败，避免检索跳错方法
+      - name: UI catalog line drift (A1-07)
+        shell: pwsh
+        run: ./tools/regen-control-catalog-lines.ps1 -Check
 
       - name: Verify plugin manifests were generated
         shell: pwsh
         run: |
-          $expected = @("builtin.infotext", "builtin.buttons", "builtin.command", "builtin.chat", "builtin.dropstation", "builtin.media", "builtin.lyrics", "builtin.account")
-          $hostVersion = (Get-Content Directory.Build.props -Raw).Split("<Version>")[1].Split("</Version>")[0]
-          foreach ($id in $expected) {
-            $path = "bin/Release/plugins/cards/$id/manifest.json"
+          # 按 src/Plugins 的实际插件动态校验：清单里写死 id 时，删插件会误报、
+          # 新增插件会静默漏检（2026-12-13 一致性与模块化审阅 C-02）。
+          $sources = @(Get-ChildItem src/Plugins -Directory | ForEach-Object {
+            $m = Join-Path $_.FullName 'manifest.json'
+            if (Test-Path $m) { $m }
+          })
+          if ($sources.Count -eq 0) { throw "src/Plugins 下没有 manifest.json" }
+          # 注意：PowerShell 里 String.Split("<Version>") 会绑到 char[] 重载，按字符拆而不是按字面量拆。
+          $hostVersion = [regex]::Match((Get-Content Directory.Build.props -Raw), '<Version>([^<]+)</Version>').Groups[1].Value
+          foreach ($src in $sources) {
+            $decl = Get-Content $src -Raw | ConvertFrom-Json
+            $path = "bin/Release/plugins/cards/$($decl.id)/manifest.json"
             if (-not (Test-Path $path)) { throw "missing manifest: $path" }
             $m = Get-Content $path -Raw | ConvertFrom-Json
+            if ($m.id -ne $decl.id) { throw "manifest id mismatch: $path = $($m.id) / src $($decl.id)" }
             # 2.48.1：卡片版本独立（x.y.z），appVersion 才是本次构建匹配的宿主版本。
             if ($m.version -notmatch '^\d+\.\d+\.\d+') { throw "card version invalid: $path = $($m.version)" }
             if ($m.appVersion -ne $hostVersion) { throw "appVersion mismatch: $path = $($m.appVersion) / host $hostVersion" }
           }
+          Write-Host "verified $($sources.Count) plugin manifests"

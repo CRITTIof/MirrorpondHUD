@@ -171,10 +171,10 @@ Expected: 无输出；有输出即 P1
 Run: `rg -n "SelfTest\.Run|--selftest|selftest" src/App.xaml.cs src/**/SelfTest*.cs`
 Expected: 能指出实例在跑时是否会跳过；跳过即 P1（复核 review-2.44.2 X-1）
 
-- [ ] **Step 5: 版本记录覆盖**
+- [ ] **Step 5: 发布说明覆盖**
 
-Run: `git log --oneline -5; rg -n "2\.48\.0" docs/changelog/version-history-版本记录.md`
-Expected: 2.48.0 的四个提交都在版本记录中
+Run: `git log --oneline -5`
+Expected: 2.48.0 的四个提交都在提交正文中（发布说明由提交正文与 tag 生成，不再维护 version history 文档）
 
 ### Task 8: 去重、定级与误报率抽样
 

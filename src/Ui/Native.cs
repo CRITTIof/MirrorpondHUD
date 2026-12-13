@@ -1,6 +1,7 @@
 using System;
 using System.Runtime.InteropServices;
 using System.Windows.Media;
+using MirrorpondHUD.Core;
 
 namespace MirrorpondHUD.Ui;
 
@@ -108,8 +109,11 @@ internal static class Native
 
             return GetForegroundWindow() == hwnd;
         }
-        catch
+        catch (Exception ex)
         {
+            // 只有命令行输入行这一处会走到（人为触发、频率极低），异常路径必须留痕：
+            // 否则用户报"按热键唤不出面板"时无法区分热键未触发与抢前台抛异常。
+            Log.Warn($"抢前台失败(0x{hwnd.ToInt64():X}): {ex.Message}");
             return false;
         }
     }

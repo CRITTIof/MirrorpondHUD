@@ -502,11 +502,24 @@ public static class CommandRunner
         return $"(输出已截断：{which}超过 {FormatBytes(MaxCaptureBytes)}，仅保留尾部)";
     }
 
+    /// <summary>
+    /// 截断提示里的字节数。口径与「文件中转站」（StationFiles.FormatSize）统一为
+    /// B / KB / MB / GB、一位小数、不变文化（A3-07）：以前同一个 1048576 在这里显示
+    /// 「1 MB」、在那边显示「1,0 MB」，非英文区域还会受当前文化影响。
+    /// 真正的单一实现应放在 Contracts / UiKit 的公共格式化入口，等那边补上后两处都改调它；
+    /// 插件只能引用 Contracts / UiKit，暂时按同一规则各写一份，并且不再引入第三种写法。
+    /// </summary>
     static string FormatBytes(int bytes)
     {
-        if (bytes >= 1024 * 1024) return $"{(bytes / (1024 * 1024))} MB";
-        if (bytes >= 1024) return $"{(bytes / 1024)} KB";
-        return $"{bytes} 字节";
+        if (bytes <= 0) return "0 B";
+
+        const double unit = 1024.0;
+        if (bytes < unit) return string.Format(CultureInfo.InvariantCulture, "{0} B", bytes);
+        if (bytes < unit * unit)
+            return string.Format(CultureInfo.InvariantCulture, "{0:0.0} KB", bytes / unit);
+        if (bytes < unit * unit * unit)
+            return string.Format(CultureInfo.InvariantCulture, "{0:0.0} MB", bytes / unit / unit);
+        return string.Format(CultureInfo.InvariantCulture, "{0:0.0} GB", bytes / unit / unit / unit);
     }
 
     /// <summary>把文本尾部最多 limit 行追加到 target（只切尾部，避免全量 Split 大输出）。</summary>

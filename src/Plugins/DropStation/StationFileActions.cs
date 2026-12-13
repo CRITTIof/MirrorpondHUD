@@ -221,7 +221,13 @@ internal static class StationFiles
         if (string.IsNullOrWhiteSpace(path)) return null;
 
         try { return Path.GetFullPath(path.Trim()); }
-        catch { return null; }
+        catch (Exception ex)
+        {
+            // 用户可能粘贴非法字符 / 超长路径；返回 null 让调用方按「无效路径」拒绝，
+            // 但降级原因必须可追（AGENTS §5），否则拖进来没反应时无从排查。
+            Log.Debug($"路径归一化失败，按无效路径处理: {path}（{ex.GetType().Name}: {ex.Message}）");
+            return null;
+        }
     }
 
     /// <summary>列表里是否已经有同一个源路径或落盘路径的条目。</summary>
@@ -239,7 +245,13 @@ internal static class StationFiles
     public static long SafeSize(string path)
     {
         try { return new FileInfo(path).Length; }
-        catch { return 0; }
+        catch (Exception ex)
+        {
+            // 刷新列表时文件可能刚好被删 / 被独占：大小取不到按 0 显示，不值得打断刷新；
+            // 这是降级而不是错误，但原因仍要留底（否则「大小怎么是空的」无从追查）。
+            Log.Debug($"读取文件大小失败，按 0 处理: {path}（{ex.GetType().Name}: {ex.Message}）");
+            return 0;
+        }
     }
 
     public static string FormatSize(long size)
@@ -266,7 +278,12 @@ internal static class StationFiles
             string name = Path.GetFileName(trimmed);
             return string.IsNullOrEmpty(name) ? path : name;
         }
-        catch { return path; }
+        catch (Exception ex)
+        {
+            // 只有根目录 / 非法路径走到这里；退回完整路径显示即可，原因留底。
+            Log.Debug($"取条目显示名失败，退回完整路径: {path}（{ex.GetType().Name}: {ex.Message}）");
+            return path;
+        }
     }
 
     /// <summary>
@@ -285,9 +302,12 @@ internal static class StationFiles
             root = root.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
             return string.Equals(full, root, StringComparison.OrdinalIgnoreCase);
         }
-        catch
+        catch (Exception ex)
         {
-            return false;
+            // 判断不了就按「是根目录」拒绝收录（fail-closed）：Move 模式会把条目当源递归删除，
+            // 一次误判就是整盘数据；宁可拒绝一个合法路径，也不能放行根路径。
+            Log.Warn($"无法判断是否为盘符根，按根目录拒绝收录: {path}（{ex.GetType().Name}: {ex.Message}）");
+            return true;
         }
     }
 
@@ -310,13 +330,25 @@ internal static class StationFiles
             {
                 FileAttributes attributes;
                 try { attributes = File.GetAttributes(current); }
-                catch { return false; }
+                catch (Exception ex)
+                {
+                    // 父目录在检查途中消失 / 不可读：无法证明它没被重定向，按「不在接收目录内」拒绝
+                    // （fail-closed），回收站操作绝不能因为读不到属性就放行到目录外。
+                    Log.Debug($"检查父目录重解析点失败，按不在接收目录内处理: {current}（{ex.GetType().Name}: {ex.Message}）");
+                    return false;
+                }
                 if ((attributes & FileAttributes.ReparsePoint) != 0) return false;
                 current = Path.GetDirectoryName(current);
             }
             return true;
         }
-        catch { return false; }
+        catch (Exception ex)
+        {
+            // 路径非法 → 无法证明在接收目录内 → 拒绝（fail-closed）：这里的 false 会让
+            // 删 / 移操作作用到目录外文件，代价不可逆。
+            Log.Debug($"路径包含关系判断失败，按不在接收目录内处理: {path}（{ex.GetType().Name}: {ex.Message}）");
+            return false;
+        }
     }
 
     /// <summary>复制 / 移动文件夹时不能把接收目录放进源文件夹内部，否则递归会自我嵌套。</summary>
@@ -330,7 +362,13 @@ internal static class StationFiles
             return targetRoot.StartsWith(sourceRoot + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
                 || targetRoot.StartsWith(sourceRoot + Path.AltDirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
         }
-        catch { return false; }
+        catch (Exception ex)
+        {
+            // 判断不了就按「会嵌套」拒绝（fail-closed）：放行会让复制 / 移动把接收目录嵌进源目录，
+            // 递归拷贝自我嵌套、体积指数增长。
+            Log.Warn($"源目录与接收目录的嵌套关系判断失败，按会嵌套拒绝: {source} → {directory}（{ex.GetType().Name}: {ex.Message}）");
+            return true;
+        }
     }
 
     /// <summary>重名自动改成「名字 (2).扩展名」；最多尝试 999 个后缀，保持原有上限。</summary>

@@ -93,10 +93,19 @@ public static class CardLayoutStore
             List<CardLayoutPreset> layouts = text is null ? null : TryParse(text, ref warning);
             if (layouts is not null)
             {
+                // A4-06：清洗阶段的丢弃（超上限 / 重名 / 空名）要和解析告警一起进可见状态，
+                // 否则用户保存的布局会在下一次启动时无声消失。
+                List<CardLayoutPreset> kept = Sanitize(layouts, ref warning);
                 LastLoadWarning = warning;
                 if (warning.Length > 0) Log.Warn(warning);
-                return Sanitize(layouts);
+                return kept;
             }
+
+            // A4-05：主文件读到了但不是合法布局，先隔离再读 .bak。必须搬走主文件：
+            // AtomicFile.MoveIntoPlace 在 createBackup=true 时用 File.Replace，会把「当前主文件」
+            // 顶成 .bak；坏文件留在原地的话，下一次保存就把唯一的好备份覆盖成坏内容。
+            // 读失败（text 为 null，可能是瞬时占用）不隔离，避免把还能读的文件改名。
+            if (text is not null) AtomicFile.QuarantineBroken(path);
         }
 
         // 主文件损坏 / 读失败 / 缺失：尝试 .bak。
@@ -108,9 +117,10 @@ public static class CardLayoutStore
             warning = hasMain
                 ? $"布局文件损坏，已从 .bak 恢复{FormatSuffix(reason)}"
                 : $"布局主文件缺失，已从 .bak 恢复{FormatSuffix(warning)}";
+            List<CardLayoutPreset> kept = Sanitize(recovered, ref warning);
             LastLoadWarning = warning;
             Log.Warn(warning);
-            return Sanitize(recovered);
+            return kept;
         }
 
         warning = hasMain
@@ -354,23 +364,46 @@ public static class CardLayoutStore
         }
     }
 
-    /// <summary>把明显非法的条目清掉（空名 / 空 Id / 重复名），避免下拉出现空白项。</summary>
-    static List<CardLayoutPreset> Sanitize(List<CardLayoutPreset> layouts)
+    /// <summary>
+    /// 把明显非法的条目清掉（空名 / 空 Id / 重复名），避免下拉出现空白项。
+    ///
+    /// A4-06：超上限以前是 if (result.Count >= MaxLayouts) break; 的静默截断——用户在旧版
+    /// 或手改文件里多出来的布局会无声消失，且没有任何可见痕迹。现在把「丢弃了 N 条 + 原因」
+    /// 累加进 warning（→ Load 的 out 参数 / LastLoadWarning → 设置窗状态行），落盘结构不变。
+    /// </summary>
+    static List<CardLayoutPreset> Sanitize(List<CardLayoutPreset> layouts, ref string warning)
     {
         var result = new List<CardLayoutPreset>();
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        int unnamed = 0;
+        int duplicated = 0;
+        int overflow = 0;
 
         foreach (CardLayoutPreset preset in layouts)
         {
             if (preset is null) continue;
+
             string name = (preset.Name ?? "").Trim();
-            if (name.Length == 0 || !names.Add(name)) continue;
+            if (name.Length == 0) { unnamed++; continue; }
+            if (!names.Add(name)) { duplicated++; continue; }
 
             preset.Name = name;
             preset.Cards ??= new List<CardLayoutEntry>();
             preset.Cards.RemoveAll(entry => entry is null || string.IsNullOrWhiteSpace(entry.Id));
+
+            // 继续扫完而不是 break：报告要写清「一共丢了几条」，半路退出只会低估。
+            if (result.Count >= MaxLayouts) { overflow++; continue; }
             result.Add(preset);
-            if (result.Count >= MaxLayouts) break;
+        }
+
+        var reasons = new List<string>(3);
+        if (overflow > 0) reasons.Add($"超过 {MaxLayouts} 个上限，丢弃 {overflow} 个");
+        if (duplicated > 0) reasons.Add($"名称重复，丢弃 {duplicated} 个");
+        if (unnamed > 0) reasons.Add($"名称为空，丢弃 {unnamed} 个");
+        if (reasons.Count > 0)
+        {
+            string dropped = "布局条目有丢弃：" + string.Join("；", reasons);
+            warning = string.IsNullOrEmpty(warning) ? dropped : $"{warning}；{dropped}";
         }
 
         return result;

@@ -11,7 +11,8 @@
 
 param(
     [string]$Root = (Split-Path -Parent $PSScriptRoot),
-    [string]$BaselineFile = (Join-Path $PSScriptRoot 'empty-catch-baseline.txt')
+    [string]$BaselineFile = (Join-Path $PSScriptRoot 'empty-catch-baseline.txt'),
+    [string]$SilentBaselineFile = (Join-Path $PSScriptRoot 'silent-catch-baseline.txt')
 )
 
 $ErrorActionPreference = 'Stop'
@@ -89,6 +90,59 @@ if ($commentOnly.Count -gt 0) {
     $commentOnly | Sort-Object | ForEach-Object { Write-Host "       $_" }
 }
 
+# 2026-12-13（一致性与模块化审阅 A4-03）：空块正则只认「体内什么都没有」，
+# catch { return ""; } / catch { return false; } 这类「非空但静默」的吞错完全隐身。
+# 补一条独立棘轮：体内有真实语句、却既没日志也没重新抛出、也没有 allow 标记 → 静默 catch。
+# 用独立基线（silent-catch-baseline.txt），不抬高上面的空 catch 基线。
+if (-not (Test-Path -LiteralPath $SilentBaselineFile)) {
+    Write-Error "缺少静默 catch 基线文件: $SilentBaselineFile"
+    exit 2
+}
+$silentText = ((Get-Content -LiteralPath $SilentBaselineFile -Raw -Encoding UTF8) -split "\r?\n" | Where-Object { $_.Trim() -ne '' -and -not $_.Trim().StartsWith('#') } | Select-Object -First 1).Trim()
+$silentBaseline = 0
+if (-not [int]::TryParse($silentText, [ref]$silentBaseline)) {
+    Write-Error "静默 catch 基线文件内容必须是整数，实际: '$silentText'"
+    exit 2
+}
+
+$silentItems = New-Object System.Collections.Generic.List[string]
+$silentPattern = 'catch\b[^{;]*\{'
+$silentLogPattern = '(?i)(Log\.|LogThrottle|Trace\.|Debug\.|throw\b|LastError|\.Message|FailFor|ReportFailure|allow-silent-catch)'
+foreach ($file in (Get-ChildItem -LiteralPath $srcDir -Recurse -Filter *.cs -File)) {
+    $text = Get-Content -LiteralPath $file.FullName -Raw
+    $fileLines = $text -split "\r?\n"
+    foreach ($m in [regex]::Matches($text, $silentPattern)) {
+        $lineNo = ($text.Substring(0, $m.Index) -split "\r?\n").Count
+        $lineText = if ($lineNo -le $fileLines.Count) { $fileLines[$lineNo - 1] } else { '' }
+        if ($lineText.TrimStart().StartsWith("//")) { continue }
+
+        $open = $m.Index + $m.Length - 1
+        $depth = 0
+        $end = -1
+        for ($i = $open; $i -lt $text.Length; $i++) {
+            $ch = $text[$i]
+            if ($ch -eq '{') { $depth++ }
+            elseif ($ch -eq '}') {
+                $depth--
+                if ($depth -eq 0) { $end = $i; break }
+            }
+        }
+        if ($end -lt 0) { continue }
+        $body = $text.Substring($open + 1, $end - $open - 1)
+        if ($body.Trim() -eq '') { continue }
+        if ($body -match $silentLogPattern) { continue }
+        $effective = @(($body -split "\r?\n") | ForEach-Object { $_.Trim() } | Where-Object { $_ -ne '' -and -not $_.StartsWith("//") })
+        if ($effective.Count -eq 0) { continue }
+
+        $relative = $file.FullName.Substring($Root.Length).TrimStart('\', '/')
+        $silentItems.Add(('{0}:{1}' -f $relative, $lineNo))
+    }
+}
+
+$silentItems = @($silentItems | Sort-Object)
+Write-Host "[INFO] 静默 catch（体内有语句、无日志/无抛出）：$($silentItems.Count) 处，基线 $silentBaseline"
+foreach ($item in $silentItems) { Write-Host "       $item" }
+
 if ($total -gt $baseline) {
     Write-Host "[ERROR] 空 catch 数量比基线多了 $($total - $baseline) 处。" -ForegroundColor Red
     Write-Host "        新代码请用 SafeRelease.Run(...) 或带 Log.Warn/Error 的 catch；"
@@ -98,6 +152,15 @@ if ($total -gt $baseline) {
 
 if ($total -lt $baseline) {
     Write-Host "[INFO] 空 catch 已少于基线，请把 tools/empty-catch-baseline.txt 更新为 $total。" -ForegroundColor Yellow
+}
+
+if ($silentItems.Count -gt $silentBaseline) {
+    Write-Host "[ERROR] 静默 catch 比基线多了 $($silentItems.Count - $silentBaseline) 处。" -ForegroundColor Red
+    Write-Host "        catch 里要么 Log.Warn/Error，要么 throw，要么收窄异常并加 // allow-silent-catch: 原因。"
+    exit 1
+}
+if ($silentItems.Count -lt $silentBaseline) {
+    Write-Host "[INFO] 静默 catch 已少于基线，请把 tools/silent-catch-baseline.txt 更新为 $($silentItems.Count)。" -ForegroundColor Yellow
 }
 
 Write-Host "[OK] 空 catch 棘轮通过。"

@@ -21,14 +21,24 @@ namespace MirrorpondHUD.Ui;
 /// 行建好后再接线；晚到的登记直接找到已有行。这样任一方向都不会丢同步。
 ///
 /// 只有「行」是注册表拥有的控件；原位置控件归各分区，注册表只挂它的事件、套皮肤、同步值。
-/// 重复登记只记 Warn，不接第二份事件（与迁移前窗口实现一致）。
+///
+/// 登记键是「设置字段路径」而不是行标题：标题会随文案调整，一旦标题改了，分区登记的原控件
+/// 会静默接不上镜像行（没有编译错误，只有一条 Warn 淹没在日志里）。键与标题分开后，
+/// 旧调用方仍可只传标题（键回退为标题），改文案不再断接线。
+///
+/// 重复登记的处理：同一键的行只建一次，后来者复用已有行；同一键的原控件仍以第一个为准
+/// （两个视图互相回灌会抖动，且既有测试锁定「第二份事件不接管」），但后来者带来的回调会合并、
+/// 重复登记会带键与标题写进日志——不再静默丢弃。
 /// </summary>
 internal sealed class SettingsColorRegistry
 {
     /// <summary>一个颜色令牌的两面：配色方案镜像行 + 可选的原位置取色器。</summary>
     internal sealed class Field
     {
-        /// <summary>行标题，同时是登记键；必须与迁移前 <c>BuildColorMirrors</c> 的标题逐字一致。</summary>
+        /// <summary>稳定登记键（设置字段路径，如 <c>Style.Background</c>）；不随行标题文案变化。</summary>
+        public string Key;
+
+        /// <summary>行标题，只用于显示；必须与迁移前 <c>BuildColorMirrors</c> 的标题逐字一致。</summary>
         public string Label;
 
         /// <summary>「配色方案」里的镜像行。</summary>
@@ -80,8 +90,20 @@ internal sealed class SettingsColorRegistry
     /// </summary>
     public Field AddRow(string label, bool allowEmpty, string hint,
                         Func<Settings, string> read, Action<Settings, string> write,
-                        Action<string> changed, ColorTextMode mode = ColorTextMode.Flexible)
+                        Action<string> changed, ColorTextMode mode = ColorTextMode.Flexible,
+                        string key = null)
     {
+        string resolvedKey = ResolveKey(key, label);
+
+        // 同一稳定键只建一行：重复建行会多出一个镜像入口，两个入口写同一字段。
+        // 合并而不是丢弃：复用已有行，调用方据此去重（见 AppearancePaletteSection.Add）。
+        Field existing = FindByKey(resolvedKey);
+        if (existing is not null)
+        {
+            Log.Warn($"颜色行「{label}」的稳定键 {resolvedKey} 已登记过，复用已有行（不重复建行）");
+            return existing;
+        }
+
         var row = new CardColorPicker(label, "")
         {
             // 迁移前镜像行的几何：248 宽 + 右 12 / 下 8，WrapPanel 三列不变。
@@ -95,6 +117,7 @@ internal sealed class SettingsColorRegistry
 
         var field = new Field
         {
+            Key = resolvedKey,
             Label = label,
             Row = row,
             Read = read,
@@ -107,11 +130,8 @@ internal sealed class SettingsColorRegistry
         row.ValueChanged += value => OnRowChanged(field, value);
 
         // 行建好前就登记过的原控件（主题分区的预览底色）在这里补接线。
-        if (_pendingSources.TryGetValue(label, out PendingSource pending))
-        {
-            _pendingSources.Remove(label);
+        if (TryTakePending(resolvedKey, label, out PendingSource pending))
             AttachSource(field, pending.Picker, pending.Changed);
-        }
 
         return field;
     }
@@ -122,31 +142,40 @@ internal sealed class SettingsColorRegistry
     /// <paramref name="changed"/> 只给「行改动后需要额外动作」的令牌（预览底色）。
     /// </summary>
     public void RegisterSource(string label, CardColorPicker picker, Settings settings,
-                               bool dark, Action<string> changed = null)
+                               bool dark, Action<string> changed = null, string key = null)
     {
         if (picker is null || string.IsNullOrEmpty(label)) return;
 
+        string resolvedKey = ResolveKey(key, label);
         _dark = dark;
         if (settings is not null) _settings = settings;
         ApplyPickerSkin(picker);
 
-        Field field = Find(label);
+        // 键优先，标题兜底：老调用方（含测试）只传标题时仍能接到按字段路径登记的行。
+        Field field = FindByKey(resolvedKey) ?? Find(label);
         if (field is not null)
         {
             AttachSource(field, picker, changed);
             return;
         }
 
-        if (_pendingSources.ContainsKey(label))
+        if (_pendingSources.TryGetValue(resolvedKey, out PendingSource pending))
         {
-            Log.Warn($"颜色行「{label}」已经登记过原控件，忽略重复登记");
+            // 行还没建，两份登记都尚未接线：后到的是更新的一份视图（分区重建），
+            // 用它覆盖挂起项并保留非空回调，等价于合并两份登记而不是丢掉后来者。
+            Log.Warn($"颜色行「{label}」的原控件重复登记（键 {resolvedKey}），以后到者为准");
+            _pendingSources[resolvedKey] = new PendingSource
+            {
+                Picker = picker,
+                Changed = changed ?? pending.Changed,
+            };
             return;
         }
 
         // 行还没建：先记下，等「配色方案」分区创建时补接线。这是正常顺序（主题 10 → 配色 11），
         // 不是错误，所以只留 Debug 线索。
-        _pendingSources[label] = new PendingSource { Picker = picker, Changed = changed };
-        Log.Debug($"颜色行「{label}」的原控件先于镜像行登记，等待配色方案分区创建");
+        _pendingSources[resolvedKey] = new PendingSource { Picker = picker, Changed = changed };
+        Log.Debug($"颜色行「{label}」的原控件先于镜像行登记（键 {resolvedKey}），等待配色方案分区创建");
     }
 
     /// <summary>
@@ -225,13 +254,50 @@ internal sealed class SettingsColorRegistry
         field.Row.EmptyPreviewBrush = CardPalette.Brush(color);
     }
 
-    /// <summary>按标题查行；未登记返回 null。</summary>
-    public Field Find(string label)
+    /// <summary>按键或旧标题查行；未登记返回 null（键优先，标题仅作旧调用方的兜底）。</summary>
+    public Field Find(string keyOrLabel)
     {
-        if (string.IsNullOrEmpty(label)) return null;
+        if (string.IsNullOrEmpty(keyOrLabel)) return null;
+        Field byKey = FindByKey(keyOrLabel);
+        if (byKey is not null) return byKey;
         foreach (Field field in _fields)
-            if (string.Equals(field.Label, label, StringComparison.Ordinal)) return field;
+            if (string.Equals(field.Label, keyOrLabel, StringComparison.Ordinal)) return field;
         return null;
+    }
+
+    Field FindByKey(string key)
+    {
+        if (string.IsNullOrEmpty(key)) return null;
+        foreach (Field field in _fields)
+            if (string.Equals(field.Key, key, StringComparison.Ordinal)) return field;
+        return null;
+    }
+
+    /// <summary>键缺省时回退为标题：旧的只传标题的调用方（含测试）仍能登记。</summary>
+    static string ResolveKey(string key, string label) =>
+        string.IsNullOrEmpty(key) ? (label ?? "") : key;
+
+    /// <summary>
+    /// 取走挂在某个键上的原控件。除稳定键外再按标题找一次：旧的只传标题的登记
+    /// （或行先建、键后补的场景）不会因为键不一致而永远挂起。
+    /// </summary>
+    bool TryTakePending(string key, string label, out PendingSource pending)
+    {
+        if (_pendingSources.TryGetValue(key, out pending))
+        {
+            _pendingSources.Remove(key);
+            return true;
+        }
+
+        if (!string.Equals(key, label, StringComparison.Ordinal)
+            && _pendingSources.TryGetValue(label, out pending))
+        {
+            _pendingSources.Remove(label);
+            return true;
+        }
+
+        pending = null;
+        return false;
     }
 
     /// <summary>行 → 原控件 / 设置树 / 宿主回调。</summary>
@@ -260,7 +326,10 @@ internal sealed class SettingsColorRegistry
         if (picker is null) return;
         if (field.Source is not null)
         {
-            Log.Warn($"颜色行「{field.Label}」已经登记过原控件，忽略重复登记");
+            // 两个视图互相回灌会抖动，主控件只保留第一个；但后来者能合并的回调要留下，
+            // 并带键与标题记录，避免「为什么这块颜色不同步」只能靠猜。
+            field.Changed ??= changed;
+            Log.Warn($"颜色行「{field.Label}」（键 {field.Key}）已经登记过原控件，保留首个并合并重复登记的回调");
             return;
         }
 

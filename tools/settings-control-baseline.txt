@@ -6,6 +6,7 @@
 # 统计口径（Task 1–7 迁移完成后的首次统计，Task 8 建立；2.51.1 阶段 2 行为页 / 数据源页 /
 # 外观页「动效」「卡片细节」「高级」迁移后再降）：
 #   settingswindow.bare-checkbox         src/Ui/SettingsWindow.xaml 里裸 <CheckBox 的数量
+#                                       2026-12-13：卡片编辑器「常驻 / 动效」两处迁到 ui:CardToggle，基线 1 → 0。
 #   settingswindow.settings-color-row    src/Ui/SettingsWindow.xaml 里 SettingsColorRow 的引用数
 #   settingswindow.color-row-pick-button src/Ui/SettingsWindow.xaml 里“颜色行”的 Button Content="选择…" 数量
 #
@@ -15,6 +16,15 @@
 #   - HudColorPicker.Pick 出现在 CardColorPicker 之外（截图 CreatePanel 例外）
 #   - src/Ui/Theme.xaml 之外新增 ControlTemplate TargetType="CheckBox"
 
-settingswindow.bare-checkbox=1
+#   settingswindow.bare-select          src/Ui/SettingsWindow.xaml 里裸 <ComboBox 的数量
+#   settingswindow.bare-slider          src/Ui/SettingsWindow.xaml 里裸 <Slider 的数量
+#                                       A6-03：这两类原先不在口径内，2026-12-13 纳入棘轮。
+#                                       同日把「布局」（LayoutCombo）、「预设」、「卡片间距」迁到
+#                                       CardSelect / CardSlider，3/1 降为 1/0；剩下的 TokenCombo
+#                                       （令牌下拉）在第三轮也迁到 CardSelect（宿主 Loaded 建实例），
+#                                       bare-select 1 降为 0。
+settingswindow.bare-checkbox=0
+settingswindow.bare-select=0
+settingswindow.bare-slider=0
 settingswindow.settings-color-row=0
 settingswindow.color-row-pick-button=0

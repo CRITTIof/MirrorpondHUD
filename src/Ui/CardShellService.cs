@@ -17,6 +17,18 @@ internal sealed class CardShellService : ICardShellService
     public bool TryGetClipboardFiles(out string[] paths) => ClipboardService.TryGetFiles(out paths);
 
     public bool TrySetClipboardText(string text) => ClipboardService.TrySetText(text);
+    /// <summary>
+    /// A2-13：插件读剪贴板文本的唯一入口。重试与「被占用」诊断都在 ClipboardService 里，
+    /// 这里只在最终失败时补一条带调用来源的 Warn，方便区分是插件读还是宿主自己读。
+    /// </summary>
+    public bool TryGetClipboardText(out string text)
+    {
+        if (ClipboardService.TryGetText(out text)) return true;
+
+        Log.Warn("插件读取剪贴板文本失败（剪贴板可能被占用），按空文本继续");
+        text = "";
+        return false;
+    }
 
     public ImageSource GetFileIcon(string path, int size, bool extensionOnly) => ShellIcons.GetIcon(path, size, extensionOnly);
 

@@ -80,7 +80,13 @@ public sealed class DropStationCard : RichCardModuleBase,
         string prefix = station.Mode == "Move" ? "移动" : "收纳";
         if (directory.Length == 0) return $"{prefix} · 未选目录";
         try { return $"{prefix} · {Path.GetFileName(directory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar))}"; }
-        catch { return prefix; }
+        catch (Exception ex)
+        {
+            // 摘要退化到只剩「收纳 / 移动」比整卡崩掉好；目录名取不到通常是用户填了非法路径，
+            // 属于可修正配置，但降级原因仍要留底（AGENTS §5）。
+            Log.Debug($"中转站摘要取目录名失败，只显示模式: {directory}（{ex.GetType().Name}: {ex.Message}）");
+            return prefix;
+        }
     }
 
     public void ApplyStyle(FrameworkElement content, CardRenderContext context)
@@ -230,7 +236,13 @@ public sealed class StationItem
         if (string.IsNullOrEmpty(path)) return false;
 
         try { return File.Exists(path) || Directory.Exists(path); }
-        catch { return false; }
+        catch (Exception ex)
+        {
+            // 每次刷新都逐项调用：非法字符 / 超长路径按「不存在」处理即可，不必打断整表刷新；
+            // Debug 级别在默认 Info 下不落盘，正常路径不会刷日志。
+            Log.Debug($"检查条目是否存在失败，按不存在处理: {path}（{ex.GetType().Name}: {ex.Message}）");
+            return false;
+        }
     }
 }
 
@@ -249,18 +261,24 @@ public sealed class StationState
     public List<StationItem> Items = new();
 }
 
-/// <summary>中转站的设置区块：模式 / 接收目录 / 最多保留。</summary>
-internal sealed class StationEditor : StackPanel
+/// <summary>
+/// 中转站的设置区块：收纳方式 / 接收目录 / 最多保留 / 显示方式 / 两个开关。
+///
+/// A3-03：行布局统一走 UiKit 的 <see cref="CardSettingsForm"/>（与命令行卡、歌词卡同一套标签列宽），
+/// 不再手摆 StackPanel + 固定 90px 的 TextBlock，也不再直接 new ComboBox / CheckBox。
+/// 根元素外壳只做两件事：转发换肤（<see cref="ICardFormControl"/>）与承载表单。
+/// </summary>
+internal sealed class StationEditor : StackPanel, ICardFormControl
 {
     readonly CardSettings _config;
     readonly CardEditorNotifier _notifier;
-    readonly ComboBox _mode;
-    readonly TextBox _directory;
-    readonly Button _browse;
+    readonly CardSettingsForm _form;
+    readonly CardSelect _mode;
+    readonly CardPathRow _directory;
     readonly TextBox _maxEntries;
-    readonly ComboBox _view;
-    readonly CheckBox _showIcons;
-    readonly CheckBox _autoRemove;
+    readonly CardSelect _view;
+    readonly CardToggle _showIcons;
+    readonly CardToggle _autoRemove;
 
     public StationEditor(CardSettings config, Action onChanged)
     {
@@ -272,126 +290,77 @@ internal sealed class StationEditor : StackPanel
 
         StationSettings station = DropStationCard.StationOf(config);
 
-        var modeRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 8) };
-        modeRow.Children.Add(new TextBlock { Text = "收纳方式", Width = 90, VerticalAlignment = VerticalAlignment.Center });
-        _mode = new ComboBox { Width = 320 };
-        _mode.Items.Add(new ComboBoxItem { Content = "引用" });
-        _mode.Items.Add(new ComboBoxItem { Content = "复制到接收目录" });
-        _mode.Items.Add(new ComboBoxItem { Content = "移动到接收目录" });
-        _mode.SelectedIndex = station.Mode == "Copy" ? 1 : station.Mode == "Move" ? 2 : 0;
-        _mode.SelectionChanged += (s, e) => Commit();
-        modeRow.Children.Add(_mode);
-        Children.Add(modeRow);
+        _form = new CardSettingsForm();
+        Children.Add(_form);
 
-        var directoryRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 8) };
-        directoryRow.Children.Add(new TextBlock { Text = "接收目录", Width = 90, VerticalAlignment = VerticalAlignment.Center });
-        _directory = new TextBox
+        string[] modes = { "引用", "复制到接收目录", "移动到接收目录" };
+        _mode = _form.AddSelect("收纳方式", modes,
+            modes[station.Mode == "Copy" ? 1 : station.Mode == "Move" ? 2 : 0]);
+        _mode.SelectionChanged += _ => Commit();
+
+        // A3-10：接收目录行改用 UiKit 的 CardPathRow（选择… 按钮、取消静默、异常 Warn 保留原值都在控件里）。
+        _directory = new CardPathRow(null, CardPathTarget.Folder)
         {
-            Width = 280,
-            Text = station.Directory,
-            VerticalContentAlignment = VerticalAlignment.Center
+            DialogTitle = "选择中转站的接收目录",
         };
-        _directory.TextChanged += (s, e) => Commit();
-        directoryRow.Children.Add(_directory);
+        _directory.Path = station.Directory;
+        _directory.PathChanged += _ => Commit();
+        _form.AddRow("接收目录", _directory);
 
-        _browse = new Button { Content = "选择…", Margin = new Thickness(8, 0, 0, 0), Padding = new Thickness(10, 4, 10, 4) };
-        _browse.Click += (s, e) => Browse();
-        directoryRow.Children.Add(_browse);
-        Children.Add(directoryRow);
-
-        var maxRow = new StackPanel { Orientation = Orientation.Horizontal };
-        maxRow.Children.Add(new TextBlock { Text = "最多保留", Width = 90, VerticalAlignment = VerticalAlignment.Center });
         _maxEntries = new TextBox
         {
-            Width = 60,
             Text = station.MaxEntries.ToString(),
+            Width = 60,
+            MinHeight = 30,
             VerticalContentAlignment = VerticalAlignment.Center,
-            TextAlignment = TextAlignment.Right
+            TextAlignment = TextAlignment.Right,
+            // 能用 ToolTip 表达的不加行内说明（AGENTS §10）。
+            ToolTip = "超出后丢弃最旧的列表项，不删除文件"
         };
         _maxEntries.TextChanged += (s, e) => Commit();
+
+        var maxRow = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
         maxRow.Children.Add(_maxEntries);
         maxRow.Children.Add(new TextBlock { Text = " 条", VerticalAlignment = VerticalAlignment.Center });
-        maxRow.Children.Add(new TextBlock
-        {
-            Text = "超出后丢弃最旧的列表项，不删除文件",
-            FontSize = 12,
-            Opacity = 0.72,
-            VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(10, 0, 0, 0)
-        });
-        Children.Add(maxRow);
+        _form.AddRow("最多保留", maxRow);
 
-        var viewRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 8, 0, 0) };
-        viewRow.Children.Add(new TextBlock { Text = "显示方式", Width = 90, VerticalAlignment = VerticalAlignment.Center });
-        _view = new ComboBox { Width = 180 };
-        _view.Items.Add(new ComboBoxItem { Content = "大图标", Tag = StationDisplayMode.LargeIcon });
-        _view.Items.Add(new ComboBoxItem { Content = "中图标", Tag = StationDisplayMode.MediumIcon });
-        _view.Items.Add(new ComboBoxItem { Content = "小图标", Tag = StationDisplayMode.SmallIcon });
-        _view.Items.Add(new ComboBoxItem { Content = "列表", Tag = StationDisplayMode.List });
-        _view.SelectedIndex = station.View == StationDisplayMode.LargeIcon ? 0
-            : station.View == StationDisplayMode.MediumIcon ? 1
-            : station.View == StationDisplayMode.SmallIcon ? 2 : 3;
-        _view.SelectionChanged += (s, e) => Commit();
-        viewRow.Children.Add(_view);
-        viewRow.Children.Add(new TextBlock
-        {
-            Text = "大 / 中图标会换成网格；小图标与列表仍是单行",
-            FontSize = 12,
-            Opacity = 0.72,
-            VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(10, 0, 0, 0)
-        });
-        Children.Add(viewRow);
+        string[] views = { "大图标", "中图标", "小图标", "列表" };
+        _view = _form.AddSelect("显示方式", views,
+            views[station.View == StationDisplayMode.LargeIcon ? 0
+                : station.View == StationDisplayMode.MediumIcon ? 1
+                : station.View == StationDisplayMode.SmallIcon ? 2 : 3]);
+        _view.SelectionChanged += _ => Commit();
 
-        var optionRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 8, 0, 0) };
-        _showIcons = new CheckBox
-        {
-            Content = "显示文件图标",
-            IsChecked = station.ShowIcons,
-            Margin = new Thickness(0, 0, 20, 0),
-            VerticalAlignment = VerticalAlignment.Center
-        };
+        _showIcons = _form.AddToggle("显示文件图标", station.ShowIcons);
         _showIcons.Checked += (s, e) => Commit();
         _showIcons.Unchecked += (s, e) => Commit();
-        optionRow.Children.Add(_showIcons);
 
-        _autoRemove = new CheckBox
-        {
-            Content = "加载列表时移除丢失项",
-            IsChecked = station.AutoRemoveMissing,
-            ToolTip = "只清列表，不删除文件",
-            VerticalAlignment = VerticalAlignment.Center
-        };
+        _autoRemove = _form.AddToggle("加载列表时移除丢失项", station.AutoRemoveMissing);
+        _autoRemove.ToolTip = "只清列表，不删除文件";
         _autoRemove.Checked += (s, e) => Commit();
         _autoRemove.Unchecked += (s, e) => Commit();
-        optionRow.Children.Add(_autoRemove);
-        Children.Add(optionRow);
 
         UpdateEnabled(station.Mode);
     }
 
-    void Browse()
-    {
-        using (var dialog = new System.Windows.Forms.FolderBrowserDialog
-        {
-            Description = "选择中转站的接收目录",
-            ShowNewFolderButton = true
-        })
-        {
-            if (dialog.ShowDialog() != System.Windows.Forms.DialogResult.OK) return;
-            _directory.Text = dialog.SelectedPath;
-        }
-    }
+    /// <summary>
+    /// 宿主换肤时统一走 ICardFormControl（A3-03）：不实现的话 UpdateEditorStyle 返回 false，
+    /// 设置窗会整块重建这个区块，用户正在编辑的输入焦点与草稿都会丢。
+    /// </summary>
+    public void ApplyStyle(StyleSettings style, double cornerRadius) => _form.ApplyStyle(style, cornerRadius);
 
     void Commit()
     {
         StationSettings station = DropStationCard.StationOf(_config);
 
         station.Mode = _mode.SelectedIndex == 1 ? "Copy" : _mode.SelectedIndex == 2 ? "Move" : "Reference";
-        station.Directory = _directory.Text;
+        station.Directory = _directory.Path;
         station.MaxEntries = ParseInt(_maxEntries.Text, station.MaxEntries);
-        var viewItem = _view.SelectedItem as ComboBoxItem;
-        station.View = StationDisplayMode.Normalize(viewItem is null ? null : viewItem.Tag as string);
+        // 显示方式由选中索引映射回四种模式常量：CardSelect 只收字符串，模式常量仍留在 Tag 语义等价的数组顺序里。
+        station.View = StationDisplayMode.Normalize(
+            _view.SelectedIndex == 0 ? StationDisplayMode.LargeIcon
+            : _view.SelectedIndex == 1 ? StationDisplayMode.MediumIcon
+            : _view.SelectedIndex == 2 ? StationDisplayMode.SmallIcon : StationDisplayMode.List);
         station.ShowIcons = _showIcons.IsChecked == true;
         station.AutoRemoveMissing = _autoRemove.IsChecked == true;
         station.Normalize();
@@ -406,9 +375,21 @@ internal sealed class StationEditor : StackPanel
     void UpdateEnabled(string mode)
     {
         bool copy = !string.Equals(mode, "Reference", StringComparison.OrdinalIgnoreCase);
+        // Grid 容器的 IsEnabled 会传给整行（含「选择…」按钮）。
         _directory.IsEnabled = copy;
-        _browse.IsEnabled = copy;
     }
 
-    static int ParseInt(string text, int fallback) => int.TryParse((text ?? "").Trim(), out var value) ? value : fallback;
+    /// <summary>
+    /// 最多保留条数的解析（A3-06）：复用 UiKit 的 CardNumberInput.TryParseNumber（先当前文化、
+    /// 再不变文化），与命令行卡同一口径，插件里不再各写一套 int.TryParse。
+    /// 两遍都读不出来才回落 fallback，并记一条 Warn 说明为什么 —— 静默回落会让用户以为改成功了。
+    /// </summary>
+    static int ParseInt(string text, int fallback)
+    {
+        if (CardNumberInput.TryParseNumber(text, out double number))
+            return (int)Math.Round(number, MidpointRounding.AwayFromZero);
+
+        Log.Warn($"中转站数字框内容不是数字，按 {fallback} 处理: {(text ?? "").Trim()}");
+        return fallback;
+    }
 }

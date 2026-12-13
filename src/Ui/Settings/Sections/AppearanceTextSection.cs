@@ -230,8 +230,10 @@ internal sealed class AppearanceTextSection : SettingsSectionBase, ISettingsSect
         Reload(context.Settings);
 
         // 配色方案的镜像行按标题找原控件；登记后双向同步（未登记时镜像行直接读写设置树）。
-        context.Colors?.RegisterSource("文字颜色", _foreground, context.Settings, context.Dark);
-        context.Colors?.RegisterSource("描边颜色", _outlineColor, context.Settings, context.Dark);
+        context.Colors?.RegisterSource("文字颜色", _foreground, context.Settings, context.Dark,
+            key: "Style.Foreground");
+        context.Colors?.RegisterSource("描边颜色", _outlineColor, context.Settings, context.Dark,
+            key: "Style.OutlineColor");
         return form;
     }
 

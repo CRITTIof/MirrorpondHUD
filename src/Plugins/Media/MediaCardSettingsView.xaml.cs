@@ -342,12 +342,7 @@ public partial class MediaCardSettingsView : UserControl, INotifyPropertyChanged
                 CheckFileExists = true
             };
 
-            string current = (MediaPath ?? "").Trim();
-            if (current.Length > 0)
-            {
-                try { dialog.InitialDirectory = System.IO.Path.GetDirectoryName(current); }
-                catch { }
-            }
+            ApplyInitialDirectory(dialog, MediaPath);
 
             Window owner = Window.GetWindow(this);
             bool? ok = owner is null ? dialog.ShowDialog() : dialog.ShowDialog(owner);
@@ -372,12 +367,7 @@ public partial class MediaCardSettingsView : UserControl, INotifyPropertyChanged
                 CheckFileExists = true
             };
 
-            string current = (MediaDecoderPath ?? "").Trim();
-            if (current.Length > 0)
-            {
-                try { dialog.InitialDirectory = System.IO.Path.GetDirectoryName(current); }
-                catch { }
-            }
+            ApplyInitialDirectory(dialog, MediaDecoderPath);
 
             Window owner = Window.GetWindow(this);
             bool? ok = owner is null ? dialog.ShowDialog() : dialog.ShowDialog(owner);
@@ -387,6 +377,19 @@ public partial class MediaCardSettingsView : UserControl, INotifyPropertyChanged
         {
             Log.Warn($"选择解码器失败: {ex.Message}");
         }
+    }
+
+    /// <summary>
+    /// 让文件对话框从当前路径所在目录打开。旧写法外层套 catch { } 吞异常（A5-07）：
+    /// 一方面 .NET 8 的 GetDirectoryName 对非法字符已不抛异常，另一方面盘根 / 相对路径本来就
+    /// 返回 null，留空即系统默认起点；真正意外的异常交给按钮自己的 catch (Exception ex) 记 Warn，
+    /// 不再有静默分支。
+    /// </summary>
+    static void ApplyInitialDirectory(Microsoft.Win32.OpenFileDialog dialog, string current)
+    {
+        string path = (current ?? "").Trim();
+        if (path.Length == 0) return;
+        dialog.InitialDirectory = System.IO.Path.GetDirectoryName(path) ?? "";
     }
 
     void DetectDecodersClick(object sender, RoutedEventArgs e) => RefreshDecoders();

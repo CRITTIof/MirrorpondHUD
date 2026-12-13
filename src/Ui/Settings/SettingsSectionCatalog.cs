@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using MirrorpondHUD.Core;
 
 namespace MirrorpondHUD.Ui;
 
@@ -8,7 +7,10 @@ namespace MirrorpondHUD.Ui;
 /// 设置页分区注册表（设计 §5.3 / §6.3）。显式列出每个页的分区工厂，不从反射扫描：
 /// 反射会让「新增模块忘了注册」变成静默不可见，而显式列表在编译期就能发现类型被删 / 改名。
 ///
-/// 导航按内容、外观、动效、数据源、行为、热键、关于排列。动效独立成页；外观页含 Markdown 十一个分区。
+/// 导航按内容、外观、动效、数据源、行为、热键、关于排列。动效独立成页；外观页注册 12 个分区
+/// （主题、配色方案、卡片、布局、文字、Markdown、命令行、背景、装饰、等高线、卡片细节、高级）。
+/// 计数口径是 <see cref="CreateAppearancePage"/> 里注册的分区工厂数：动效页、关于页各自独立，
+/// 不计入外观页；「卡片细节」「高级」虽然排在后面，也都是独立分区。
 /// 内容页是零分区固定页壳，卡片列表与编辑器仍由 XAML 承载。
 /// 「关于」自 J2 C12 返工起是独立顶层页（只含一个分区）：设置项说明需要自己的搜索，
 /// 且其内容刻意不被全局设置搜索索引（见 <c>AboutSection</c> 的隔离契约）。
@@ -63,13 +65,10 @@ internal static class SettingsSectionCatalog
     /// 本轮只把页壳换成 <see cref="SettingsPageHost"/>，所以目录项**没有分区**。
     /// 页面仍由固定页壳承载（见 <see cref="SettingsPageHost"/> 第二个构造函数）：
     /// 卡片列表自带固定工具栏与内层 <c>CardScroll</c>，不能套页级滚动。
-    /// 图标统一走 <see cref="Icons"/>：左栏导航、<c>TabItem.Tag</c> 与本表三处必须是同一码位，
-    /// 改一处就要三处同改（C22 去重时正是靠这条对应关系找回重复的）。
+    /// A6-02：导航标题与图标只归 XAML（左栏 ListBoxItem + TabItem.Tag），本表不再登记副本，
+    /// 因此新增 / 改名页面不会被两处各写一份的字符串带偏。
     /// </summary>
-    static SettingsPageDefinition CreateContentPage() => new(
-        ContentPageId,
-        "内容",
-        Icons.TabContent);
+    static SettingsPageDefinition CreateContentPage() => new(ContentPageId);
 
     /// <summary>
     /// 外观页：Markdown 在文字之后独立成区，Order 之间留出插槽。
@@ -78,8 +77,6 @@ internal static class SettingsSectionCatalog
     /// </summary>
     static SettingsPageDefinition CreateAppearancePage() => new(
         AppearancePageId,
-        "外观",
-        Icons.TabAppearance,
         _ => new AppearanceThemeSection(),
         _ => new AppearancePaletteSection(),
         _ => new AppearanceCardsSection(),
@@ -94,19 +91,14 @@ internal static class SettingsSectionCatalog
         _ => new AppearanceAdvancedSection());
 
     /// <summary>
-    /// 动效用波形图标：它和「行为」同属调节类页面，旧版共用滑杆图标，并排放在导航里无法区分。
-    /// 波形表达运动 / 过渡，滑杆留给行为页。
+    /// 动效独立成页（导航里的波形图标归 XAML 的 TabItem.Tag，见 A6-02）。
     /// </summary>
     static SettingsPageDefinition CreateMotionPage() => new(
         MotionPageId,
-        "动效",
-        Icons.TabMotion,
         _ => new AppearanceMotionSection());
 
     static SettingsPageDefinition CreateBehaviorPage() => new(
         BehaviorPageId,
-        "行为",
-        Icons.TabBehavior,
         // 顺序与迁移前 XAML 一致；Order 留出 10 的间隔，将来插分区不必重排全部数字。
         // J2 C12 返工：关于已提升为独立顶层页（见 CreateAboutPage），这里不再注册，避免同一分区出现两次。
         _ => new BehaviorWindowSection(),
@@ -121,8 +113,6 @@ internal static class SettingsSectionCatalog
     /// </summary>
     static SettingsPageDefinition CreateDataPage() => new(
         DataPageId,
-        "数据源",
-        Icons.TabDataSource,
         _ => new DataRefreshSection(),
         _ => new DataDevicesSection(),
         _ => new DataGpuSection(),
@@ -141,8 +131,6 @@ internal static class SettingsSectionCatalog
     /// </summary>
     static SettingsPageDefinition CreateHotkeysPage() => new(
         HotkeysPageId,
-        "热键",
-        Icons.TabHotkey,
         _ => new HotkeysGlobalSection(),
         _ => new HotkeysCardsSection());
 
@@ -153,7 +141,5 @@ internal static class SettingsSectionCatalog
     /// </summary>
     static SettingsPageDefinition CreateAboutPage() => new(
         AboutPageId,
-        "关于",
-        Icons.TabAbout,
         _ => new AboutSection());
 }

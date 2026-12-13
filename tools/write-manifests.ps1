@@ -1,4 +1,4 @@
-﻿param(
+param(
     [Parameter(Mandatory=$true)][string]$Version,
     [Parameter(Mandatory=$true)][string]$Source,
     [Parameter(Mandatory=$true)][string]$Dest
@@ -31,5 +31,19 @@ Get-ChildItem -Path $Source -Directory | ForEach-Object {
     $json = $data | ConvertTo-Json -Depth 8
     Set-Content -Path (Join-Path $targetDir 'manifest.json') -Value $json -Encoding UTF8
     $count++
+}
+# A2-12：BundledCardPluginFile 仍是逐卡手写的 id→dll 映射，漏一条的后果是“卡片静默不被发布”
+# （构建成功、运行时才发现缺卡）。这里用 manifest 里的 assembly 反查 DLL，把漏配变成构建失败。
+$missing = @()
+Get-ChildItem -Path $Source -Directory | ForEach-Object {
+    $manifest = Join-Path $_.FullName 'manifest.json'
+    if (-not (Test-Path $manifest)) { return }
+    $data = Get-Content $manifest -Raw -Encoding UTF8 | ConvertFrom-Json
+    # manifest 的 assembly 字段自带扩展名（MirrorpondHUD.Cards.Chat.dll），不要再拼一次。
+    $dll = Join-Path (Join-Path $Dest $data.id) $data.assembly
+    if (-not (Test-Path $dll)) { $missing += ($data.id + ' -> ' + $dll) }
+}
+if ($missing.Count -gt 0) {
+    throw ("插件 DLL 未复制到输出目录（检查 MirrorpondHUD.csproj 的 BundledCardPluginFile）：`n  " + ($missing -join "`n  "))
 }
 Write-Host "[OK] generated $count card manifest(s) version=$Version"

@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.Globalization;
 using System.Windows;
 using System.Windows.Media;
@@ -622,20 +621,6 @@ public sealed class TextCanvas : FrameworkElement
         return available;
     }
 
-    /// <summary>2.45.4：裁剪日志 30s 节流（只影响日志，不影响绘制）。</summary>
-    static bool ShouldLogClip(ref long lastTicks)
-    {
-        long now = Stopwatch.GetTimestamp();
-        if (lastTicks != 0
-            && Stopwatch.GetElapsedTime(lastTicks, now).TotalMilliseconds < 30000)
-        {
-            return false;
-        }
-
-        lastTicks = now;
-        return true;
-    }
-
     /// <summary>
     /// 2.46.3：「窗口比文本窄」是否已经落定（同一组窗口宽 / 文本宽连续出现两次）。
     /// 只用于避开 SizeToContent「先渲染、后布局」那一帧的误裁，不做其它判断。
@@ -832,12 +817,12 @@ public sealed class TextCanvas : FrameworkElement
     /// <summary>
     /// 2.45.4：裁剪必须可见（AGENTS §5）。宽度裁剪是合法降级（设置固定宽度 / 超出工作区），
     /// 画省略号并把具体数值写进日志；高度裁剪说明"测量与绘制不同源"，是缺陷线索。
-    /// 两者都按 30s 手动节流：正常刷新不会刷屏，但长时间坏着仍能留下证据。
+    /// 两者都按 30s 节流（<see cref="UiLogGate"/>）：正常刷新不会刷屏，但长时间坏着仍能留下证据。
     /// </summary>
-    long _clipWidthLogTicks;
-    long _clipHeightLogTicks;
+    static readonly UiLogGate _clipWidthLog = new(30000);
+    static readonly UiLogGate _clipHeightLog = new(30000);
     /// <summary>2.46.3：窗口比文本窄的日志节流。</summary>
-    long _clipWindowLogTicks;
+    static readonly UiLogGate _clipWindowLog = new(30000);
     /// <summary>2.46.3：上一次「窗口比文本窄」观察到的窗口宽 / 文本宽（NaN = 还没观察过）。</summary>
     double _settledWidth = double.NaN;
     double _settledText = double.NaN;
@@ -1362,7 +1347,7 @@ public sealed class TextCanvas : FrameworkElement
         bool windowOverflow = OverflowsWindow(layout.Width, RenderSize.Width);
         if (windowOverflow && IsSettledOverflow(RenderSize.Width, layout.Width))
         {
-            if (ShouldLogClip(ref _clipWindowLogTicks))
+            if (_clipWindowLog.TryPass())
             {
                 Log.Warn($"窗口宽 {RenderSize.Width:0.#} DIP 小于文本宽 {layout.Width:0.#} DIP，"
                     + "超出部分会被卡片轮廓裁掉（已按省略号裁剪）");
@@ -1394,7 +1379,7 @@ public sealed class TextCanvas : FrameworkElement
         // 否则用户只看到少行、日志里没有任何线索。这里不偷偷改尺寸，只报出具体数值。
         if (blockHeight > ActualHeight + 0.5)
         {
-            if (ShouldLogClip(ref _clipHeightLogTicks))
+            if (_clipHeightLog.TryPass())
             {
                 Log.Warn($"文本块高 {blockHeight:0.#} DIP 超过画布高 {ActualHeight:0.#} DIP"
                     + $"（{built.Count} 行 × 行高 {lineHeight:0.#}），底部行会被裁掉");
@@ -1403,7 +1388,7 @@ public sealed class TextCanvas : FrameworkElement
 
         if (clipped)
         {
-            if (ShouldLogClip(ref _clipWidthLogTicks))
+            if (_clipWidthLog.TryPass())
             {
                 Log.Warn($"文本宽 {layout.Width:0.#} DIP 超过可用宽 {available:0.#} DIP"
                     + $"（固定宽度 {_fixedWidth:0.#} / 工作区上限 {_maxTextWidth:0.#}），已按省略号裁剪");

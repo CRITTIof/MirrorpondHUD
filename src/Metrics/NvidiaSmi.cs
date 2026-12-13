@@ -13,7 +13,8 @@ internal sealed class NvidiaSmi
 {
     static readonly string[] QueryArgs =
     {
-        "--query-gpu=name,utilization.gpu,memory.used,memory.total,temperature.gpu,power.draw",
+        // A4-04：带上 index，用它而不是「第几行」选卡；name 紧随其后，便于日志核对。
+        "--query-gpu=index,name,utilization.gpu,memory.used,memory.total,temperature.gpu,power.draw",
         "--format=csv,noheader,nounits"
     };
 
@@ -129,31 +130,67 @@ internal sealed class NvidiaSmi
     {
         if (string.IsNullOrWhiteSpace(text)) return null;
 
-        // P-18：按 GpuIndex 选择对应的 nvidia-smi 行；越界时回落第一行并告警一次。
-        string[] lines = text.Split('\n');
-        int index = _gpuIndex;
-        if (index < 0 || index >= lines.Length)
+        // A4-04：按 nvidia-smi 返回的 index 列选卡，不再把「第几行」当卡号。行号会被
+        // CUDA_VISIBLE_DEVICES / MIG / 驱动重排改变，而设置页的 GPU 序号基于 LUID，是另一套枚举；
+        // 静默取错行会让用户看到另一张卡的温度 / 功耗，比没有数据更糟。
+        var rows = new List<(int Index, string[] Parts)>();
+        foreach (string raw in text.Split('\n'))
         {
-            if (index >= 0 && !_indexWarned)
+            string line = raw.Trim();
+            if (line.Length == 0) continue;     // A4-08：末尾换行不再多算一张卡
+
+            string[] parts = line.Split(',');
+            if (parts.Length < 3) continue;
+            if (!int.TryParse(parts[0].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int gpuIndex))
             {
-                _indexWarned = true;
-                Log.Warn($"nvidia-smi 没有第 {index} 张卡（实际 {lines.Length} 行），已回落第一张");
+                // index 解析不了 => 输出格式与 QueryArgs 不匹配，整份数据都不可信。
+                Log.Warn($"nvidia-smi 输出缺少可解析的 index 列，已忽略本轮数据: {ClipText(line, 80)}");
+                return null;
             }
-            index = 0;
+            rows.Add((gpuIndex, parts));
         }
 
-        string line = lines[index].Trim().Trim('\r');
-        if (line.Length == 0) return null;
+        if (rows.Count == 0) return null;
 
-        string[] parts = line.Split(',');
-        if (parts.Length < 3) return null;
+        // 序号连续性校验：正常情况下 index 是 0..N-1 连续。跳号 / 乱序通常意味着可见集合被
+        // CUDA_VISIBLE_DEVICES / MIG 改过，此时「设置页第 i 项」与「nvidia-smi index i」不是
+        // 同一张卡，必须留 Warn，而不是假设两边天然对齐。
+        bool sequential = true;
+        for (int i = 0; i < rows.Count; i++)
+        {
+            if (rows[i].Index == i) continue;
+            sequential = false;
+            break;
+        }
+        if (!sequential && !_indexWarned)
+        {
+            _indexWarned = true;
+            Log.Warn($"nvidia-smi 的 GPU index 不是 0..N-1 连续（实际 {string.Join(",", rows.ConvertAll(r => r.Index.ToString(CultureInfo.InvariantCulture)).ToArray())}），设置页的 GPU 序号与 nvidia-smi 可能不是同一张卡");
+        }
 
-        var sample = new NvidiaSample { Available = true, Name = parts[0].Trim() };
-        if (parts.Length > 1) sample.Utilization = Num(parts[1]);
-        if (parts.Length > 2) sample.VramUsedMb = Num(parts[2]);
-        if (parts.Length > 3) sample.VramTotalMb = Num(parts[3]);
-        if (parts.Length > 4) sample.TempC = Num(parts[4]);
-        if (parts.Length > 5) sample.PowerW = Num(parts[5]);
+        int wanted = _gpuIndex;
+        int rowIndex = 0;
+        if (wanted >= 0)
+        {
+            rowIndex = rows.FindIndex(r => r.Index == wanted);
+            if (rowIndex < 0)
+            {
+                rowIndex = 0;
+                if (!_indexWarned)
+                {
+                    _indexWarned = true;
+                    Log.Warn($"nvidia-smi 没有 index={wanted} 的卡（实际 {rows.Count} 张），已回落第一张");
+                }
+            }
+        }
+
+        string[] p = rows[rowIndex].Parts;
+        var sample = new NvidiaSample { Available = true, Name = p[1].Trim() };
+        if (p.Length > 2) sample.Utilization = Num(p[2]);
+        if (p.Length > 3) sample.VramUsedMb = Num(p[3]);
+        if (p.Length > 4) sample.VramTotalMb = Num(p[4]);
+        if (p.Length > 5) sample.TempC = Num(p[5]);
+        if (p.Length > 6) sample.PowerW = Num(p[6]);
         return sample;
     }
 

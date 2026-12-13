@@ -113,6 +113,8 @@ public partial class ChatCardSettingsView : UserControl, INotifyPropertyChanged,
         get
         {
             if (_chat.ApiKeyUnreadable) return "已存的 Key 解不开（换过用户 / 机器？），请重新填写";
+            // A5-06：明文 Key 与账号卡口径对齐——不当成「已正常填写」，明确说清没加密。
+            if (_chat.ApiKeyPlaintext) return "已填写 API Key（未加密存储），重新输入即可加密保存";
             if (_chat.ApiKey.Length > 0) return ChatSettings.KeyPlaceholder;
             return "还没填写（本地服务可以留空）";
         }

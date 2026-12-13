@@ -244,7 +244,7 @@ public sealed class CardMediaView : Grid, IDisposable
         _padX = Math.Max(12, (style is null ? 14 : style.Padding) * 1.1);
         _padY = Math.Max(10, (style is null ? 14 : style.Padding) * 0.85);
 
-        Color foreground = ParseColor(style is null ? null : style.Foreground);
+        Color foreground = CardPalette.TryColor(style is null ? null : style.Foreground, CardPalette.FallbackForeground);
         if (foreground != _foreground) _foreground = foreground;
 
         _header.ApplyStyle(style, _cornerRadius);
@@ -269,14 +269,6 @@ public sealed class CardMediaView : Grid, IDisposable
 
         UpdateStatus();
         ApplySize();
-    }
-
-    static Color ParseColor(string text)
-    {
-        Color fallback = CardPalette.FallbackForeground;
-        return ColorCode.TryParse(text, out var a, out var r, out var g, out var b)
-            ? Color.FromArgb(a, r, g, b)
-            : fallback;
     }
 
     /// <summary>M6：卡片模块注入面包屑与系统页脚；标题由 CardHeader 自己排版。</summary>

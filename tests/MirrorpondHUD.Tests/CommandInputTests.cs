@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Reflection;
 using System.Windows.Controls;
 using System.Windows;
@@ -44,11 +46,12 @@ public sealed class CommandInputTests
         var config = new CardSettings { Kind = "command" };
         var editor = (Panel)assembly.GetType("MirrorpondHUD.Cards.CommandCardEditor", true)
             .GetMethod("Create").Invoke(null, new object[] { config, (Action)(() => { }) });
-        CardToggle toggle = null;
-        foreach (UIElement child in editor.Children)
-            if (child is CardFormRow row)
-                foreach (UIElement content in row.Children)
-                    if (content is CardToggle found) toggle = found;
+        // A3-03 之后编辑器的行由 CardSettingsForm 统一构建（行不再直接挂在根面板上），
+        // 所以这里按视觉树递归找「输入法」那一行的开关，而不是假设层级。
+        CardToggle toggle = Descendants(editor).OfType<CardFormRow>()
+            .Where(row => row.Label == "输入法")
+            .SelectMany(row => Descendants(row).OfType<CardToggle>())
+            .FirstOrDefault();
         Assert.NotNull(toggle);
         Assert.False(toggle.IsChecked == true);
         Assert.Equal(DependencyProperty.UnsetValue, toggle.ReadLocalValue(Control.ForegroundProperty));
@@ -57,4 +60,12 @@ public sealed class CommandInputTests
             .GetMethod("CommandOf").Invoke(null, new object[] { config });
         Assert.True((bool)field.GetValue(saved));
     });
+
+    static IEnumerable<DependencyObject> Descendants(DependencyObject root)
+    {
+        yield return root;
+        foreach (object child in LogicalTreeHelper.GetChildren(root))
+            if (child is DependencyObject dependency)
+                foreach (DependencyObject nested in Descendants(dependency)) yield return nested;
+    }
 }

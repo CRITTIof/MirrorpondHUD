@@ -1,7 +1,8 @@
 # 运行时扩展卡片（`plugins/cards/*.dll`）
 
-> 状态：2.16.0 把内置卡片也变成插件：6 张内置卡全部拆成独立 DLL（`src/Plugins/*`，manifest id `builtin.*`），
-> 宿主不再内置任何 `ICardModule`（启动日志：内置 0 / 运行时插件 6），只保留加载器 / 注册表 / 契约 / 共享控件；
+> 状态：2.16.0 把内置卡片也变成插件：**截至当前 9 张**内置卡全部拆成独立 DLL（`src/Plugins/*`，manifest id `builtin.*`）——
+> Account / AudioVisualizer / Chat / Command / Data / DropStation / InfoText / Lyrics / Media；宿主不再内置任何 `ICardModule`
+> （启动日志：内置 0 / 运行时插件 N，N 按实际加载成功的 manifest 计数，不写死），只保留加载器 / 注册表 / 契约 / 共享控件；
 > 新增 `ICardShellService` / `ICardEditorCommit` / `ICardScreenshotProvider` / `ICardPresetSource` /
 > `ICardRuntimeSettingsMerge` / `ICardSelfTest` 宿主服务契约，`ICardHost` 增加 `SaveSettings()` / `Shell`；
 > 媒体控件迁入 UiKit（`CardMediaView` / `MediaSettings`）；插件 API 仍为 2。
@@ -13,7 +14,7 @@
 > 运行时替换注册表、`PluginDevReloader` 已全部删除。
 > 已实现（方案 B，2.14.1–2.16.0）：独立 `MirrorpondHUD.Contracts` 契约程序集与 `MirrorpondHUD.UiKit` 共享控件程序集；
 > 插件只引用 Contracts（可选 UiKit）、不引用宿主；插件 ALC 对宿主 / Contracts / UiKit 都走默认 ALC；插件 API=2；
-> 2.14.7 起旧 Kind 别名与旧 SchemaVersion 链式迁移已删除（旧配置不再兼容；仅保留 2.24.0 的 v6→v7 一次性迁移）；2.14.8 起内置卡专用 DTO / DPAPI /
+> 2.14.7 起旧 Kind 别名与旧 SchemaVersion 链式迁移已删除（旧配置不再兼容；仅保留 2.24.0 的 v6→v8 与 2.52 的 v7→v8 两条一次性迁移，当前 `SchemaVersion=8`）；2.14.8 起内置卡专用 DTO / DPAPI /
 > 默认内容迁回宿主；2.16.0 起内置卡片本身就是插件，宿主只做加载与通用服务。
 > 未实现：签名 / 哈希 / 白名单；安全沙箱；插件市场 / 自动更新；插件 API 版本迁移 UI。
 > 运行期不提供任何热插拔 / 卸载按钮。
@@ -62,7 +63,7 @@
 | 卡片设置在 `Extras` 里按模块类型绑定 | `src/Core/Settings.cs:721-756`、`Json.BindNode<T>` | 插件类型不在时无法绑定；原始 JSON 必须原样保留，不能丢 |
 | 状态目录是 `<settings.json 所在目录>/cards/<cardId>` | `src/Core/CardStateStore.cs:18-25` | 与 README 里的 `cards/*.dll` 命名冲突；插件目录应另起 `plugins/` |
 | 添加卡片菜单直接遍历静态 `CardRegistry.Modules` | `src/Ui/SettingsWindow.xaml.cs:680-730` | 需要“加载失败 / 不兼容”的列表项与原因，而不是静默消失 |
-| 富内容契约直接出现 `FrameworkElement` | `src/Cards/RichCard.cs:12-53` | 契约程序集必须面向 WPF（`net8.0-windows` + `UseWPF`），插件必须能在 UI/STA 线程创建控件 |
+| 富内容契约直接出现 `FrameworkElement` | `src/Cards/RichCard.cs:12-53` | 契约程序集必须面向 WPF（`net8.0-windows10.0.19041.0` + `UseWPF`），插件必须能在 UI/STA 线程创建控件 |
 | 契约与实现没有 ApiVersion | `src/Cards/CardModule.cs` 全文 | 二进制不兼容时只能靠程序集版本 / 类型加载失败来发现 |
 | README 曾写“运行期插件暂未实现”（v2.12.2 调研基线时） | `README.md:281`、`README.md:416` | 本文是补这缺口的前置调研；2.14.0 已同步 README，2.14.1–2.14.3 再补契约程序集 / 类型转发说明 |
 
@@ -119,7 +120,7 @@
 #### 方案 B：独立 `MirrorpondHUD.Contracts` + `MirrorpondHUD.UiKit`（2.16.0 已完成内置卡插件化）
 
 **状态：2.14.8 已完成 Contracts + UiKit 程序集拆分与契约瘦身；兼容层已在 2.14.4（类型转发）与
-2.14.7（旧 Kind / 旧 Schema 迁移）移除。2.16.0 起 6 张内置卡都是这套契约上的普通 DLL 插件，宿主不再内置
+2.14.7（旧 Kind / 旧 Schema 迁移）移除。2.16.0 起 9 张内置卡都是这套契约上的普通 DLL 插件，宿主不再内置
 任何 `ICardModule`；新增宿主服务契约（`CardHostServices.cs`）与 UiKit 媒体控件，插件 API 仍为 2（加法）。**
 
 已迁到 Contracts 的内容（命名空间保持不变，减少源码改动）：
@@ -150,10 +151,8 @@ Contracts（示例不需要 UiKit）。示例见 `samples/RuntimeCardExample`。
 的旧插件不兼容，`apiVersion=1` 的旧 manifest 被拒绝（日志「卡片插件 API 版本不兼容: … api=1（宿主支持 2）」）；
 插件程序集若仍引用宿主 `MirrorpondHUD`，2.14.6 起在加载时直接拒绝（日志「卡片插件引用了宿主程序集，已拒绝…」）。
 旧配置：2.14.7 删除旧 Kind 别名（`metrics` / `clock` / `keys` / `text` 不再转成 `infotext`），0–5 的旧 SchemaVersion
-链路不再迁移、按损坏备份并使用默认设置。**2.24.0 的 Schema 7 是唯一例外**：提供 v6→v7 一次性迁移——玻璃模糊
-字段合并为 `BlurRadius` / `BlurFps`、`GlassMode` 的 `Dwm` 更名 `DesktopFeed`、`Extras.chat.Mode` 的
-`continuous` / `poll` / `polling` 改写为 `Context`；迁移成功后写回 Schema 7。2.24.0 起 `ChatSettings.Mode`
-只接受 `Single` / `Context`，不再保留历史别名。插件 ALC 对宿主 / Contracts / UiKit 三个程序集都返回 `null`，
+链路不再迁移、按损坏备份并使用默认设置。**保留两条一次性迁移（当前 `SchemaVersion=8`）**：2.24.0 的 **v6→v8**——玻璃模糊字段合并为 `BlurRadius` / `BlurFps`、`GlassMode` 的 `Dwm` 更名 `DesktopFeed`、`Extras.chat.Mode` 的 `continuous` / `poll` / `polling` 改写为 `Context`、外观包 id 归一；2.52 的 **v7→v8**——只归一外观包 id（`arknights` / `wuling` 保留，其余 → `modern`），视觉字段由启动重放外观包快照写入。
+2.24.0 起 `ChatSettings.Mode` 只接受 `Single` / `Context`，不再保留历史别名。插件 ALC 对宿主 / Contracts / UiKit 三个程序集都返回 `null`，
 由默认 ALC 提供。
 
 **剩余代价**：
@@ -232,7 +231,7 @@ Contracts（示例不需要 UiKit）。示例见 `samples/RuntimeCardExample`。
 - `assembly` 必须是不含路径分隔符 / 非法字符的 `.dll` 裸文件名，且文件必须存在；
 - `entryType` 非空、不含空白；类型必须存在、非抽象 / 接口、实现 `ICardModule`，且有 public 无参构造函数；
 - 模块 `Kind` ≤ 64 字符、只允许字母数字与 `.` `-` `_`；2.16.0 起 loader 不再维护内置 Kind 保留清单
-  （6 张内置卡也是插件；按 id / Kind 区分仅用于日志）；Kind 重复由 `CardRegistry` 启动合并处理
+  （9 张内置卡也是插件；按 id / Kind 区分仅用于日志）；Kind 重复由 `CardRegistry` 启动合并处理
   （告警并丢弃后者）；
 - 同批扫描拒绝重复 `id`、重复 `Kind`、空 `Kind`；失败只影响该插件，不阻止宿主启动。
 
@@ -328,8 +327,8 @@ card.Kind = CardRegistry.ResolveKind(card.Kind);   // 旧行为：未知 → _mo
 4. 如果插件重新出现，原卡片在**重启宿主后**自动恢复（`Extras` 原样还在）；
 5. 2.14.7 起旧 Kind 别名链已删除：`metrics` / `clock` / `keys` / `text` 不再自动转成 `infotext`，这类旧配置会按
    未知 Kind 显示「插件不可用」（`Kind` / `Extras` 不被改写），需要手工改成 `infotext` + 对应 `Preset`；
-   旧 SchemaVersion 链式迁移（0–5）也不再支持，按损坏备份后使用默认设置；2.24.0 的 Schema 7 只保留
-   v6→v7 一次性迁移，更旧版本不参与。
+   旧 SchemaVersion 链式迁移（0–5）也不再支持，按损坏备份后使用默认设置；当前只保留 v6→v8（2.24.0）与
+   v7→v8（2.52）两条一次性迁移，更旧版本不参与。
 
 这一条比 ALC 技术细节更重要：**插件生态最怕的是卸载插件后配置被宿主改写。**
 
@@ -340,8 +339,8 @@ card.Kind = CardRegistry.ResolveKind(card.Kind);   // 旧行为：未知 → _mo
 - **2.14.4 起不再做类型转发**：2.14.1–2.14.3 曾用宿主 `TypeForwardedTo` 兼容旧二进制，2.14.4 删除；
   引用宿主 `MirrorpondHUD.dll` 的旧插件必须重编译（改引 Contracts / UiKit）并把 `apiVersion` 升到 2；
 - **2.14.7 起不再迁移旧配置**：旧 Kind 别名、SettingsMigration 的 0/1/2/3/4/5 分支全部删除；旧配置按损坏处理
-  （备份 `.broken-*` + 默认设置）；2.24.0 例外提供 v6→v7 一次性迁移（合并玻璃模糊字段 / `Dwm`→`DesktopFeed` /
-  Chat 模式别名→`Context`），当前 SchemaVersion=7 与缺版本号的当前格式仍接受；
+  （备份 `.broken-*` + 默认设置）；例外只保留 v6→v8（2.24.0：合并玻璃模糊字段 / `Dwm`→`DesktopFeed` / Chat 模式别名→`Context`）与
+  v7→v8（2.52：外观包 id 归一 + 快照重放）两条一次性迁移，当前 SchemaVersion=8 与缺版本号的当前格式仍接受；
 - 不使用“靠运行时异常猜兼容”；
 - 设置页 / 日志里显示插件版本、宿主版本、拒绝原因。
 
@@ -358,7 +357,7 @@ card.Kind = CardRegistry.ResolveKind(card.Kind);   // 旧行为：未知 → _mo
 
 ### 4.6 UI、线程与 WPF
 
-- 契约含 `FrameworkElement`，插件必须目标 `net8.0-windows` + `UseWPF`；
+- 契约含 `FrameworkElement`，插件必须与宿主同 TargetFramework（`net8.0-windows10.0.19041.0`）+ `UseWPF`；
 - 插件 UI 在宿主 UI 线程创建；插件自己起线程要切回 `Dispatcher`；
 - 主题 / 字号 / 圆角通过公开契约 `StyleSettings` / `ThemeTokens` / `ApplyStyle` 拿；
   插件不要自己读注册表或硬编码颜色；
@@ -413,7 +412,7 @@ card.Kind = CardRegistry.ResolveKind(card.Kind);   // 旧行为：未知 → _mo
 
 ### 4.9 分发与平台
 
-- 插件目标框架必须与宿主一致：`net8.0-windows`、WPF、x64 / ARM64 对应；
+- 插件目标框架必须与宿主一致：`net8.0-windows10.0.19041.0`、WPF、x64 / ARM64 对应；
 - 原生依赖（Shell Icons、媒体库等）按架构分目录，`AssemblyDependencyResolver` 只解决托管依赖，
   原生依赖需要 `LoadUnmanagedDll` / `NativeLibrary.SetDllImportResolver`；
 - 不要启用 trimming / NativeAOT（WPF 与反射契约都不兼容）；
@@ -439,7 +438,7 @@ card.Kind = CardRegistry.ResolveKind(card.Kind);   // 旧行为：未知 → _mo
 截至 2.16.0 的状态：P0 spike 与 P1 契约 / 注册表已在 2.13.6 落地；P1 的「方案 A 还是 B」在 2.14.1 选定 B，
 2.14.1–2.14.5 完成 Contracts / Core→Cards / ThemeTokens / UiKit 拆分，2.14.6 拒绝插件引用宿主，
 2.14.7 删除旧 Kind / 旧 Schema 迁移，2.14.8 完成 Contracts 瘦身（内置卡 DTO / DPAPI / 默认内容回宿主），
-2.16.0 把 6 张内置卡拆成独立 DLL 插件并新增宿主服务契约；
+2.16.0 把当时的 6 张内置卡拆成独立 DLL 插件并新增宿主服务契约（现已 9 张）；
 P2 的未知 Kind 保留、占位卡、shadow copy、加载报告已在 2.14.0 落地（设置页暂只显示「插件不可用」，
 不展示插件状态 / 拒绝原因）。
 P3 未做：签名 / 哈希 / 白名单、x64 之外的平台验证。P4 热重载已在 2.20.0 删除；
@@ -542,8 +541,8 @@ P5 未做。显式引用 UiKit 的临时插件加载验证通过（未固化为�
 2.16.0 已按「可信插件 + 重启生效 + Contracts / UiKit 双程序集」把运行时扩展卡片做成生产路径：
 2.14.1–2.14.3 拆出 `MirrorpondHUD.Contracts` 并迁移 ThemeTokens，2.14.4 删除旧插件类型转发、插件 API 升到 2，
 2.14.5 拆出 `MirrorpondHUD.UiKit`，2.14.6 拒绝仍引用宿主的插件，2.14.7 删除旧 Kind / 旧 Schema 迁移（旧配置不再兼容），
-2.14.8 把内置卡 DTO / DPAPI / 默认内容迁回宿主、让 Contracts 只保留通用契约，2.16.0 把 6 张内置卡全部拆成 DLL 插件、
-新增宿主服务契约与 UiKit 媒体控件（宿主内置 0 / 运行时插件 6，插件 API 仍为 2）；
+2.14.8 把内置卡 DTO / DPAPI / 默认内容迁回宿主、让 Contracts 只保留通用契约，2.16.0 把当时 6 张内置卡全部拆成 DLL 插件、
+新增宿主服务契约与 UiKit 媒体控件（宿主内置 0 / 运行时插件 6；现已 9 张，插件 API 仍为 2）；
 影子复制、占位卡、manifest / Kind 校验与加载报告让坏插件只影响自己；**不提供热插拔 / 热重载**，
 替换插件后重启宿主。沙箱、签名 / 白名单仍未做，Contracts 仍含 Settings / ThemeTokens 等通用类型。
 `AssemblyLoadContext` 只解决加载与依赖隔离，不解决沙箱、卸载和契约演进。

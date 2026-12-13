@@ -220,17 +220,26 @@ public static class AppearanceBaseline
         style.Endfield = CloneEndfield(cards.Endfield);
     }
 
-    static EndfieldStyleSettings CloneEndfield(EndfieldStyleSettings chrome) => new()
+    /// <summary>
+    /// Endfield 七开关 + 页脚模板的克隆（A6-04）：与 <see cref="CloneStyle"/> 走同一条 JSON 往返，
+    /// 不再逐字段手写拷贝——新增 Endfield 字段只改契约，不需要回来补这第二份清单。
+    ///
+    /// 取舍：JSON 往返只搬 public 实例字段，结果与手写拷贝逐字段一致，但不会做归一化
+    /// （<see cref="EndfieldStyleSettings.Normalize"/> 只属于配置加载 / 保存路径；克隆若顺手
+    /// trim 页脚模板，会把调用方刚写进去的临时值静默改掉）。唯一需要兜底的是 FooterText：
+    /// 反序列化出 null 时下游按「空 = 默认模板」处理，这里补成 ""。
+    /// 入参为 null 时返回契约默认值（与 <c>new EndfieldStyleSettings()</c> 一致），
+    /// 旧手写版本对 null 给的是「全关」组合，那只是当年逐字段补默认值的副作用，不是语义。
+    /// </summary>
+    static EndfieldStyleSettings CloneEndfield(EndfieldStyleSettings chrome)
     {
-        Shadow = chrome?.Shadow ?? true,
-        SelectionBar = chrome?.SelectionBar ?? false,
-        Buttons = chrome?.Buttons ?? true,
-        SegmentProgress = chrome?.SegmentProgress ?? false,
-        Meta = chrome?.Meta ?? false,
-        CornerBrackets = chrome?.CornerBrackets ?? false,
-        CutCorners = chrome?.CutCorners ?? false,
-        FooterText = chrome?.FooterText ?? ""
-    };
+        if (chrome is null) return new EndfieldStyleSettings();
+
+        EndfieldStyleSettings copy = Json.Deserialize<EndfieldStyleSettings>(Json.Serialize(chrome));
+        if (copy is null) return new EndfieldStyleSettings();
+        copy.FooterText ??= "";
+        return copy;
+    }
 
     static FieldInfo FindField(object target, string name) =>
         target?.GetType().GetField(name, BindingFlags.Public | BindingFlags.Instance);

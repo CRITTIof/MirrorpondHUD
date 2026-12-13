@@ -15,21 +15,24 @@ namespace MirrorpondHUD.Cards;
 /// 以前这 8 个属性住在 <c>CardEditor</c>、面板住在 <c>SettingsWindow.xaml</c>，
 /// 新增一种带设置的卡片就要同时改那两个大文件；现在布局与读写都在模块里，
 /// 宿主只提供一个 <see cref="ContentControl"/> 来摆这块内容。
+///
+/// A3-03：设置行统一走 UiKit 的 <see cref="CardSettingsForm"/>（AddRow / AddSelect / AddToggle），
+/// 不再在本文件里自造 Row / Title / Hint 与 88px 标签列 —— 那套几何和其余卡片的两套表单对不上，
+/// 标签列宽由档位（CardDefault = 118）统一给出。
 /// </summary>
 internal static class CommandCardEditor
 {
-    const double LabelWidth = 88;
-
     public static FrameworkElement Create(CardSettings config, Action onChanged)
     {
         CommandSettings command = CommandCard.CommandOf(config);
         var notifier = new CardEditorNotifier(onChanged);
         var pending = new List<Action>();
-        var root = new CommandEditorPanel(pending);
+
+        var form = new CardSettingsForm();
+        var root = new CommandEditorPanel(form, pending);
 
         var preview = new TextBlock
         {
-            Margin = new Thickness(8, 0, 0, 0),
             FontFamily = new FontFamily("Consolas, Microsoft YaHei UI"),
             FontSize = 12,
             Foreground = ResourceBrush("TextSecondary", Brushes.Gray),
@@ -44,24 +47,20 @@ internal static class CommandCardEditor
             notifier.MarkChanged();
         };
 
-        root.Children.Add(Title("命令行工具"));
+        form.AddDescription("命令行工具");
 
         // ---------- 工具 ----------
-        var shell = new ComboBox { Width = 260, HorizontalAlignment = HorizontalAlignment.Left };
         string[] shellLabels = { "命令提示符（CMD）", "Windows PowerShell（PWSH）", "PowerShell 7（PWSH7）", "自定义" };
-        foreach (string label in shellLabels) shell.Items.Add(label);
-        shell.SelectedIndex = ShellIndex(command.Shell);
+        CardSelect shell = form.AddSelect("工具", shellLabels, shellLabels[ShellIndex(command.Shell)]);
 
-        var customShell = new TextBox
-        {
-            Text = command.CustomShell ?? "",
-            IsEnabled = Settings.NormalizeShell(command.Shell) == "custom",
-            ToolTip = "用 {cmd} 代表输入的命令，例如 pwsh.exe -NoProfile -Command {cmd}"
-        };
+        TextBox customShell = form.AddText("自定义命令", command.CustomShell ?? "");
+        customShell.IsEnabled = Settings.NormalizeShell(command.Shell) == "custom";
+        customShell.ToolTip = "用 {cmd} 代表输入的命令，例如 pwsh.exe -NoProfile -Command {cmd}";
 
-        shell.SelectionChanged += (s, e) =>
+        // 事件与提交时机与迁移前一致：只换行容器，不换控件类型，也不改落盘字段。
+        shell.SelectionChanged += label =>
         {
-            command.Shell = ShellFromIndex(shell.SelectedIndex);
+            command.Shell = ShellFromIndex(Array.IndexOf(shellLabels, label));
             customShell.IsEnabled = Settings.NormalizeShell(command.Shell) == "custom";
             commit();
         };
@@ -72,74 +71,29 @@ internal static class CommandCardEditor
             commit();
         };
 
-        root.Children.Add(Row("工具", shell));
-        root.Children.Add(Row("自定义命令", customShell));
-
         // ---------- 工作目录 ----------
-        var workDir = new TextBox
+        // A3-10：路径行统一用 UiKit 的 CardPathRow —— 对话框、初始目录、取消静默、
+        // 异常 Warn 保留原值都在控件里，本文件不再手拼 TextBox + 两列 Grid + FolderBrowserDialog。
+        var workDir = new CardPathRow(null, CardPathTarget.Folder, null, withReset: true)
         {
-            Text = command.WorkingDirectory ?? "",
-            ToolTip = "留空 = 用户主目录"
+            DialogTitle = "选择这张命令行卡片的工作目录",
         };
-
-        var pickDir = new Button { Content = "选择…" };
-        var clearDir = new Button { Content = "默认", Margin = new Thickness(6, 0, 0, 0) };
-
-        var dirRow = new Grid();
-        dirRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        dirRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-
-        var dirButtons = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(8, 0, 0, 0) };
-        dirButtons.Children.Add(pickDir);
-        dirButtons.Children.Add(clearDir);
-
-        Grid.SetColumn(dirButtons, 1);
-        dirRow.Children.Add(workDir);
-        dirRow.Children.Add(dirButtons);
-
-        workDir.TextChanged += (s, e) =>
+        workDir.InnerTextBox.ToolTip = "留空 = 用户主目录";
+        workDir.Path = command.WorkingDirectory ?? "";
+        workDir.PathChanged += value =>
         {
-            command.WorkingDirectory = workDir.Text ?? "";
+            command.WorkingDirectory = value ?? "";
             commit();
         };
+        form.AddRow("工作目录", workDir);
 
-        pickDir.Click += (s, e) =>
-        {
-            try
-            {
-                using (var dialog = new System.Windows.Forms.FolderBrowserDialog())
-                {
-                    dialog.Description = "选择这张命令行卡片的工作目录";
-                    dialog.ShowNewFolderButton = true;
-
-                    string current = (command.WorkingDirectory ?? "").Trim();
-                    if (current.Length > 0 && System.IO.Directory.Exists(current))
-                        dialog.SelectedPath = current;
-
-                    if (dialog.ShowDialog() == System.Windows.Forms.DialogResult.OK)
-                        workDir.Text = dialog.SelectedPath;
-                }
-            }
-            catch (Exception ex)
-            {
-                Log.Warn($"选择卡片工作目录失败: {ex.Message}");
-            }
-        };
-
-        clearDir.Click += (s, e) => workDir.Text = "";
-
-        root.Children.Add(Row("工作目录", dirRow));
-
-        var disableIme = new CardToggle("禁用中文输入法") { IsChecked = command.DisableIme };
-        var imeRow = new CardFormRow("输入法", disableIme,
-            new SettingsFormProfile { LabelWidth = LabelWidth, UseHostStyles = true });
+        CardToggle disableIme = form.AddToggle("输入法", command.DisableIme);
         // 设置页的字体与前景交给动态资源，避免卡片配色盖住当前明暗主题。
         disableIme.ClearValue(Control.ForegroundProperty);
         disableIme.ClearValue(Control.FontFamilyProperty);
         disableIme.ClearValue(Control.FontSizeProperty);
         disableIme.Checked += (s, e) => { command.DisableIme = true; commit(); };
         disableIme.Unchecked += (s, e) => { command.DisableIme = false; commit(); };
-        root.Children.Add(imeRow);
 
         // ---------- 返回内容上限 ----------
         var maxLines = NumberBox(command.MaxLines.ToString("0"), 60,
@@ -161,35 +115,39 @@ internal static class CommandCardEditor
         limits.Children.Add(timeout);
         limits.Children.Add(new TextBlock { Text = "秒", VerticalAlignment = VerticalAlignment.Center });
 
-        root.Children.Add(Row("返回内容", limits));
+        form.AddRow("返回内容", limits);
 
         // ---------- 提示符预览 ----------
-        var promptRow = new StackPanel { Orientation = Orientation.Horizontal };
-        promptRow.Children.Add(Hint("提示符", new Thickness(0)));
-        promptRow.Children.Add(preview);
-        root.Children.Add(promptRow);
+        form.AddRow("提示符", preview);
 
         preview.Text = PromptOf(command);
         return root;
     }
 
     /// <summary>
-    /// P-25：设置区块根元素顺带实现 <see cref="ICardEditorCommit"/>。
-    /// 纯代码构建的 StackPanel 没有 XAML 基类限制，可以直接把“提交数字框草稿”暴露给宿主。
+    /// 设置区块根元素：宿主对 <c>CreateEditor</c> 的根元素有两个要求 ——
+    /// <see cref="ICardEditorCommit"/>（P-25：保存前补提交数字框草稿）与 <see cref="ICardFormControl"/>
+    /// （换肤时统一套样式，返回 false 会让设置窗整块重建、丢掉输入焦点）。
+    /// <see cref="CardSettingsForm"/> 是 sealed 且只管布局，所以外面包一层只做转发的堆栈面板。
     /// </summary>
-    sealed class CommandEditorPanel : StackPanel, ICardEditorCommit
+    sealed class CommandEditorPanel : StackPanel, ICardEditorCommit, ICardFormControl
     {
+        readonly CardSettingsForm _form;
         readonly List<Action> _pending;
 
-        public CommandEditorPanel(List<Action> pending)
+        public CommandEditorPanel(CardSettingsForm form, List<Action> pending)
         {
+            _form = form;
             _pending = pending;
+            Children.Add(form);
         }
 
         public void CommitPendingEdits()
         {
             foreach (Action apply in _pending) apply();
         }
+
+        public void ApplyStyle(StyleSettings style, double cornerRadius) => _form.ApplyStyle(style, cornerRadius);
     }
 
     static string PromptOf(CommandSettings command)
@@ -211,13 +169,22 @@ internal static class CommandCardEditor
 
     static string ShellFromIndex(int index) => index == 1 ? "powershell" : index == 2 ? "pwsh" : index == 3 ? "custom" : "cmd";
 
-    /// <summary>数字框：回车或失焦时提交；填的不是数字就还原成当前值。</summary>
+    /// <summary>数字框：回车或失焦时提交；填的不是数字就还原成当前值（并留一条 Warn，不静默）。</summary>
     static void BindInt(TextBox box, Func<int> get, Action<int> set, List<Action> pending)
     {
         Action apply = () =>
         {
-            if (int.TryParse((box.Text ?? "").Trim(), out var value)) set(value);
-            else box.Text = get().ToString("0");
+            // A3-06：解析口径直接复用 UiKit（CardNumberInput.TryParseNumber：先当前文化、再不变文化），
+            // 插件不再各写一套 int.TryParse。两遍都读不出来时不能静默回落 —— 那正是
+            // 「设置看起来保存了、值却不对」的来源，所以还原成当前值并记一条 Warn。
+            if (CardNumberInput.TryParseNumber(box.Text, out double number))
+            {
+                set((int)Math.Round(number, MidpointRounding.AwayFromZero));
+                return;
+            }
+
+            Log.Warn($"数字框内容不是数字，已还原为 {get():0}: {(box.Text ?? "").Trim()}");
+            box.Text = get().ToString("0");
         };
 
         // P-25：用户打完数字直接点「确定」时数字框可能还没失焦，保存前由宿主统一补提交。
@@ -231,50 +198,10 @@ internal static class CommandCardEditor
     {
         Text = text,
         Width = width,
-        VerticalAlignment = VerticalAlignment.Center,
+        MinHeight = 30,
+        VerticalContentAlignment = VerticalAlignment.Center,
         ToolTip = tooltip
     };
-
-    static Grid Row(string label, UIElement content)
-    {
-        var grid = new Grid { Margin = new Thickness(0, 0, 0, 8) };
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(LabelWidth) });
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-
-        var text = new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center };
-
-        Grid.SetColumn(text, 0);
-        Grid.SetColumn(content, 1);
-        grid.Children.Add(text);
-        grid.Children.Add(content);
-        return grid;
-    }
-
-    static TextBlock Title(string text)
-    {
-        var block = new TextBlock { Text = text, Margin = new Thickness(0, 6, 0, 6) };
-        Style style = TryStyle("SectionTitle");
-        if (style is not null) block.Style = style;
-        return block;
-    }
-
-    static TextBlock Hint(string text, Thickness margin)
-    {
-        var block = new TextBlock { Text = text, Margin = margin, VerticalAlignment = VerticalAlignment.Center };
-        Style style = TryStyle("Hint");
-        if (style is not null) block.Style = style;
-        return block;
-    }
-
-    static Style TryStyle(string key)
-    {
-        try
-        {
-            if (Application.Current is null) return null;
-            return Application.Current.TryFindResource(key) as Style;
-        }
-        catch { return null; }
-    }
 
     static Brush ResourceBrush(string key, Brush fallback)
     {
@@ -283,6 +210,11 @@ internal static class CommandCardEditor
             if (Application.Current is null) return fallback;
             return (Application.Current.TryFindResource(key) as Brush) ?? fallback;
         }
-        catch { return fallback; }
+        catch (Exception ex)
+        {
+            // 资源字典还没建好时（自检 / 截图早期）退回兜底色；原因留底但不打断布局。
+            Log.Debug($"取主题资源 {key} 失败，使用兜底画刷: {ex.GetType().Name}: {ex.Message}");
+            return fallback;
+        }
     }
 }

@@ -209,7 +209,11 @@ public sealed class CardToggle : CheckBox, ICardFormControl
     // 换肤每次都会走 ApplyStyle；全局样式缺失属于环境问题，只告警一次，避免刷屏。
     static bool _warnedMissingGlobalStyle;
 
-    public CardToggle(string text = null)
+    // XAML 里 <ui:CardToggle .../> 必须有无参构造：可选参数构造在 XAML 反射里会走
+    // DynamicMethodRuntime.CreateInstanceWithCtor，实测在 Measure 阶段抛 NullReferenceException。
+    public CardToggle() : this(null) { }
+
+    public CardToggle(string text)
     {
         Content = text ?? "";
         Cursor = Cursors.Hand;
@@ -543,11 +547,26 @@ public sealed class CardNumberInput : Grid, ICardFormControl
         if (handler is not null) handler(value);
     }
 
+    /// <summary>
+    /// 解析用户输入的数字：先按当前区域，再按不变区域（"." 当小数点）。
+    ///
+    /// 为什么要第二遍：de-DE 这类区域的小数点是逗号，用户（或粘来的配置值）写 1.5 时当前区域
+    /// 解析失败，继续走到范围夹紧就会静默变成别的数值；再按 Invariant 试一次能救回最常见的英文写法。
+    /// 两遍都失败返回 false，由调用方把原因写进状态行 / 日志——不在这里静默回落成最小值，
+    /// 那正是"设置看起来保存了、值却不对"的来源。
+    /// </summary>
+    public static bool TryParseNumber(string text, out double value)
+    {
+        string trimmed = (text ?? "").Trim();
+        return double.TryParse(trimmed, NumberStyles.Float, CultureInfo.CurrentCulture, out value)
+            || double.TryParse(trimmed, NumberStyles.Float, CultureInfo.InvariantCulture, out value);
+    }
+
     double Parse(string text)
     {
-        if (!double.TryParse((text ?? "").Trim(), NumberStyles.Float, CultureInfo.CurrentCulture, out var value) &&
-            !double.TryParse((text ?? "").Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out value))
-            value = Minimum;
+        // 失焦提交不能留非法文本，所以控件内部仍要有个兜底值；需要区分「输入非法」的调用方
+        // 请直接用 TryParseNumber，别从这个私有方法反推。
+        if (!TryParseNumber(text, out double value)) value = Minimum;
         return Math.Max(Minimum, Math.Min(Maximum, value));
     }
 }

@@ -1,10 +1,10 @@
 using System;
 using System.ComponentModel;
-using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Data;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Threading;
@@ -188,7 +188,8 @@ public partial class SettingsWindow : Window
     }
 
     /// <summary>
-    /// 导航项动效：5 个 ListBoxItem 直接写在 XAML 里，加载后逐项挂一次悬停事件，
+    /// 导航项动效：导航项由 XAML 的 NavList 定义（当前 8 个，数量以实际项为准），
+    /// 加载后按 Items.Count 逐项挂一次悬停事件，
     /// 同时把当前选中项的底块 / 指示条直接摆到终态（开场不播选中动画）。
     /// </summary>
     void HookNavMotion()
@@ -609,6 +610,178 @@ public partial class SettingsWindow : Window
         }
     }
 
+    // ==================== 卡片编辑器：UiKit 表单控件（A6-03 / A6-05） ====================
+
+    /// <summary>
+    /// 「布局」下拉背后的原生 <see cref="ComboBox"/>（A6-03）。
+    ///
+    /// XAML 侧的裸 ComboBox 已换成 CardSelect：它只有带参构造，XAML 无参实例化会 NRE，
+    /// 而 UiKit 不在本轮写域、不能补无参构造，所以控件在 <see cref="LayoutComboHostLoaded"/> 里建。
+    /// 字段仍叫 LayoutCombo、仍是 ComboBox，指向 CardSelect.InnerComboBox：
+    /// SettingsWindow.Cards.cs 里 Items.Clear/Add、SelectedIndex 与 _layoutComboUpdating 守卫的语义原样成立。
+    /// </summary>
+    ComboBox LayoutCombo;
+
+    /// <summary>
+    /// 程序性回填 Card* 控件时置位：CardSlider / CardSelect 不区分「用户改的」和「我们写的」，
+    /// 重建卡片列表（加卡 / 删卡 / 恢复布局）时的回填若不屏蔽，「修改」页会冒出并不存在的修改。
+    /// </summary>
+    bool _cardControlSyncing;
+
+    /// <summary>布局下拉宿主加载：建 CardSelect，并把它接回原有的 LayoutSelectionChanged。</summary>
+    void LayoutComboHostLoaded(object sender, RoutedEventArgs e)
+    {
+        if (LayoutCombo is not null || sender is not ContentControl host) return;
+
+        var select = new CardSelect { Width = 150, VerticalAlignment = VerticalAlignment.Center };
+        // 设置页配色：CardSelect 默认按卡片暖黑调色板换肤，浅色设置页里会变成浅字浅底。
+        select.ApplyStyle(SettingsEditorTheme.Create(), SettingsEditorTheme.CornerRadius());
+        host.Content = select;
+
+        LayoutCombo = select.InnerComboBox;
+        // 事件方法名不变（§4 红线）：原 XAML 的 SelectionChanged="LayoutSelectionChanged" 搬到这里接线。
+        LayoutCombo.SelectionChanged += LayoutSelectionChanged;
+        // 窗口构造期 LayoutCombo 仍是 null，LoadCardLayouts 那次刷新会空转；控件建好后补一次。
+        RefreshLayoutCombo();
+    }
+
+    /// <summary>
+    /// 卡片「占位符」下拉（A6-03）：XAML 里的裸 ComboBox 换成 UiKit CardSelect，
+    /// 与「布局」「预设」同一套设置页下拉视觉；事件方法名 <c>InsertTokenClick</c> 不变，
+    /// 处理器仍按 sender 与 Tag 取令牌和内容框。
+    /// </summary>
+    void TokenComboHostLoaded(object sender, RoutedEventArgs e)
+    {
+        if (sender is not ContentControl host || host.Content is CardSelect) return;
+
+        var select = new CardSelect { Width = 270, VerticalAlignment = VerticalAlignment.Center };
+        select.ApplyStyle(SettingsEditorTheme.Create(), SettingsEditorTheme.CornerRadius());
+
+        ComboBox combo = select.InnerComboBox;
+        combo.DisplayMemberPath = nameof(TokenInfo.Display);
+        // 令牌表在 CardEditor 上：绑定跟着宿主 DataContext 走，卡片列表重建后自动换源。
+        combo.SetBinding(ItemsControl.ItemsSourceProperty, new Binding(nameof(CardEditor.Tokens)));
+        combo.SelectionChanged += InsertTokenClick;
+
+        // 原 XAML 的 Tag="{Binding ElementName=ContentBox}"：同一 DataTemplate 里按名字取内容框；
+        // 模板命名域在 Loaded 时已就绪。取不到时退回绑定，仍让插入逻辑有机会工作。
+        if (host.FindName("ContentBox") is TextBox contentBox)
+            combo.Tag = contentBox;
+        else
+        {
+            combo.SetBinding(FrameworkElement.TagProperty, new Binding { ElementName = "ContentBox" });
+            Log.Warn("卡片占位符下拉找不到内容框，改为按 ElementName 绑定，插入占位符可能失效");
+        }
+
+        host.Content = select;
+    }
+
+    /// <summary>
+    /// 卡片「与上方卡片间距」（A6-03）：XAML 里的裸 Slider 换成 CardSlider，同样只能在模板命中后建。
+    /// 数值显示改由控件自己承担，原来的 SpacingText 文本块随迁删除。
+    /// </summary>
+    void CardSpacingHostLoaded(object sender, RoutedEventArgs e)
+    {
+        if (sender is not ContentControl host || host.Content is CardSlider) return;
+
+        var slider = new CardSlider("与上方卡片间距", 0, 120)
+        {
+            Width = 190,
+            HorizontalAlignment = HorizontalAlignment.Left,
+            VerticalAlignment = VerticalAlignment.Center,
+            // 间距按整像素存：拖动一档一像素，显示也不带小数。
+            ValueFormat = "0",
+        };
+        slider.ApplyStyle(SettingsEditorTheme.Create(), SettingsEditorTheme.CornerRadius());
+        slider.Step = 1;
+
+        slider.ValueChanged += value =>
+        {
+            if (_cardControlSyncing) return;
+            if (host.DataContext is CardEditor editor) editor.Spacing = value;
+
+            // A6-05：卡片级控件不走 UiChanged——它不是外观字段，清主题身份 / 重画缩略图与它无关；
+            // 但脏标记 + 实时预览 + 草稿捕获必须和普通设置行一样，否则「修改」页计数与预览都慢一拍。
+            MarkDirty();
+        };
+
+        host.Content = slider;
+        SyncCardSpacing(host, slider);
+        host.DataContextChanged += (s, args) => SyncCardSpacing(host, slider);
+    }
+
+    /// <summary>回填间距滑块；IsEnabled 走绑定，卡片列表重建换成另一份编辑器后自动跟上。</summary>
+    void SyncCardSpacing(ContentControl host, CardSlider slider)
+    {
+        if (host.DataContext is not CardEditor editor) return;
+
+        _cardControlSyncing = true;
+        try
+        {
+            slider.Value = editor.Spacing;
+            slider.InnerSlider.SetBinding(UIElement.IsEnabledProperty, new Binding(nameof(CardEditor.SpacingEnabled)));
+        }
+        finally
+        {
+            _cardControlSyncing = false;
+        }
+    }
+
+    /// <summary>
+    /// 卡片「预设」（A6-03）：XAML 里的裸 ComboBox 换成 CardSelect；「预设」标签由控件自己画，
+    /// 选中项仍写回 <see cref="CardEditor.PresetIndex"/>（模块声明的 PresetItems / ApplyPreset 语义不变）。
+    /// </summary>
+    void CardPresetHostLoaded(object sender, RoutedEventArgs e)
+    {
+        if (sender is not ContentControl host || host.Content is CardSelect) return;
+
+        var select = new CardSelect("预设")
+        {
+            Width = 280,
+            HorizontalAlignment = HorizontalAlignment.Left,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        select.ApplyStyle(SettingsEditorTheme.Create(), SettingsEditorTheme.CornerRadius());
+
+        select.InnerComboBox.SelectionChanged += (s, args) =>
+        {
+            if (_cardControlSyncing) return;
+            if (host.DataContext is not CardEditor editor || select.SelectedIndex < 0) return;
+
+            editor.PresetIndex = select.SelectedIndex;
+            MarkDirty();
+        };
+
+        host.Content = select;
+        SyncCardPreset(host, select);
+        host.DataContextChanged += (s, args) => SyncCardPreset(host, select);
+    }
+
+    /// <summary>回填预设下拉：预设项由模块声明，卡片列表重建后要整份重灌。</summary>
+    void SyncCardPreset(ContentControl host, CardSelect select)
+    {
+        if (host.DataContext is not CardEditor editor) return;
+
+        _cardControlSyncing = true;
+        try
+        {
+            select.ItemsSource = editor.PresetItems;
+            select.SelectedIndex = editor.PresetIndex;
+        }
+        finally
+        {
+            _cardControlSyncing = false;
+        }
+    }
+
+    /// <summary>
+    /// 卡片「常驻 / 动效」（A6-05）：XAML 里的 ui:CardToggle 绑定会先把值写回编辑器，
+    /// 这里补脏标记（含实时预览与草稿捕获）；加载 / 重建期间 MarkDirty 自己会跳过 _suppress / _readingUi。
+    /// </summary>
+    void CardEditorToggleChanged(object sender, RoutedEventArgs e) => MarkDirty();
+
+
+
     // ==================== 恢复 / 关闭 ====================
 
     /// <summary>
@@ -927,6 +1100,4 @@ public partial class SettingsWindow : Window
         }
         return clone is not null;
     }
-
-    static double ParseDouble(string text, double fallback) => double.TryParse((text ?? "").Trim(), NumberStyles.Float, CultureInfo.CurrentCulture, out var v) ? v : fallback;
 }

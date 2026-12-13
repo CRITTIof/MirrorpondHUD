@@ -150,7 +150,7 @@
 
 **故意不放进主题**：`Acrylic` / `GlassMode` / `GlassSource` / `BlurRadius` / `BlurFps`、卡片列表与内容、位置与显示器、
 热键、`Behavior`（刷新率 / 启动动画）、`Data`、API Key。理由见开头：这些是能力与布署参数，不是外观；混进来会让
-「套用主题」意外改掉性能与取图行为。2.24.0（Schema 7）起原来的 `AcrylicBlur` / `AcrylicFps` / `GlassBlur` /
+「套用主题」意外改掉性能与取图行为。2.24.0（Schema 7 批次）起原来的 `AcrylicBlur` / `AcrylicFps` / `GlassBlur` /
 `GlassFps` 两套模糊字段已合并为 `BlurRadius`（0–60，默认 18）/ `BlurFps`（2–30，默认 10），兼容实现与桌面取样共用；
 `settings.json` 里形如 `"Acrylic": true, "GlassMode": "DesktopFeed", "BlurRadius": 18, "BlurFps": 10`。
 
@@ -186,24 +186,28 @@
 
 `docs/themes/*.mptheme` 由 `MirrorpondHUD.csproj` 以 `EmbeddedResource` 编进宿主（逻辑名
 `themes/<文件名>`），`ThemeCatalog` 按资源名自动发现，发布版不依赖 `docs` 目录。
-当前内置主题共 6 份：
+当前内置主题共 8 份（`docs/themes/*.mptheme`，与 `ThemeCatalog` 的内嵌资源一一对应）：
 
 | 文件 | 观感 | 说明 |
 |---|---|---|
+| `modern.mptheme` | 纯黑底 `#000000`（0.45）+ 白字 `#F5F5F7` + 桌面取样毛玻璃，Apple 连续曲率 22、Round 进度 / 圆环、网格底纹 0.35、阴影开；无信号色、无分段进度、无铭牌编号 | **默认外观包 `modern` 的卡片层**，新装用户的初始观感；改「现代」观感先改它，改完重新导出主题即更新 |
 | `endfield.mptheme` | 暖黑 `#101110` 底 + 纸白 `#F5F5F0` 字 + 信号黄 `#FFFA00` 强调，圆角 7、无阴影，等高线纹理 + Contour 循环 | **当前外观导出的唯一「终末地」主题**，也是后续扩展的基线；改完设置后重新导出即可更新 |
 | `arknights.mptheme` | 钢板黑 `#181818` 底（0.92）+ 灰白 `#F0F0F0` 字 + 信号青 `#18D1FF`、黄 `#FFB340`、红 `#C82A36`；直角、Hatch 斜纹、Cut 动效 | 罗德岛终端：`docs/design/ui-arknights-明日方舟界面.md` §3.4 / §9.2 令牌 + §3.5 铭牌不透明度；不用阴影 / 辉光 |
 | `wuling.mptheme` | 暖墨 `#171513` 底 + 宣纸 `#EDE6D8` 字 + 息壤绿 `#9DBF7A`、朱砂 `#C96352`、铜金 `#D2A75A`；圆角 12、无投影、WulingBrick 砖纹 | 武陵区域风格：`docs/design/ui-endfield-wuling-终末地武陵界面.md` §5.2 暗色令牌（对比度校正值）；装饰用 `WulingBrick`（4×4 单角内凹砖纹，固定种子），Wuling 纸纹保留为可选值，不是第二套终末地 |
 | `midnight.mptheme` | 深蓝黑底 + 冷白字，最接近旧默认 | 示例草案 |
 | `paper.mptheme` | 浅米底 + 墨黑字，日间 / 浅色壁纸 | 示例草案 |
 | `terminal-green.mptheme` | 近黑底 + 荧光绿字，复古终端 | 示例草案 |
+| `cyberpunk.mptheme` | 近黑蓝 `#111221`（0.92）+ `#F2F4F7` 字 + 信号黄 `#FCEE0A`、危险红 `#FF3B25`、弹药绿 `#1CED83`；直角、分段进度、扫描线、硬切动效，等宽字体 `Cascadia Mono` | 赛博朋克风格草案：只取风格规律，不含任何 CDPR 素材 |
 
 - 本轮**删除**了 `endfield-ink.mptheme`、`endfield-paper.mptheme` 与对应外观包「终末地 · 墨 / 纸」。
   「终末地」仍是唯一终末地卡片主题；方舟 / 武陵是**不同的视觉语言**，不是终末地的换色版。
-- **卡片外观包**（`AppearanceCatalog`）：内置 3 个——`endfield`「终末地」（chrome 全开）、
+- **卡片外观包**（`AppearanceCatalog`）：内置 4 个——`modern`「现代」（**默认**，内置包首位：黑卡白字、桌面取样毛玻璃、
+  Apple 连续曲率，不带铭牌编号）、`endfield`「终末地」（chrome 全开：铭牌编号 + 分段进度 + 边缘条）、
   `arknights`「明日方舟 · 罗德岛」（切角 + 选中条 + 编号页脚；按钮 / 分段进度 / 角括号 / 阴影关）、
   `wuling`「武陵」（切角 + 选中条 + 按钮 + 分段进度 + 编号页脚 + 角括号；阴影关，文档要求不要投影）。
-  `StyleSettings.AppearanceId` 默认 `endfield`；旧配置里的 `endfield-ink` / `endfield-paper` 由
-  `AppearanceCatalog.NormalizeId` 归一为 `endfield`，归一不到时设置页按「自定义」显示，空串仍表示自定义。
+  `StyleSettings.AppearanceId` 默认 `modern`（`AppearanceCatalog.DefaultId = ModernId`）；旧配置里的
+  `endfield-ink` / `endfield-paper` 由 `AppearanceCatalog.NormalizeId` 归一为 `modern`（v7→v8 迁移目标同样是它），
+  归一不到时设置页按「自定义」显示，空串仍表示用户主动选的「自定义」。
 - **设置页外观包**（`SettingsAppearanceCatalog`，与卡片外观分开）：
   `endfield`（22px 圆角 / 信号黄基线 / marker `//` / 无纹理）、
   `arknights`（4px 硬边 / 210px 窄导航 / 信号青强调 `#0098DC` 暗、`#0077B6` 浅，`AccentText #0B0B0C` / `#FFFFFF`；marker `◢` / Hatch 纹理）、

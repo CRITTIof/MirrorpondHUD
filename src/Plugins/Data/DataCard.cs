@@ -59,9 +59,11 @@ public sealed class DataCard : RichCardModuleBase, ICardSettingsModule, ICardEdi
     public const string KindRing = "Ring";
     public const string KindCompact = "Compact";
 
-    public const string ShapeSquare = "Square";
-    public const string ShapeRound = "Round";
-    public const string ShapeSegmented = "Segmented";
+    // 形态值的唯一来源是 Contracts 的 CardShapes（A3-01）：这里只保留同值别名，
+    // 插件自检与 DataGaugeView 仍按旧名字引用，值本身不再各自定义。
+    public const string ShapeSquare = CardShapes.Square;
+    public const string ShapeRound = CardShapes.Round;
+    public const string ShapeSegmented = CardShapes.Segmented;
 
     /// <summary>紧凑圆环直径（DIP）：固定 34，不随项数撑成大环。readonly 而非 const：自检要能运行时校验范围。</summary>
     public static readonly double CompactRingSize = 34;
@@ -76,9 +78,6 @@ public sealed class DataCard : RichCardModuleBase, ICardSettingsModule, ICardEdi
 
     static readonly string[] KindOrder = { KindBar, KindRing, KindCompact };
     static readonly string[] KindLabels = { "进度条", "圆环", "紧凑圆环" };
-
-    static readonly string[] ShapeOrder = { ShapeSquare, ShapeRound, ShapeSegmented };
-    static readonly string[] ShapeLabels = { "直角", "圆角", "分段" };
 
     static readonly string[] ItemOrder = { Cpu, Mem, Gpu, Disk };
     static readonly string[] ItemLabels = { "CPU", "内存", "GPU", "磁盘" };
@@ -148,15 +147,15 @@ public sealed class DataCard : RichCardModuleBase, ICardSettingsModule, ICardEdi
             ? "已重新读取当前采样，请查看卡片状态。" : "展示卡当前未运行或正在刷新，请显示卡片后稍候再试。";
 
         CardSelect kindSelect = form.AddSelect("显示类型", KindLabels);
-        CardSelect shapeSelect = form.AddSelect("几何形态", ShapeLabels);
+        CardSelect shapeSelect = form.AddSelect("几何形态", CardShapes.Labels);
         kindSelect.SelectedItem = KindLabel(extras.DisplayKind);
-        shapeSelect.SelectedItem = ShapeLabel(extras.DisplayShape);
+        shapeSelect.SelectedItem = CardShapes.LabelOf(extras.DisplayShape);
 
         // 两级联动：切类型时把形态下拉同步到当前配置（三种类型都支持三种形态）。
         kindSelect.SelectionChanged += item =>
         {
             string kind = KindFromLabel(item);
-            shapeSelect.SelectedItem = ShapeLabel(extras.DisplayShape);
+            shapeSelect.SelectedItem = CardShapes.LabelOf(extras.DisplayShape);
             if (string.Equals(extras.DisplayKind, kind, StringComparison.Ordinal)) return;
 
             extras.DisplayKind = kind;
@@ -168,7 +167,7 @@ public sealed class DataCard : RichCardModuleBase, ICardSettingsModule, ICardEdi
 
         shapeSelect.SelectionChanged += item =>
         {
-            string shape = ShapeFromLabel(item);
+            string shape = CardShapes.NormalizeExplicit(item, ShapeRound, "数据卡几何形态");
             if (string.Equals(extras.DisplayShape, shape, StringComparison.Ordinal)) return;
 
             extras.DisplayShape = shape;
@@ -221,7 +220,7 @@ public sealed class DataCard : RichCardModuleBase, ICardSettingsModule, ICardEdi
         DataExtras extras = ExtrasOf(config);
         var labels = new List<string>();
         foreach (string key in SplitItems(extras.Items)) labels.Add(ItemLabel(key));
-        return KindLabel(extras.DisplayKind) + " · " + ShapeLabel(extras.DisplayShape) +
+        return KindLabel(extras.DisplayKind) + " · " + CardShapes.LabelOf(extras.DisplayShape) +
                " · " + string.Join("/", labels);
     }
 
@@ -267,7 +266,7 @@ public sealed class DataCard : RichCardModuleBase, ICardSettingsModule, ICardEdi
             return "非法回落没有回写 RingRound";
 
         // 3）紧凑圆环形态与尺寸。
-        foreach (string shape in ShapeOrder)
+        foreach (string shape in CardShapes.DisplayValues)
         {
             if (ShapeOfDisplay(shape) == CardMeterShape.Auto)
                 return $"形态 {shape} 不应映射到 Auto";
@@ -359,11 +358,10 @@ public sealed class DataCard : RichCardModuleBase, ICardSettingsModule, ICardEdi
 
     public static string NormalizeKind(string kind) => Match(KindOrder, kind) ?? KindRing;
 
-    public static string NormalizeShape(string shape) => Match(ShapeOrder, shape) ?? ShapeRound;
+    public static string NormalizeShape(string shape) =>
+        CardShapes.NormalizeExplicit(shape, ShapeRound, "数据卡几何形态");
 
     public static string KindLabel(string kind) => KindLabels[Array.IndexOf(KindOrder, NormalizeKind(kind))];
-
-    public static string ShapeLabel(string shape) => ShapeLabels[Array.IndexOf(ShapeOrder, NormalizeShape(shape))];
 
     public static bool IsBarKind(string kind) =>
         string.Equals(NormalizeKind(kind), KindBar, StringComparison.Ordinal);
@@ -423,12 +421,6 @@ public sealed class DataCard : RichCardModuleBase, ICardSettingsModule, ICardEdi
     {
         int index = Array.IndexOf(KindLabels, (label ?? "").Trim());
         return index < 0 ? KindRing : KindOrder[index];
-    }
-
-    static string ShapeFromLabel(string label)
-    {
-        int index = Array.IndexOf(ShapeLabels, (label ?? "").Trim());
-        return index < 0 ? ShapeRound : ShapeOrder[index];
     }
 
     static string Match(string[] order, string value)

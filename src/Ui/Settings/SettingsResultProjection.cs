@@ -36,8 +36,14 @@ internal sealed class SettingsResultProjection
             InheritedEnabled = element.ReadLocalValue(UIElement.IsEnabledProperty) == DependencyProperty.UnsetValue,
             VisibilityHost = destination.Parent as Border ?? (FrameworkElement)destination,
         };
-        // 卡片编辑器的 DataContext 原由上层模板提供，移出模板后仍须绑定到同一工作树。
-        if (slot.InheritedContext) element.DataContext = element.DataContext;
+        // 卡片编辑器的 DataContext 由上层模板的逐项上下文提供；控件移出模板后若继续继承，
+        // 会改跟结果页的 DataContext，绑定就换到另一棵树的同名属性上。
+        // 这里把「移出前的继承值」取出来写成局部值（真正切断继承），Restore 时再 ClearValue 还回继承。
+        if (slot.InheritedContext)
+        {
+            object inheritedContext = element.DataContext;
+            element.SetValue(FrameworkElement.DataContextProperty, inheritedContext);
+        }
         if (slot.InheritedEnabled) element.SetBinding(UIElement.IsEnabledProperty, new Binding(nameof(UIElement.IsEnabled)) { Source = parent });
         var visibility = new MultiBinding { Converter = ResultVisibility.Instance };
         visibility.Bindings.Add(new Binding(nameof(UIElement.Visibility)) { Source = element });

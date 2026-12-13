@@ -38,7 +38,13 @@ public static class CardStateStore
             if (File.Exists(path))
             {
                 string text = ReadTextBounded(path);
-                if (text is not null && LooksLikeJson(text)) return text;
+                if (text is not null && LooksLikeJson(text, path)) return text;
+
+                // A4-05：先隔离再读 .bak。只隔离「读到了但确认不是合法 JSON」的主文件：
+                // 读不出来（IO 抖动、被杀软短暂占用）时不动它，把瞬时失败当成损坏去改名，
+                // 风险比留着一个可能还能读的文件更大。隔离必须搬走主文件，否则下一次写入的
+                // File.Replace 会把它顶成 .bak，覆盖刚用来恢复的好备份。
+                if (text is not null) AtomicFile.QuarantineBroken(path);
                 Log.Warn($"卡片状态主文件损坏，尝试 .bak({fileName})");
             }
 
@@ -46,7 +52,7 @@ public static class CardStateStore
             if (File.Exists(backup))
             {
                 string text = ReadTextBounded(backup);
-                if (text is not null && LooksLikeJson(text))
+                if (text is not null && LooksLikeJson(text, backup))
                 {
                     Log.Warn($"已从卡片状态 .bak 恢复({fileName})");
                     return text;
@@ -61,7 +67,7 @@ public static class CardStateStore
         }
     }
 
-    static bool LooksLikeJson(string text)
+    static bool LooksLikeJson(string text, string context)
     {
         if (string.IsNullOrWhiteSpace(text)) return false;
         try
@@ -69,8 +75,12 @@ public static class CardStateStore
             Json.Parse(text);
             return true;
         }
-        catch
+        catch (Exception ex)
         {
+            // 返回 false 会让调用方回退 .bak；但"为什么不是合法 JSON"必须留痕，
+            // 否则用户报"卡片状态没保存"时日志里只有一句笼统的"主文件损坏"。
+            // context 带上具体文件（主文件 / .bak），便于定位是哪一个坏了。
+            Log.Warn($"卡片状态不是合法 JSON({context}): {ex.Message}");
             return false;
         }
     }

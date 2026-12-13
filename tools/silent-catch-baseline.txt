@@ -1,0 +1,6 @@
+# 静默 catch 棘轮基线（由 tools/check-empty-catches.ps1 读取）
+#
+# 口径：catch 体内有真实语句，但既没有 Log./LogThrottle/Trace./Debug./throw/LastError/.Message/FailFor，
+# 也没有 // allow-silent-catch: 原因 标记。注释体 catch 另行列出，不计基线。
+# 2026-12-13（A4-03）：脚本落地当天实测 59 处；同日第三轮修复（A5-05/A5-07 等把吞异常改成带日志）后实测 48 处。只降不升。
+48

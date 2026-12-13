@@ -243,9 +243,11 @@ internal sealed class StationView : Grid, IDisposable, IStationCopySink
             _status.SetBusy(false);   // CardStatus 在 Busy 时转 DispatcherTimer，这一步会 Stop
             _status.SetProgress(null);
         }
-        catch
+        catch (Exception ex) when (ex is InvalidOperationException or ObjectDisposedException)
         {
             // 良性竞态：控件可能已随窗口卸载，这里只是尽力停掉计时器与进度条。
+            // 收窄到这两类异常——其它异常说明 CardStatus 自身坏了，必须照常冒泡而不是被吞掉。
+            Log.Debug($"停止中转站状态控件失败（控件已卸载）: {ex.GetType().Name}: {ex.Message}");
         }
     }
 

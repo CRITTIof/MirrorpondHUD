@@ -92,8 +92,8 @@ internal sealed class ParticleTextLayer : FrameworkElement
     long _sampleFullCardPixelCount;
     /// <summary>本轮候选点数。</summary>
     int _sampleCandidateCount;
-    /// <summary>区域退回整卡的最近一次 Debug 打点（30s 节流）。</summary>
-    long _regionFallbackLogTicks;
+    /// <summary>区域退回整卡的 Debug 节流闸（30s）。</summary>
+    static readonly UiLogGate _regionFallbackLog = new(30000);
     /// <summary>文本元素矩形缓冲：跨轮复用，避免每次采样都新建 List。</summary>
     readonly List<Rect> _elementRects = new();
     readonly DrawingVisual _sampleVisual = new();
@@ -109,7 +109,7 @@ internal sealed class ParticleTextLayer : FrameworkElement
     /// 2.45.4：文本变化后旧遮罩必须恢复显示的节流打点。指标卡 120ms 就换一次文本，
     /// 不能每条都写；这是正常降级（先把字符恢复显示，等下一轮重新遮），用 Debug 级。
     /// </summary>
-    long _hiddenMaskStaleTicks;
+    static readonly UiLogGate _hiddenMaskStaleLog = new(30000);
     readonly Comparer<int> _particleComparer;
     readonly Comparer<int> _targetComparer;
 
@@ -466,16 +466,11 @@ internal sealed class ParticleTextLayer : FrameworkElement
         _canvas.ClearHiddenChars();
 
         // 正常降级：每次文本变化都会走到这里，30s 记一条 Debug 足够定位。
-        long now = Stopwatch.GetTimestamp();
-        if (_hiddenMaskStaleTicks != 0
-            && Stopwatch.GetElapsedTime(_hiddenMaskStaleTicks, now).TotalMilliseconds < 30000)
+        if (_hiddenMaskStaleLog.TryPass())
         {
-            return;
+            Log.Debug($"粒子播放中文本已变（{_playText.Length}→{current.Length} 字符），"
+                + "旧遮罩下标不再适用，已恢复全部字符；等下一轮重新采样遮罩");
         }
-
-        _hiddenMaskStaleTicks = now;
-        Log.Debug($"粒子播放中文本已变（{_playText.Length}→{current.Length} 字符），"
-            + "旧遮罩下标不再适用，已恢复全部字符；等下一轮重新采样遮罩");
     }
 
     /// <summary>
@@ -976,15 +971,7 @@ internal sealed class ParticleTextLayer : FrameworkElement
     /// </summary>
     void LogRegionFallback(string reason)
     {
-        long now = Stopwatch.GetTimestamp();
-        if (_regionFallbackLogTicks != 0
-            && Stopwatch.GetElapsedTime(_regionFallbackLogTicks, now).TotalMilliseconds < 30000)
-        {
-            return;
-        }
-
-        _regionFallbackLogTicks = now;
-        Log.Debug($"粒子采样区域退回整卡: {reason}");
+        if (_regionFallbackLog.TryPass()) Log.Debug($"粒子采样区域退回整卡: {reason}");
     }
 
     /// <summary>

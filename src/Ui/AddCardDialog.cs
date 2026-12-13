@@ -39,27 +39,22 @@ internal static class AddCardDialog
     }
 
     /// <summary>
-    /// 每个模块一行说明。ICardModule 没有 Description 字段（也不为一次弹窗改插件契约），
-    /// 所以内置卡在这里给一句“这张卡是干什么的”；第三方插件走通用描述，绝不臆造功能。
+    /// 每个模块一行说明（A2-02）：文案由卡片模块自己在契约里声明（<c>ICardModule.Description</c>，
+    /// 带默认实现，默认空串），宿主只保留「模块没声明时」的通用描述。
+    ///
+    /// 为什么删掉按 Kind 的 9 条内置卡文案：宿主里写死一张卡的说明，和「新增卡不改宿主」的插件指南
+    /// 直接冲突（CardRegistry 注释也是同一条纪律）；内置卡改名 / 加卡都要回来改宿主，且第三方插件
+    /// 永远只能看到通用文案。契约默认实现让旧插件无需改动即可继续工作。
     /// </summary>
     internal static string Describe(ICardModule module)
     {
-        string kind = (module?.Kind ?? "").Trim();
-        switch (kind.ToLowerInvariant())
-        {
-            case "infotext": return "系统信息、时钟、按键与自定文本，四种预设";
-            case "data": return "进度条、圆环与数值面板";
-            case "media": return "显示图片、动图或视频";
-            case "lyrics": return "跟随播放器显示滚动歌词";
-            case "command": return "内置命令行，独占键盘输入";
-            case "chat": return "OpenAI 兼容接口的多轮对话";
-            case "dropstation": return "拖入文件暂存，可引用 / 复制 / 移动";
-            case "audio-visualizer": return "采集系统音频，画柱状 / 波形 / 环形";
-            case "account": return "多游戏账号状态与签到";
-        }
-
-        // 插件卡：只说契约里能确定的事，不替插件编功能。
         if (module is null) return "插件卡片";
+
+        // TODO(A2-02)：ICardModule.Description 由契约负责人并行加入（默认实现返回空串），合并后本行即可编译。
+        string declared = (module.Description ?? "").Trim();
+        if (declared.Length > 0) return declared;
+
+        // 插件卡没声明说明：只说契约里能确定的事，不替插件编功能。
         if (module.IsInteractive) return "插件卡片 · 独占键盘输入";
         return module.SupportsContent ? "插件卡片 · 内容可编辑" : "插件卡片 · 使用自带界面";
     }

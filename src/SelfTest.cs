@@ -2732,15 +2732,94 @@ internal static class SelfTest
     }
 
     /// <summary>
-    /// 内置卡片插件必须全部注册的 Kind（W2-05）。这里是**唯一清单**：
-    /// 判定用它、报告文案的「N 个内置 Kind 齐全」也用它的长度，避免文案再去覆盖没断言的领域。
-    /// 以前只有 5 个却写「9 个齐全」，data / account / lyrics / audio-visualizer 四个挂了仍假绿。
+    /// 内置卡片期望的 Kind 集合（A2-12）：唯一来源 = 部署目录里的 manifest + 加载器实际返回的句柄。
+    ///
+    /// 为什么要改：W2-05 曾把 9 个 Kind 手写在宿主里，于是「加一张卡」要同时改插件工程、构建映射
+    /// 和这份清单；漏改时清单少一项 = 断言少一项，永远绿。现在清单从构建产物读：目录名 builtin.*
+    /// 是身份，manifest 的 id 用来和加载器句柄对齐，Kind 由插件模块自己声明。加卡不必再回来改这里。
+    ///
+    /// 返回 false 且 <paramref name="problems"/> 非空表示现场对不齐（缺 manifest / 没加载到模块 /
+    /// 目录名与 id 不一致）。由调用方按失败计，不再「没清单就当通过」。
     /// </summary>
-    static readonly string[] BuiltinKinds =
+    static bool TryReadBundledKinds(out List<string> kinds, out List<string> problems)
     {
-        "account", "audio-visualizer", "chat", "command", "data",
-        "dropstation", "infotext", "lyrics", "media"
-    };
+        kinds = new List<string>();
+        problems = new List<string>();
+
+        string root = CardPluginLoader.PortableRoot;
+        if (!Directory.Exists(root))
+        {
+            problems.Add($"找不到内置卡目录: {root}");
+            return false;
+        }
+
+        // 句柄说明「这次真的加载成功了谁」，manifest 说明「该加载谁」；两者按 manifest id 对齐。
+        var loaded = new Dictionary<string, ICardModule>(StringComparer.OrdinalIgnoreCase);
+        CardPluginLoadReport report = CardPluginLoader.LastLoadReport;
+        if (report is null)
+            problems.Add("插件加载报告为空（自检必须在 CardPluginLoader.LoadAll 之后运行）");
+        else
+        {
+            foreach (CardPluginHandle handle in report.Handles)
+            {
+                if (handle is null || handle.Module is null) continue;
+                loaded[handle.Id] = handle.Module;
+            }
+        }
+
+        foreach (string dir in Directory.GetDirectories(root, "builtin.*", SearchOption.TopDirectoryOnly))
+        {
+            string label = Path.GetFileName(dir);
+            string file = Path.Combine(dir, "manifest.json");
+            if (!File.Exists(file))
+            {
+                problems.Add($"{label}: 缺少 manifest.json");
+                continue;
+            }
+
+            // 显式 UTF-8：构建脚本按 UTF8 写，卡片名 / author 可能是中文，按系统 ANSI 读会乱码。
+            ManifestVersionProbe manifest;
+            try
+            {
+                manifest = Json.Deserialize<ManifestVersionProbe>(File.ReadAllText(file, Encoding.UTF8));
+            }
+            catch (Exception ex)
+            {
+                problems.Add($"{label}: manifest 读取失败: {ex.Message}");
+                continue;
+            }
+
+            string id = (manifest?.id ?? "").Trim();
+            if (id.Length == 0)
+            {
+                problems.Add($"{label}: manifest 缺少 id");
+                continue;
+            }
+            if (!string.Equals(id, label, StringComparison.OrdinalIgnoreCase))
+            {
+                problems.Add($"{label}: 目录名与 manifest id 不一致（id={id}）");
+                continue;
+            }
+
+            if (!loaded.TryGetValue(id, out ICardModule module) || module is null)
+            {
+                problems.Add($"{id}: 没有加载到对应模块（看启动日志里的插件加载失败条目）");
+                continue;
+            }
+
+            string kind = (module.Kind ?? "").Trim();
+            if (kind.Length == 0)
+            {
+                problems.Add($"{id}: 模块 Kind 为空");
+                continue;
+            }
+
+            kinds.Add(kind);
+        }
+
+        if (kinds.Count == 0 && problems.Count == 0) problems.Add("内置卡目录里没有任何 builtin.* 插件");
+        return problems.Count == 0;
+    }
 
     /// <summary>契约边界与注册表：插件 API 在 Contracts，宿主实现与归一化钩子仍在宿主程序集。</summary>
     static bool CheckContractsAndRegistry()
@@ -2752,6 +2831,23 @@ internal static class SelfTest
                         && typeof(SecretStore).Assembly == typeof(ICardModule).Assembly
                         && string.Equals(typeof(CardRegistry).Assembly.GetName().Name, "MirrorpondHUD", StringComparison.Ordinal)
                         && ConfigStore.SettingsNormalizer is not null;
+
+        // A2-04：命名空间同名挡不住反向引用——Contracts 里再写一段 namespace MirrorpondHUD.Cards
+        // 编译器不会报错，真正的边界是程序集引用。直接查 Contracts 的引用表：一旦出现宿主、UiKit
+        // 或任何卡片插件，插件影子复制 / 加载顺序就会变成「Contracts 依赖宿主」的倒挂，且只在
+        // 运行时炸。失败并进 contractsOk，让领域失败照既有路径输出 FAIL: 行。
+        foreach (var referenced in typeof(ICardModule).Assembly.GetReferencedAssemblies())
+        {
+            string name = referenced.Name ?? "";
+            bool forbidden = string.Equals(name, "MirrorpondHUD", StringComparison.OrdinalIgnoreCase)
+                          || string.Equals(name, "MirrorpondHUD.UiKit", StringComparison.OrdinalIgnoreCase)
+                          || name.StartsWith("MirrorpondHUD.Cards.", StringComparison.OrdinalIgnoreCase);
+            if (forbidden)
+            {
+                contractsOk = false;
+                Log.Error($"契约程序集不得引用宿主/UI/卡片插件程序集，实际引用: {name}");
+            }
+        }
 
         // 注册表：内置卡片插件必须全部注册；Kind 唯一且元数据完整。
         IList<ICardModule> modules = CardRegistry.Modules;
@@ -2765,11 +2861,20 @@ internal static class SelfTest
             if (kind.Length == 0 || !kinds.Add(kind)) metadataOk = false;
             if (string.IsNullOrWhiteSpace(module.DisplayName) || string.IsNullOrWhiteSpace(module.Icon)) metadataOk = false;
         }
+
+        // A2-12：期望集合来自「部署目录的 manifest + 实际加载到的句柄」，宿主里不再手写 Kind 清单。
+        bool bundledOk = TryReadBundledKinds(out List<string> bundledKinds, out List<string> bundledProblems);
+        foreach (string problem in bundledProblems)
+            Log.Error($"内置卡片清单异常: {problem}");
+
         // 清单本身不能有重复：否则「N 个齐全」的 N 会大于实际不同的 Kind 数。
-        bool kindsUnique = new HashSet<string>(BuiltinKinds, StringComparer.OrdinalIgnoreCase).Count == BuiltinKinds.Length;
-        foreach (string required in BuiltinKinds)
+        bool kindsUnique = new HashSet<string>(bundledKinds, StringComparer.OrdinalIgnoreCase).Count == bundledKinds.Count;
+        foreach (string required in bundledKinds)
             if (!kinds.Contains(required)) missing.Add(required);
-        bool registryOk = kindsUnique && modules.Count >= BuiltinKinds.Length && missing.Count == 0 && metadataOk;
+        if (missing.Count > 0)
+            Log.Error($"内置卡片 Kind 未注册: {string.Join("、", missing.ToArray())}");
+
+        bool registryOk = bundledOk && kindsUnique && modules.Count >= bundledKinds.Count && missing.Count == 0 && metadataOk;
 
         // 未知 Kind 必须有占位模块（保留 Kind、不可交互、给出提示）。
         ICardModule missingModule = CardRegistry.Get("selftest-missing-plugin");
@@ -2801,7 +2906,15 @@ internal static class SelfTest
             string expected = host is null ? "" : host.ToString(3);
             if (expected.Length == 0) return false;
 
-            bool builtinOk = CheckManifestVersions(root, expected, 9);
+            // A2-12：内置卡数量按部署目录里实际发布的 builtin.* 目录数算，不再写死 9。
+            int builtinCount = Directory.GetDirectories(root, "builtin.*", SearchOption.TopDirectoryOnly).Length;
+            if (builtinCount == 0)
+            {
+                Log.Error($"内置卡部署目录里没有 builtin.* 插件: {root}");
+                return false;
+            }
+
+            bool builtinOk = CheckManifestVersions(root, expected, builtinCount);
             if (!builtinOk) return false;
 
             // 反例：用户插件目录里放一个版本不一致的 manifest，不能影响内置检查。
@@ -2900,6 +3013,8 @@ internal static class SelfTest
     /// <summary>Json.Deserialize 按 public 字段绑定，与 PluginManifest 的协议保持一致。</summary>
     public sealed class ManifestVersionProbe
     {
+        /// <summary>A2-12：内置卡身份；构建脚本按 manifest.id 建目录，两者用来和加载器句柄对齐。</summary>
+        public string id = "";
         public string version = "";
         public string appVersion = "";
     }
@@ -3391,7 +3506,7 @@ internal static class SelfTest
         Fix(sb, "图标字体", results.IconFontOk ? "OK（Lucide 码位 / 查询 / CardIcon 渲染）" : "FAIL");
         Fix(sb, "渲染上下文", results.ContextHostOk ? "OK（富内容创建上下文透传 ICardHost）" : "FAIL");
         Fix(sb, "Key 加密", results.SecretOk ? "OK（DPAPI 往返；明文不落盘）" : "FAIL");
-        Fix(sb, "卡片注册", results.CardOk ? $"OK（{BuiltinKinds.Length} 个内置 Kind 齐全；卡片版本独立；契约在 Contracts；未知 Kind 占位）" : "FAIL");
+        Fix(sb, "卡片注册", results.CardOk ? $"OK（{CardRegistry.Modules.Count} 个卡片 Kind 已注册；清单取自部署目录 manifest；卡片版本独立；契约在 Contracts；未知 Kind 占位）" : "FAIL");
         Fix(sb, "Shell / 拖出", results.ShellOk ? "OK（图标缓存一致；空输入安全）" : "FAIL");
         Fix(sb, "设置窗探针", results.SettingsProbeOk
             ? "OK（--perf-settings 参数三态 / 立即模式识别 / 路径校验 / p50·p95·>20ms 统计与格式化；非 perf 模式零令牌）" : "FAIL");

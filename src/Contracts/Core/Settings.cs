@@ -318,24 +318,11 @@ public sealed class Settings
     /// 显式 Auto 必须保留（它表示跟随「分段进度」令牌，主题文件里大量使用），
     /// 未知值才回落 <see cref="DefaultShape"/>：主题文件写错或手改 settings.json
     /// 只会退化成默认观感，不会渲染不出来。
-    /// 只接受四个英文规范值：设置页显示的中文（自动 / 直角 / 圆角 / 分段）只存在于 XAML 的 Tag 之外。
+    /// 规范值只写英文四档；中文别名（直角 / 圆角 / 分段）只是兼容手改配置的输入，
+    /// 词表本身收敛在 <see cref="CardShapes"/>，UiKit 与两张卡都调它，不再各写一份 switch（A3-01）。
     /// </summary>
-    public static string NormalizeShape(string value)
-    {
-        switch ((value ?? "").Trim().ToLowerInvariant())
-        {
-            case "auto":
-                return "Auto";
-            case "square":
-                return "Square";
-            case "round":
-                return "Round";
-            case "segmented":
-                return "Segmented";
-            default:
-                return DefaultShape;
-        }
-    }
+    public static string NormalizeShape(string value) =>
+        CardShapes.Normalize(value, DefaultShape, "全局进度条 / 圆环形态");
 
     /// <summary>卡片对齐：Auto / Left / Right。</summary>
     public static string NormalizeCardAlign(string value)

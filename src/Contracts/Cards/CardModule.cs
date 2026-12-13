@@ -46,6 +46,25 @@ public interface ICardModule
     int Order { get; }
 
     /// <summary>
+    /// 是否显示 M6 铭牌与系统页脚，以及是否允许粒子聚字（A2-03）。
+    /// 默认实现把「纯文字卡不显示铭牌」这一判断收进契约：信息与文本卡是纯文字，
+    /// 铭牌与页脚会盖住正文，默认关闭。这里用默认实现而不是抽象成员，
+    /// 9 个内置插件与第三方卡片都不用改，apiVersion / contractsVersion 也不用升；
+    /// 需要铭牌的文字类卡片（例如自定义卡）可以在自己的模块里覆盖成 true。
+    /// 宿主与 UiKit 只读这个布尔，不再各自认 Kind 字面量。
+    /// </summary>
+    bool ShowsMeta => CardModuleDefaults.ShowsMeta(Kind);
+
+    /// <summary>
+    /// 「添加卡片」菜单里的一句话说明（A2-02）。默认 null = 宿主按
+    /// <see cref="IsInteractive"/> / <see cref="SupportsContent"/> 给通用文案，
+    /// 卡片想说得更具体就覆盖。为什么放进契约而不是在弹窗里 switch(kind)：
+    /// 宿主硬编码 kind 文案时，新增一张卡要回来改宿主，等于把模块化拆掉。
+    /// 默认实现让 9 个内置插件与第三方卡片零改动，apiVersion / contractsVersion 不必升。
+    /// </summary>
+    string Description => null;
+
+    /// <summary>
     /// 这张卡片最快多久重画一次（毫秒）；0 = 每个渲染 tick（120 ms）。
     /// 只影响宿主逐帧刷新的文字卡片：时钟这种每秒变一次的不必按 8 帧/秒重画。
     /// </summary>

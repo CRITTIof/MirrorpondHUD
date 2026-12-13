@@ -77,10 +77,12 @@ internal sealed class AppearanceMarkdownSection : SettingsSectionBase, ISettings
 
     public override void Reload(Settings settings)
     {
-        if (settings?.Style is null || _font is null) return;
+        if (settings?.Style?.Markdown is null || _font is null) return;
+        // 重绑到新树：Reload 的语义就是「换一棵树」，分区自己也必须跟上，
+        // 不能只依赖页宿主先赋值（直接调用分区 Reload 的路径同样要正确）。
         _context.Settings = settings;
-        settings.Style.Markdown ??= new MarkdownStyleSettings();
-        settings.Style.Markdown.Normalize();
+        // 读取不归一，落盘前归一：Normalize 会改写调用方传进来的共享工作树（判脏探测副本
+        // 也会被顺手改掉），Markdown 的归一只由保存链路 Settings.Normalize()（ReadUiCore → Normalize）负责。
         Fill();
     }
 
