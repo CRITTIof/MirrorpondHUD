@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -221,6 +222,7 @@ internal static class SelfTest
         results.KeyNameOk = RunKeyNameChecks(out results.KeyLimitOk, out results.KeyOverflowOk);
         results.StateStoreOk = RunCardStateStoreChecks();
         results.GlassPolicyOk = RunGlassPolicyChecks();
+        results.GlassLensOk = RunGlassLensChecks();
         results.ThemeOk = RunThemeTokenChecks();
         results.TextLayoutOk = RunTextLayoutChecks();
         results.ThemeFileOk = RunThemeFileChecks();
@@ -438,6 +440,231 @@ internal static class SelfTest
             Log.Error("毛玻璃策略自检异常", ex);
         }
         return glassPolicyOk;
+    }
+
+    /// <summary>
+    /// G1 边缘折射（C8）：设置归一化、取样外扩推导，以及一次真实 CPU 渲染——
+    /// 均匀底色下中心必须原样通过，边缘必须出现高光/位移差异，输出 alpha 必须不透明。
+    /// </summary>
+    static bool RunGlassLensChecks()
+    {
+        bool lensOk = false;
+        try
+        {
+            bool normalize =
+                Settings.NormalizeGlassLens("") == "Off"
+             && Settings.NormalizeGlassLens("off") == "Off"
+             && Settings.NormalizeGlassLens("CPU") == "Cpu"
+             && Settings.NormalizeGlassLens("gpu") == "Gpu"
+             && Settings.NormalizeGlassLens("硬") == "Gpu"
+             && Settings.NormalizeGlassLens("未知") == "Off";
+
+            bool margin = GlassLens.MarginPx(0, 1.0) == 8
+                       && GlassLens.MarginPx(18, 1.0) == 24
+                       && GlassLens.MarginPx(18, 1.5) == 26;
+
+            // 卡片 100x70、外扩 10px → 取样区 120x90，半分辨率模糊图 60x45。
+            const int cardW = 100;
+            const int cardH = 70;
+            const int marginPx = 10;
+            const int blurredW = 60;
+            const int blurredH = 45;
+            var blurred = new byte[blurredW * blurredH * 4];
+            for (int i = 0; i < blurred.Length; i += 4)
+            {
+                blurred[i] = 20;      // B
+                blurred[i + 1] = 40;  // G
+                blurred[i + 2] = 60;  // R
+                blurred[i + 3] = 255;
+            }
+
+            var lens = new GlassLens();
+            lens.SetDpiScale(1.0);
+            var output = new byte[cardW * cardH * 4];
+            bool processed = lens.Process(blurred, blurredW, blurredH, output, cardW, cardH,
+                                          marginPx, 0.5, 0.5, 14.0);
+
+            int center = ((cardH / 2) * cardW + cardW / 2) * 4;
+            bool centerIntact = output[center] == 20 && output[center + 1] == 40 && output[center + 2] == 60;
+            bool centerOpaque = output[center + 3] == 255;
+
+            // 顶边中点落在边缘带里：必须被镜面高光 / rim 改写，不能还是均匀底色。
+            // （四角外侧属于圆角裁剪区，本来就不会显示，不作为断言点。）
+            int edge = (cardW / 2) * 4;
+            bool edgeDiffers = output[edge] != 20 || output[edge + 1] != 40 || output[edge + 2] != 60;
+            bool edgeOpaque = output[edge + 3] == 255;
+
+            // 同一实例换个尺寸再跑：LUT 与缓冲区必须按新尺寸重建而不是沿用旧缓存。
+            var largerBlur = new byte[110 * 80 * 4];
+            Array.Copy(blurred, largerBlur, blurred.Length);
+            var largerOut = new byte[200 * 140 * 4];
+            bool resized = lens.Process(largerBlur, 110, 80, largerOut, 200, 140,
+                                        marginPx, 0.5, 0.5, 14.0)
+                        && lens.LastError.Length == 0;
+
+            // GPU 后端在无独显 / 驱动过旧的机器上不可用，这不算自检失败；但一旦建起来，
+            // 输出必须和 CPU 一样保持中心像素、并且真的改写顶边——错了说明着色器或读回有问题。
+            bool gpuOk = true;
+            try
+            {
+                if (GlassLensGpu.TryCreate(out GlassLensGpu gpu, out string gpuWhy))
+                {
+                    using (gpu)
+                    {
+                        var gpuOut = new byte[cardW * cardH * 4];
+                        bool gpuProcessed = gpu.Process(blurred, blurredW, blurredH, gpuOut,
+                            cardW, cardH, marginPx, 0.5, 0.5, 14.0,
+                            GlassLens.StrengthPx(1.0), GlassLens.BandPx(1.0), out string processError);
+                        bool gpuCenter = gpuProcessed
+                            && gpuOut[center] == 20 && gpuOut[center + 1] == 40 && gpuOut[center + 2] == 60
+                            && gpuOut[center + 3] == 255;
+                        bool gpuEdge = gpuProcessed
+                            && (gpuOut[edge] != 20 || gpuOut[edge + 1] != 40 || gpuOut[edge + 2] != 60);
+
+                        // 均匀色测不出采样/色散的错误，再拿一张斜向渐变逐像素和 CPU 对比。
+                        var pattern = new byte[blurredW * blurredH * 4];
+                        for (int y = 0; y < blurredH; y++)
+                        {
+                            for (int x = 0; x < blurredW; x++)
+                            {
+                                int i = (y * blurredW + x) * 4;
+                                pattern[i] = (byte)((x * 5 + y * 3) & 0xFF);
+                                pattern[i + 1] = (byte)((x * 2 + y * 7 + 40) & 0xFF);
+                                pattern[i + 2] = (byte)((x * 9 + y * 4 + 80) & 0xFF);
+                                pattern[i + 3] = 255;
+                            }
+                        }
+                        var cpuPatternOut = new byte[cardW * cardH * 4];
+                        bool cpuPattern = lens.Process(pattern, blurredW, blurredH, cpuPatternOut,
+                            cardW, cardH, marginPx, 0.5, 0.5, 14.0);
+                        var gpuPatternOut = new byte[cardW * cardH * 4];
+                        bool gpuPattern = gpu.Process(pattern, blurredW, blurredH, gpuPatternOut,
+                            cardW, cardH, marginPx, 0.5, 0.5, 14.0,
+                            GlassLens.StrengthPx(1.0), GlassLens.BandPx(1.0), out string patternError);
+
+                        long totalDiff = 0;
+                        int maxDiff = 0, diffPixels = 0;
+                        if (cpuPattern && gpuPattern)
+                        {
+                            // 圆角外的像素不会显示（Border 会裁掉），CPU 的 LUT 也不处理它们，
+                            // 只比较卡片形状内部，避免把「裁掉的角落」算成实现差异。
+                            const int corner = 16;
+                            for (int y = 0; y < cardH; y++)
+                            {
+                                for (int x = 0; x < cardW; x++)
+                                {
+                                    bool inCorner = (x < corner && y < corner)
+                                                 || (x >= cardW - corner && y < corner)
+                                                 || (x < corner && y >= cardH - corner)
+                                                 || (x >= cardW - corner && y >= cardH - corner);
+                                    if (inCorner) continue;
+                                    int i = (y * cardW + x) * 4;
+                                    int d = Math.Abs(cpuPatternOut[i] - gpuPatternOut[i])
+                                          + Math.Abs(cpuPatternOut[i + 1] - gpuPatternOut[i + 1])
+                                          + Math.Abs(cpuPatternOut[i + 2] - gpuPatternOut[i + 2]);
+                                    totalDiff += d;
+                                    if (d > maxDiff) maxDiff = d;
+                                    if (d > 12) diffPixels++;
+                                }
+                            }
+                        }
+                        int sampled = Math.Max(1, (cardW - 2 * 16) * (cardH - 2 * 16));
+                        double meanDiff = sampled > 0 ? (double)totalDiff / sampled : 0;
+                        bool gpuMatchesCpu = cpuPattern && gpuPattern && meanDiff <= 2.0 && diffPixels == 0;
+                        gpuOk = gpuCenter && gpuEdge && gpuMatchesCpu;
+                        if (!gpuOk)
+                        {
+                            Log.Error($"G1 GPU 自检失败：处理={gpuProcessed} 中心={gpuCenter} 边缘={gpuEdge} " +
+                                      $"对比={gpuMatchesCpu}(mean={meanDiff:F2} max={maxDiff} 偏差>12 像素={diffPixels}/{sampled}) " +
+                                      $"错误={processError}{patternError}");
+                        }
+                        else
+                        {
+                            Log.Info($"G1 GPU 边缘折射自检通过（D3D11 compute，与 CPU 平均差 {meanDiff:F2}，最大 {maxDiff}）");
+                        }
+
+                        // 只做参考不设门槛：GPU 每帧有同步读回，小卡片不一定比 CPU 快。
+                        try
+                        {
+                            const int benchW = 1280;
+                            const int benchH = 480;
+                            const int benchMargin = 26;
+                            int benchSw = benchW / 2;   // 与 GlassFeed.Downscale 一致
+                            int benchSh = benchH / 2;
+                            var benchSource = new byte[benchSw * benchSh * 4];
+                            for (int i = 0; i < benchSource.Length; i += 4)
+                            {
+                                benchSource[i] = (byte)((i / 4) & 0xFF);
+                                benchSource[i + 1] = (byte)(((i / 4) * 3) & 0xFF);
+                                benchSource[i + 2] = (byte)(((i / 4) * 7) & 0xFF);
+                                benchSource[i + 3] = 255;
+                            }
+                            var benchCpu = new byte[benchW * benchH * 4];
+                            var benchGpu = new byte[benchW * benchH * 4];
+                            var benchLens = new GlassLens();
+                            benchLens.SetDpiScale(1.5);
+                            for (int i = 0; i < 3; i++)
+                            {
+                                benchLens.Process(benchSource, benchSw, benchSh, benchCpu, benchW, benchH,
+                                    benchMargin, 0.5, 0.5, 33.0);
+                                gpu.Process(benchSource, benchSw, benchSh, benchGpu, benchW, benchH,
+                                    benchMargin, 0.5, 0.5, 33.0, GlassLens.StrengthPx(1.5),
+                                    GlassLens.BandPx(1.5), out _);
+                            }
+                            var watch = Stopwatch.StartNew();
+                            for (int i = 0; i < 20; i++)
+                            {
+                                benchLens.Process(benchSource, benchSw, benchSh, benchCpu, benchW, benchH,
+                                    benchMargin, 0.5, 0.5, 33.0);
+                            }
+                            watch.Stop();
+                            double cpuMs = watch.Elapsed.TotalMilliseconds / 20.0;
+                            watch.Restart();
+                            bool benchGpuOk = true;
+                            for (int i = 0; i < 20; i++)
+                            {
+                                benchGpuOk &= gpu.Process(benchSource, benchSw, benchSh, benchGpu, benchW, benchH,
+                                    benchMargin, 0.5, 0.5, 33.0, GlassLens.StrengthPx(1.5),
+                                    GlassLens.BandPx(1.5), out _);
+                            }
+                            watch.Stop();
+                            double gpuMs = watch.Elapsed.TotalMilliseconds / 20.0;
+                            if (benchGpuOk)
+                            {
+                                Log.Info($"G1 性能参考（{benchW}x{benchH}，20 次均值）：CPU {cpuMs:F2} ms，GPU {gpuMs:F2} ms（含同步读回）");
+                            }
+                        }
+                        catch (Exception ex)
+                        {
+                            Log.Warn($"G1 性能参考测量失败：{ex.Message}");
+                        }
+                    }
+                }
+                else
+                {
+                    Log.Info($"G1 GPU 后端不可用，仅验证 CPU 路径：{gpuWhy}");
+                }
+            }
+            catch (Exception ex)
+            {
+                gpuOk = false;
+                Log.Error("G1 GPU 自检异常", ex);
+            }
+
+            lensOk = normalize && margin && processed && centerIntact && centerOpaque
+                  && edgeDiffers && edgeOpaque && resized && gpuOk;
+            if (!lensOk)
+            {
+                Log.Error($"G1 边缘折射自检失败：归一化={normalize} 外扩={margin} 处理={processed} " +
+                          $"中心={centerIntact}/{centerOpaque} 边缘={edgeDiffers}/{edgeOpaque} 重设尺寸={resized} " +
+                          $"GPU={gpuOk} 错误={lens.LastError}");
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Error("G1 边缘折射自检异常", ex);
+        }
+        return lensOk;
     }
 
     /// <summary>外观令牌与颜色校验（P1）：默认派生值、严格 7 位前景、非法值回落。</summary>
@@ -3127,7 +3354,7 @@ internal static class SelfTest
     static void ReportUnitChecks(StringBuilder sb, UnitCheckResults results)
     {
         Fix(sb, "逻辑自检", string.Format(
-            "模板={0} 未知占位符={1} 折叠={2} 阈值内展开={3} 配置读写={4} 卡片模块={5} 键名={6} 按键长度={7} 超长截断={8} 状态存储={9} 渲染节流={10} 毛玻璃策略={11}",
+            "模板={0} 未知占位符={1} 折叠={2} 阈值内展开={3} 配置读写={4} 卡片模块={5} 键名={6} 按键长度={7} 超长截断={8} 状态存储={9} 渲染节流={10} 毛玻璃策略={11} G1 折射={12}",
             results.TemplateOk ? "OK" : "FAIL",
             results.UnknownOk ? "OK" : "FAIL",
             results.CollapseOk ? "OK" : "FAIL",
@@ -3139,7 +3366,8 @@ internal static class SelfTest
             results.KeyOverflowOk ? "OK" : "FAIL",
             results.StateStoreOk ? "OK" : "FAIL",
             results.RenderOk ? "OK" : "FAIL",
-            results.GlassPolicyOk ? "OK" : "FAIL"));
+            results.GlassPolicyOk ? "OK" : "FAIL",
+            results.GlassLensOk ? "OK" : "FAIL"));
 
         Fix(sb, "外观令牌", results.ThemeOk ? "OK（派生值 = 旧 alpha 常量，非法值回落而不是变白）" : "FAIL");
         Fix(sb, "文本布局", results.TextLayoutOk
@@ -3192,6 +3420,7 @@ internal static class SelfTest
         public bool ThemeOk;
         public bool TextLayoutOk;
         public bool GlassPolicyOk;
+        public bool GlassLensOk;
         public bool ThemeFileOk;
         public bool ThemeRejectOk;
         public bool ThemeCatalogOk;
@@ -3232,6 +3461,7 @@ internal static class SelfTest
             yield return new KeyValuePair<string, bool>("外观令牌", ThemeOk);
             yield return new KeyValuePair<string, bool>("文本布局", TextLayoutOk);
             yield return new KeyValuePair<string, bool>("毛玻璃策略", GlassPolicyOk);
+            yield return new KeyValuePair<string, bool>("G1 边缘折射", GlassLensOk);
             yield return new KeyValuePair<string, bool>("主题文件", ThemeFileOk);
             yield return new KeyValuePair<string, bool>("主题文件校验", ThemeRejectOk);
             yield return new KeyValuePair<string, bool>("内置主题", ThemeCatalogOk);

@@ -80,6 +80,15 @@ internal static class GlassFeed
         /// W3-14：模糊用的行缓冲，和取样缓冲一样按尺寸复用（一次 Render 要扫 6 遍）。
         /// </summary>
         public int[] BlurLine;
+
+        /// <summary>
+        /// C8 G1 边缘折射的 CPU 渲染器。LUT 按卡片尺寸 / 圆角 / 带宽缓存，
+        /// 尺寸或外观变化时由它自己的缓存键自然重建，不必每帧分配。
+        /// </summary>
+        public GlassLens Lens;
+
+        /// <summary>G1 输出缓冲：卡片全尺寸 Bgr32，和半分辨率模糊缓冲分开，避免互相覆盖。</summary>
+        public byte[] LensBuffer;
     }
 
     static readonly List<Target> Live = new();
@@ -90,6 +99,15 @@ internal static class GlassFeed
     static int _blurPixels = 18;     // 设置里的值（全分辨率像素）
     static string _source = "Auto";
     static bool _shadow;
+
+    /// <summary>G1 边缘折射后端：Off / Cpu / Gpu。只在桌面取样路径生效。</summary>
+    static string _lensMode = "Off";
+    static bool _lensLogged;
+    static readonly LogThrottle _lensFailure = new("G1 边缘折射", 60000);
+    // GPU 后端是单例：多张卡片共用 device/着色器，纹理按卡片尺寸缓存在后端内部。
+    static GlassLensGpu _gpuLens;
+    static bool _gpuTried;
+    static string _gpuFailure = "";
 
     /// <summary>整叠卡片区域的屏幕快照（1:1）。每轮只从屏幕上读一次，各卡片再从这张图里取自己那一块。</summary>
     static IntPtr _sharedDc;
@@ -211,17 +229,21 @@ internal static class GlassFeed
         SafeRelease.Run(window.Surface.ClearGlass, "玻璃层清理");
     }
 
-    /// <summary>同步设置：取图方式、模糊强度、刷新帧率、是否留投影边。</summary>
-    public static void Configure(string source, int blurPixels, int fps, bool shadow)
+    /// <summary>同步设置：取图方式、模糊强度、刷新帧率、是否留投影边、边缘折射后端。</summary>
+    public static void Configure(string source, int blurPixels, int fps, bool shadow, string lensMode = "Off")
     {
         string mode = Settings.NormalizeGlassSource(source);
+        string lens = Settings.NormalizeGlassLens(lensMode);
         int radius = Math.Max(1, (int)Math.Round(Math.Max(0, blurPixels) / (double)Downscale));
         int frameRate = Math.Max(2, Math.Min(30, fps));
 
         bool sourceChanged = !string.Equals(mode, _source, StringComparison.Ordinal);
-        bool lookChanged = radius != _blurRadius || shadow != _shadow;
+        bool lensChanged = !string.Equals(lens, _lensMode, StringComparison.Ordinal);
+        bool lookChanged = radius != _blurRadius || shadow != _shadow || lensChanged;
 
         _source = mode;
+        _lensMode = lens;
+        if (lensChanged) _lensLogged = false;
         // 改设置后立即允许重新尝试，不必重启进程（G-2）。
         _frameSourceNextTry = DateTime.MinValue;
         _blurPixels = Math.Max(0, blurPixels);
@@ -486,13 +508,13 @@ internal static class GlassFeed
 
         foreach (Target target in snapshot)
         {
-            if (!TryGetScreenRect(target.Window, out var l, out var t, out var w, out var h)) continue;
+            if (!TryGetScreenRect(target.Window, out SampleRect sample)) continue;
 
             count++;
-            if (l < left) left = l;
-            if (t < top) top = t;
-            if (l + w > right) right = l + w;
-            if (t + h > bottom) bottom = t + h;
+            if (sample.Left < left) left = sample.Left;
+            if (sample.Top < top) top = sample.Top;
+            if (sample.Left + sample.Width > right) right = sample.Left + sample.Width;
+            if (sample.Top + sample.Height > bottom) bottom = sample.Top + sample.Height;
         }
 
         if (count == 0)
@@ -669,10 +691,39 @@ internal static class GlassFeed
         }
     }
 
-    static bool TryGetScreenRect(OverlayWindow card, out int left, out int top, out int width, out int height)
+    /// <summary>
+    /// 一张卡的取样矩形。<see cref="Margin"/> 是 G1 边缘折射额外向外扩的物理像素：
+    /// 镜头要把卡片外的画面「吸」进来，没有外扩就只能拿卡片自己的边缘当折射源。
+    /// 外扩后如果超出屏幕，这张卡本帧退回普通模糊（margin = 0），不牺牲整叠卡片。
+    /// </summary>
+    readonly struct SampleRect
     {
-        left = top = 0;
-        width = height = 0;
+        public readonly int Left;
+        public readonly int Top;
+        public readonly int Width;
+        public readonly int Height;
+        public readonly int Margin;
+        public readonly double DpiScaleX;
+        public readonly double DpiScaleY;
+
+        public SampleRect(int left, int top, int width, int height, int margin, double scaleX, double scaleY)
+        {
+            Left = left;
+            Top = top;
+            Width = width;
+            Height = height;
+            Margin = margin;
+            DpiScaleX = scaleX;
+            DpiScaleY = scaleY;
+        }
+
+        public int CardWidth => Math.Max(1, Width - Margin * 2);
+        public int CardHeight => Math.Max(1, Height - Margin * 2);
+    }
+
+    static bool TryGetScreenRect(OverlayWindow card, out SampleRect rect)
+    {
+        rect = default;
 
         if (card is null) return false;
         try
@@ -709,17 +760,35 @@ internal static class GlassFeed
         double scaleX = dpi.DpiScaleX > 0 ? dpi.DpiScaleX : 1.0;
         double scaleY = dpi.DpiScaleY > 0 ? dpi.DpiScaleY : 1.0;
 
-        left = (int)Math.Round(origin.X);
-        top = (int)Math.Round(origin.Y);
-        width = (int)Math.Round(w * scaleX);
-        height = (int)Math.Round(h * scaleY);
+        int left = (int)Math.Round(origin.X);
+        int top = (int)Math.Round(origin.Y);
+        int width = (int)Math.Round(w * scaleX);
+        int height = (int)Math.Round(h * scaleY);
         if (width < 4 || height < 4) return false;
 
         // 卡片完全在屏幕内才取样。拖到屏幕外时那里没有任何像素：负的源坐标会让 GDI
         // 只填一部分取样图（或者干脆不填），屏幕外那张卡就读到全零 —— 这正是
         // 「拖动时单张卡突然退回系统亚克力」的触发源。跳过以后玻璃停在最后一帧，
         // 卡片回到屏幕内立刻恢复，也不再喂给全黑保险丝。
-        return IsFullyOnScreen(left, top, width, height);
+        if (!IsFullyOnScreen(left, top, width, height)) return false;
+
+        int margin = 0;
+        if (!string.Equals(_lensMode, "Off", StringComparison.Ordinal))
+        {
+            double dpiScale = Math.Max(scaleX, scaleY);
+            int wanted = GlassLens.MarginPx(_blurPixels, dpiScale);
+            if (wanted > 0 && IsFullyOnScreen(left - wanted, top - wanted,
+                                               width + wanted * 2, height + wanted * 2))
+            {
+                margin = wanted;
+            }
+            // 屏幕边缘放不下就不外扩：这一帧只用普通模糊，镜头效果局部缺席，
+            // 比整张卡退回系统亚克力可接受得多。
+        }
+
+        rect = new SampleRect(left - margin, top - margin, width + margin * 2, height + margin * 2,
+                              margin, scaleX, scaleY);
+        return true;
     }
 
     const int SmXVirtualScreen = 76;
@@ -741,16 +810,16 @@ internal static class GlassFeed
     /// <summary>从共享的屏幕图里取自己这一块，缩小 + 模糊，然后交给卡片画出来。</summary>
     static void Render(Target target, int originLeft, int originTop, ref int rendered, ref int black)
     {
-        if (!TryGetScreenRect(target.Window, out var left, out var top, out var width, out var height)) return;
+        if (!TryGetScreenRect(target.Window, out SampleRect sample)) return;
 
-        int w = Math.Max(2, width / Downscale);
-        int h = Math.Max(2, height / Downscale);
+        int w = Math.Max(2, sample.Width / Downscale);
+        int h = Math.Max(2, sample.Height / Downscale);
 
         if (!EnsureSurface(target, w, h)) return;
 
         SetStretchBltMode(target.MemoryDc, Halftone);
-        if (!StretchBlt(target.MemoryDc, 0, 0, w, h, _sharedDc, left - originLeft, top - originTop,
-                        width, height, Srccopy))
+        if (!StretchBlt(target.MemoryDc, 0, 0, w, h, _sharedDc, sample.Left - originLeft, sample.Top - originTop,
+                        sample.Width, sample.Height, Srccopy))
             return;     // 这一轮没取到就跳过，别把上一次的残留当成取样结果
 
         byte[] buffer = EnsureCaptureBuffer(target, w, h);
@@ -767,15 +836,39 @@ internal static class GlassFeed
         if (IsBlackFrame(buffer, w, h)) black++;
 
         // 和上一次真正画出去的那一帧几乎一样就不动 WPF：静置时背景没变，重画只是白费。
+        // G1 也拿这张「处理前的模糊图」做比较：镜头只是它的确定性函数，模糊没变就没必要重算。
         if (SameAsLastFrame(target, buffer, w, h)) return;
+
+        // 默认输出半分辨率模糊图；G1 开启且这一帧取到了外扩区时，换成卡片全尺寸的边缘折射结果。
+        byte[] output = buffer;
+        int outW = w;
+        int outH = h;
+        if (sample.Margin > 0)
+        {
+            // 边缘折射是附加效果：LUT 超预算、GPU 掉设备、窗口正在关闭都可能抛异常，
+            // 任何一条都不该让整轮取样（以及 DispatcherTimer 回调）炸掉，退回普通模糊即可。
+            try
+            {
+                if (TryApplyLens(target, sample, buffer, w, h, out byte[] lens))
+                {
+                    output = lens;
+                    outW = sample.CardWidth;
+                    outH = sample.CardHeight;
+                }
+            }
+            catch (Exception ex)
+            {
+                _lensFailure.Failure($"边缘折射异常，本帧退回普通模糊：{ex.Message}");
+            }
+        }
 
         // Bgr32 = 忽略 alpha：从屏幕 DC 拷出来的数据 alpha 全是 0，用 Bgra32 建图会整块透明。
         //
         // G-17：复用同一块 WriteableBitmap，只把新像素写进它的原生缓冲；
         // 尺寸变化（卡片缩放 / DPI 变化）时 EnsureBitmap 才重建。
         // 推送成功后才记录「上一帧」：SetGlass 失败时下一轮必须重推，否则画面会停在旧帧。
-        WriteableBitmap bitmap = EnsureBitmap(target, w, h);
-        bitmap.WritePixels(new Int32Rect(0, 0, w, h), buffer, w * 4, 0);
+        WriteableBitmap bitmap = EnsureBitmap(target, outW, outH);
+        bitmap.WritePixels(new Int32Rect(0, 0, outW, outH), output, outW * 4, 0);
 
         try
         {
@@ -783,14 +876,107 @@ internal static class GlassFeed
             if (!_pushed)
             {
                 _pushed = true;
-                Log.Info($"玻璃画面已画进卡片：{w}x{h}（模糊半径 {_blurRadius}px，取图后端 {(_frameSource is not null ? "DXGI 桌面复制" : "GDI 读屏")}）");
+                Log.Info($"玻璃画面已画进卡片：{outW}x{outH}（模糊半径 {_blurRadius}px，取图后端 {(_frameSource is not null ? "DXGI 桌面复制" : "GDI 读屏")}）");
             }
 
+            // 比较基准始终记「模糊图」：G1 的输出由它派生，图形尺寸变化时下一帧仍需重算。
             KeepFrame(target, buffer, w, h);
         }
         catch (Exception ex) { Log.Warn($"设置卡片玻璃失败: {ex.Message}"); }
 
-        TraceFrame(buffer, w, h);
+        TraceFrame(output, outW, outH);
+    }
+
+    /// <summary>
+    /// G1：把半分辨率模糊图按边缘带做折射，输出卡片全尺寸 Bgr32。
+    /// 失败（LUT 超预算 / 参数异常）返回 false，调用方退回普通模糊，不关闭玻璃。
+    /// 本方法只在 UI 线程被 Render 调用。
+    /// </summary>
+    static bool TryApplyLens(Target target, SampleRect sample, byte[] blurred, int w, int h, out byte[] output)
+    {
+        output = null;
+        Settings settings = target.Window.GlassSettings;
+        if (settings is null) return false;
+
+        double dpiScale = Math.Max(sample.DpiScaleX, sample.DpiScaleY);
+        // 角样式和 OverlaySurface 一致：直切角没有可折射的圆角。
+        bool cut = string.Equals(Settings.NormalizeCornerStyle(settings.Style.CornerStyle), "Cut",
+                                 StringComparison.Ordinal);
+        double radiusPx = cut ? 0.0 : Math.Max(0.0, settings.Overlay.CornerRadius) * dpiScale;
+
+        int cardW = sample.CardWidth;
+        int cardH = sample.CardHeight;
+        byte[] destination = EnsureLensBuffer(target, cardW * cardH * 4);
+
+        string backend = "CPU";
+        if (string.Equals(_lensMode, "Gpu", StringComparison.Ordinal))
+        {
+            if (!_gpuTried)
+            {
+                _gpuTried = true;
+                if (GlassLensGpu.TryCreate(out _gpuLens, out string why))
+                {
+                    Log.Info("G1 边缘折射改用 GPU 计算着色器");
+                }
+                else
+                {
+                    _gpuFailure = why;
+                    _gpuLens = null;
+                    Log.Warn($"G1 GPU 后端不可用，退回 CPU：{why}");
+                }
+            }
+
+            if (_gpuLens is not null)
+            {
+                int strength = GlassLens.StrengthPx(dpiScale);
+                int band = GlassLens.BandPx(dpiScale);
+                if (_gpuLens.Process(blurred, w, h, destination, cardW, cardH, sample.Margin,
+                                     1.0 / Downscale, 1.0 / Downscale, radiusPx, strength, band,
+                                     out string gpuError))
+                {
+                    backend = "GPU";
+                }
+                else
+                {
+                    // 一次失败就彻底退回 CPU：GPU 资源已不可信，继续每帧重试只会刷日志。
+                    _gpuFailure = gpuError;
+                    _gpuLens.Dispose();
+                    _gpuLens = null;
+                    Log.Warn($"G1 GPU 处理失败，本次起退回 CPU：{gpuError}");
+                }
+            }
+        }
+
+        if (string.Equals(backend, "CPU", StringComparison.Ordinal))
+        {
+            target.Lens ??= new GlassLens();
+            target.Lens.SetDpiScale(dpiScale);
+            if (!target.Lens.Process(blurred, w, h, destination, cardW, cardH, sample.Margin,
+                                     1.0 / Downscale, 1.0 / Downscale, radiusPx))
+            {
+                _lensFailure.Failure($"边缘折射失败：{target.Lens.LastError}");
+                return false;
+            }
+        }
+
+        _lensFailure.Success();
+        if (!_lensLogged)
+        {
+            _lensLogged = true;
+            string suffix = _gpuFailure.Length > 0 ? $"，GPU 不可用：{_gpuFailure}" : "";
+            Log.Info($"G1 边缘折射已启用（{_lensMode}/{backend}）：{cardW}x{cardH}，外扩 {sample.Margin}px，圆角 {Math.Round(radiusPx)}px{suffix}");
+        }
+
+        output = destination;
+        return true;
+    }
+
+    static byte[] EnsureLensBuffer(Target target, int bytes)
+    {
+        if (target.LensBuffer is not null && target.LensBuffer.Length == bytes) return target.LensBuffer;
+        target.LensBuffer = new byte[bytes];
+        PerformanceProbe.GlassBuffer(bytes);
+        return target.LensBuffer;
     }
 
     /// <summary>
@@ -920,6 +1106,8 @@ internal static class GlassFeed
 
         // G-17：位图与两块缓冲跟着取样面一起丢掉，卡片移除 / 改尺寸后不把 LOH 对象扛到进程结束。
         target.Bitmap = null;
+        target.LensBuffer = null;
+        target.Lens = null;
         ResetFrameCache(target);
     }
 

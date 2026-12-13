@@ -114,7 +114,7 @@ internal sealed class GlassRuntime : IDisposable
         // 放在 acrylic 判断之前，免得「先关毛玻璃改设置、再打开」时沿用旧参数。
         // Schema 7 起兼容取样与桌面取样共用 BlurRadius / BlurFps 一套字段。
         GlassFeed.Configure(settings.Style.GlassSource, settings.Style.BlurRadius,
-                            settings.Style.BlurFps, settings.Overlay.Shadow);
+                            settings.Style.BlurFps, settings.Overlay.Shadow, settings.Style.GlassLens);
 
         if (!settings.Style.Acrylic)
         {

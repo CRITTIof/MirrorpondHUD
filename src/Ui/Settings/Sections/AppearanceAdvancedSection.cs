@@ -42,6 +42,8 @@ internal sealed class AppearanceAdvancedSection : SettingsSectionBase
     TextBox _fpsValue;
     CardFormRow _sourceRow;
     ComboBox _source;
+    CardFormRow _lensRow;
+    ComboBox _lens;
 
     /// <summary>正在程序化套值（Reload / 数字框回填）：此时控件事件不是用户操作，不写树、不标脏。</summary>
     bool _syncing;
@@ -102,6 +104,17 @@ internal sealed class AppearanceAdvancedSection : SettingsSectionBase
         _source.SelectionChanged += (sender, e) => SourceChanged();
         _sourceRow = options.AddRow("取图方式", _source);
         _sourceRow.Margin = new Thickness(0, 12, 0, 10);
+
+        // G1 边缘折射：默认关闭，只对桌面取样有意义。GPU 与 CPU 是同一个边带算法的
+        // 两种后端；GPU 失败会自动退回 CPU（日志留一条 Warn），所以不暴露第三个「自动」项。
+        _lens = SettingsSectionControls.HostCombo(300);
+        _lens.HorizontalAlignment = HorizontalAlignment.Left;
+        _lens.Items.Add(ModeItem("关闭", "Off", "卡片边缘保持普通模糊"));
+        _lens.Items.Add(ModeItem("CPU", "Cpu", "边带折射，占用一些 CPU"));
+        _lens.Items.Add(ModeItem("GPU", "Gpu", "计算着色器处理边带，失败时退回 CPU"));
+        _lens.SelectionChanged += (sender, e) => LensChanged();
+        _lensRow = options.AddRow("边缘折射", _lens);
+        _lensRow.Margin = new Thickness(0, 12, 0, 10);
 
         _options.Children.Add(options);
         // 直接挂进表单，不套 AddWholeRow：行容器即使内容折叠也保留 19px 的空标签行高，
@@ -234,6 +247,15 @@ internal sealed class AppearanceAdvancedSection : SettingsSectionBase
         ApplyModeState();
     }
 
+    void LensChanged()
+    {
+        if (_syncing || _context?.Settings?.Style is null) return;
+
+        _context.Settings.Style.GlassLens = Settings.NormalizeGlassLens(SelectedTag(_lens));
+        _context.AppearanceChanged?.Invoke();
+        ApplyModeState();
+    }
+
     void BlurChanged() => WriteBlurRadius(notify: true);
 
     void FpsChanged() => WriteBlurFps(notify: true);
@@ -292,6 +314,10 @@ internal sealed class AppearanceAdvancedSection : SettingsSectionBase
         // 「取图方式」只对桌面取样有意义：系统亚克力不抓屏，兼容实现走自己的拼图路线。
         _sourceRow.Visibility = desktop ? Visibility.Visible : Visibility.Collapsed;
         if (_source is not null) _source.IsEnabled = desktop;
+
+        // 边缘折射同样只挂在桌面取样上：系统亚克力没有取样图，兼容实现是拼接图。
+        _lensRow.Visibility = desktop ? Visibility.Visible : Visibility.Collapsed;
+        if (_lens is not null) _lens.IsEnabled = desktop;
 
         // 每次从基础文案重建，再按需追加「当前实际」——切来切去时不会把同一句重复叠上去。
         string hint;
@@ -370,6 +396,7 @@ internal sealed class AppearanceAdvancedSection : SettingsSectionBase
             _acrylic.IsChecked = style.Acrylic;
             _mode.SelectedIndex = GlassModeIndex(style.GlassMode);
             _source.SelectedIndex = GlassSourceIndex(style.GlassSource);
+            _lens.SelectedIndex = GlassLensIndex(style.GlassLens);
             _blur.Value = style.BlurRadius;
             _fps.Value = style.BlurFps;
             _blurValue.Text = _blur.Value.ToString("0", CultureInfo.InvariantCulture);
@@ -411,6 +438,16 @@ internal sealed class AppearanceAdvancedSection : SettingsSectionBase
         {
             case "Gpu": return 1;
             case "Cpu": return 2;
+            default: return 0;
+        }
+    }
+
+    static int GlassLensIndex(string lens)
+    {
+        switch (Settings.NormalizeGlassLens(lens))
+        {
+            case "Cpu": return 1;
+            case "Gpu": return 2;
             default: return 0;
         }
     }

@@ -1650,6 +1650,8 @@ public sealed class SettingsSectionsTests
             .Single(combo => (combo.Items[0] as ComboBoxItem)?.Tag as string == "System");
         ComboBox source = FindAll<ComboBox>(advanced)
             .Single(combo => (combo.Items[0] as ComboBoxItem)?.Tag as string == "Auto");
+        ComboBox lens = FindAll<ComboBox>(advanced)
+            .Single(combo => (combo.Items[0] as ComboBoxItem)?.Tag as string == "Off");
         List<Slider> sliders = FindAll<Slider>(advanced).ToList();
         Assert.Equal(2, sliders.Count);
         Slider blur = sliders.Single(slider => Math.Abs(slider.Maximum - 60) < 0.1);
@@ -1661,6 +1663,7 @@ public sealed class SettingsSectionsTests
         Assert.False(acrylic.IsChecked);
         Assert.Equal(0, mode.SelectedIndex);
         Assert.Equal(0, source.SelectedIndex);
+        Assert.Equal(0, lens.SelectedIndex);
         Assert.Equal(18, blur.Value);
         Assert.Equal(10, fps.Value);
         Assert.Equal("18", blurBox.Text);
@@ -1679,6 +1682,8 @@ public sealed class SettingsSectionsTests
         Assert.True(EffectiveVisible(source));
         source.SelectedIndex = 1;
         Assert.Equal("Gpu", settings.Style.GlassSource);
+        lens.SelectedIndex = 1;
+        Assert.Equal("Cpu", settings.Style.GlassLens);
         TextBlock modeHint = FindAll<TextBlock>(advanced).Single(block => block.Text.Contains("卡片后方取样"));
         Assert.True(EffectiveVisible(modeHint));
 
@@ -1708,6 +1713,7 @@ public sealed class SettingsSectionsTests
         next.Style.Acrylic = true;
         next.Style.GlassMode = "Compat";
         next.Style.GlassSource = "Cpu";
+        next.Style.GlassLens = "Gpu";
         next.Style.BlurRadius = 7;
         next.Style.BlurFps = 5;
         page.Reload(next);
@@ -1715,6 +1721,7 @@ public sealed class SettingsSectionsTests
         Assert.True(acrylic.IsChecked);
         Assert.Equal(2, mode.SelectedIndex);
         Assert.Equal(2, source.SelectedIndex);
+        Assert.Equal(2, lens.SelectedIndex);
         Assert.Equal(7, blur.Value);
         Assert.Equal(5, fps.Value);
         Assert.Equal("7", blurBox.Text);
@@ -1753,6 +1760,8 @@ public sealed class SettingsSectionsTests
             .Single(combo => (combo.Items[0] as ComboBoxItem)?.Tag as string == "System");
         ComboBox source = FindAll<ComboBox>(advanced)
             .Single(combo => (combo.Items[0] as ComboBoxItem)?.Tag as string == "Auto");
+        ComboBox lens = FindAll<ComboBox>(advanced)
+            .Single(combo => (combo.Items[0] as ComboBoxItem)?.Tag as string == "Off");
         List<Slider> sliders = FindAll<Slider>(advanced).ToList();
         Slider blur = sliders.Single(slider => Math.Abs(slider.Maximum - 60) < 0.1);
         Slider fps = sliders.Single(slider => Math.Abs(slider.Maximum - 30) < 0.1);
@@ -1763,14 +1772,17 @@ public sealed class SettingsSectionsTests
         Assert.False(EffectiveVisible(blur));
         Assert.False(EffectiveVisible(fps));
         Assert.False(EffectiveVisible(source));
+        Assert.False(EffectiveVisible(lens));
         Assert.Contains("模糊与帧率不可调", modeHint.Text);
 
-        // 桌面取样：模糊 / 帧率可调，取图方式出现，提示说明截图不可见。
+        // 桌面取样：模糊 / 帧率可调，取图方式与边缘折射出现，提示说明截图不可见。
         mode.SelectedIndex = 1;
         Assert.True(EffectiveVisible(blur));
         Assert.True(EffectiveVisible(fps));
         Assert.True(EffectiveVisible(source));
+        Assert.True(EffectiveVisible(lens));
         Assert.True(source.IsEnabled);
+        Assert.True(lens.IsEnabled);
         Assert.Contains("截图与录屏看不到卡片", modeHint.Text);
 
         // 兼容：可调模糊 / 帧率，但不抓屏，所以不显示取图方式。
@@ -1778,6 +1790,7 @@ public sealed class SettingsSectionsTests
         Assert.True(EffectiveVisible(blur));
         Assert.True(EffectiveVisible(fps));
         Assert.False(EffectiveVisible(source));
+        Assert.False(EffectiveVisible(lens));
         Assert.False(source.IsEnabled);
         Assert.Contains("抓取卡片后方画面并模糊", modeHint.Text);
 

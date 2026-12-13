@@ -386,7 +386,17 @@ Apple 的规范说「不要在内容层用 Liquid Glass」，而 HUD 卡片里�
 - 文字区域没有被高光/内阴影压到对比度；
 - `--perf` 与改动前无差异（预期 0）。
 
-### 5.3 G1：CPU 边带折射（实验）
+### 5.3 G1：边带折射（实验，已落地）
+
+**实现状态（2026-12-13）**：
+
+- 设置字段为 `Style.GlassLens`，取值 `Off` / `Cpu` / `Gpu`，默认 `Off`；入口在「设置 → 外观 → 高级 → 边缘折射」，只在桌面取样模式下出现。
+- CPU 后端在 [`GlassLens.cs`](../../src/Ui/GlassLens.cs)，沿用 spike 的 LUT + 边带逐像素算法，按 `(w, h, radius, band, strengthPx)` 缓存；输出卡片全尺寸 Bgr32。
+- GPU 后端在 [`GlassLensGpu.cs`](../../src/Ui/GlassLensGpu.cs)：D3D11 compute（`cs_5_0`，运行时用 `d3dcompiler_47.dll` 编译），输入半分辨率模糊图，输出 `R32_UINT` 后回读到 Bgr32。设备/着色器创建失败或处理失败时退回 CPU，只记一次 `Log.Warn`，不关闭效果。
+- [`GlassFeed.cs`](../../src/Ui/GlassFeed.cs) 在 `TryGetScreenRect` 里按 `StrengthPx + clamp(BlurRadius,2,32) + 2` 外扩取样区；外扩后矩形不能完整落在屏内时，该卡该帧退回普通模糊（`margin = 0`），不做半截折射。
+- 参数在代码内固定为 `LensStrength=35`、`LensBand=20`、`Specular=35`、`Chromatic=15`、`Rim=0.18`、`InnerShadow=0.12`；模糊强度沿用现有 `Style.BlurRadius`，设置页只暴露折射后端这一项。
+- 合成用例基准（1280×480 输出，640×240 源，margin 26，radius 33，DPI 1.5，20 次均值）：CPU 约 15 ms，GPU 约 1–2 ms（含同步读回，随机器波动）。真实卡片 546×194、margin 26、radius 33 已运行通过。
+- 自检覆盖归一化、margin、中心像素不变、边缘必须变化、跨尺寸重建，以及 CPU/GPU 渐变图对比（内部 mean ≤ 2 且单像素三通道差 ≤ 12）。
 
 **前置条件（缺一不可）**：
 
@@ -431,9 +441,9 @@ BitmapSource.Create → OverlaySurface.SetGlass
 | [`GlassFeed.cs`](../../src/Ui/GlassFeed.cs#L525-L583) | `Render` 里增加 `margin`、调用 `ProcessBand`、输出裁剪 |
 | [`GlassRuntime.cs`](../../src/Ui/GlassRuntime.cs#L104-L163) | 把 `LiquidGlass` 参数传入 `GlassFeed.Configure`；状态里带 `Liquid` 标记 |
 | [`GlassRuntimeState.cs`](../../src/Ui/GlassRuntimeState.cs#L47-L71) | `Describe()` 追加「+ 液态透镜（实验）」；降级原因写进 `Reason` |
-| [`Settings.cs`](../../src/Contracts/Core/Settings.cs#L339-L366) | 新增字段与钳制；`GlassEdge` 默认开，其余默认关 |
-| `SettingsWindow.Appearance.cs` / `.Load.cs` / `.Save.cs` | 实验区 UI；只在 `DesktopFeed` 下可见；写明截图代价 |
-| [`SelfTest.cs`](../../src/SelfTest.cs) | 纯函数断言 + 策略断言 |
+| [`Settings.cs`](../../src/Contracts/Core/Settings.cs) | `Style.GlassLens` 与 `NormalizeGlassLens`；`GlassEdge` 默认开，`GlassLens` 默认关 |
+| [`AppearanceAdvancedSection.cs`](../../src/Ui/Settings/Sections/AppearanceAdvancedSection.cs) | 「边缘折射」下拉；只在桌面取样下可见；沿用现有截图提示 |
+| [`SelfTest.cs`](../../src/SelfTest.cs) | 归一化、LUT/边带、CPU/GPU 一致性断言 |
 
 **状态与失败可见**（遵循 AGENTS §5）：
 
@@ -455,7 +465,7 @@ BitmapSource.Create → OverlaySurface.SetGlass
 | `GlassEdge` | 开 | 开/关 | G0 边缘光 | 与 G1 独立；设置页「背景 → 边缘光」可关 |
 | `BlurFps` | 10 | 8–12 | 刷新率 | G1 不要超过 15；帧率线性涨 CPU |
 
-**建议的 UI 暴露**：只给 3 个滑杆（折射强度、边缘高光、色散）+ 1 个开关（自适应着色），不要把 8 个参数全摊开。高级用户要调，改 `settings.json` 即可。
+**实际 UI 暴露**：只给「边缘折射」一个下拉（关闭 / CPU / GPU），8 个光学参数固定在代码里。GPU 失败自动退回 CPU 并记录原因；自适应着色（`AdaptiveTint`）尚未实现，目前沿用现有 tint。
 
 ### 5.5 可读性与无障碍契约
 
@@ -508,6 +518,8 @@ BitmapSource.Create → OverlaySurface.SetGlass
 | 2 | **光学核心**：`LiquidGlass.cs` 纯函数 + SDF/采样/高光/色散 + 自检 + 合成棋盘格截图 | `src/Ui/LiquidGlass.cs`（新）、[`SelfTest.cs`](../../src/SelfTest.cs) | 2–3 天 | 单测：中心位移=0、边缘方向正确、带宽外不变、参数钳制；合成图目视 |
 | 3 | **G1 集成**：抓图外扩 margin、边带处理、策略/状态/日志、设置页实验项、截图警告 | [`GlassFeed.cs`](../../src/Ui/GlassFeed.cs)、[`GlassRuntime.cs`](../../src/Ui/GlassRuntime.cs)、[`GlassRuntimeState.cs`](../../src/Ui/GlassRuntimeState.cs)、`SettingsWindow.*` | 3–5 天 | `--perf` 新增 ≤2% 单核（2 张卡/10fps）；`--selftest` 0；GDI/高对比度自动回退；截图提示可见 |
 | 4 | **自适应与无障碍打磨**（可选）：亮度/方差 scrim、高对比度/远程/减少动效、电池策略 | `LiquidGlass.cs`、`GlassRuntime.cs`、设置页 | 1–2 天 | 无障碍矩阵通过；无闪烁；对比度 ≥4.5:1 |
+
+阶段 3 已落地，但**未达到表中「新增 ≤2% 单核」的验收线**：I.7 spike 实测 1 卡 +9.37%、2 卡 +18.71%（10 fps），因此 `GlassLens` 默认 `Off`，只作为实验开关。GPU 后端把边带计算从 14.11 ms 压到 1.14 ms，抓屏与模糊成本不变；性能闸门仍未通过，是否默认开放由后续实测裁决。
 
 **统一收尾**（每个阶段都按项目纪律）：
 

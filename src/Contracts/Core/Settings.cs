@@ -139,6 +139,7 @@ public sealed class Settings
         Style.TextAlignment = NormalizeTextAlign(Style.TextAlignment);
         Style.GlassMode = NormalizeGlassMode(Style.GlassMode);
         Style.GlassSource = NormalizeGlassSource(Style.GlassSource);
+        Style.GlassLens = NormalizeGlassLens(Style.GlassLens);
         if (string.IsNullOrWhiteSpace(Style.BackgroundImage)) Style.BackgroundImage = "";
         Style.ImageStretch = NormalizeStretch(Style.ImageStretch);
 
@@ -864,6 +865,27 @@ public sealed class Settings
         }
     }
 
+    /// <summary>
+    /// G1 边缘折射后端：Off（关闭）/ Cpu / Gpu。GPU 只是同一个边带算法的计算着色器实现，
+    /// 拿不到设备或编译失败时退回 CPU，而不是悄悄关掉效果。
+    /// </summary>
+    public static string NormalizeGlassLens(string value)
+    {
+        switch ((value ?? "").Trim().ToLowerInvariant())
+        {
+            case "cpu":
+            case "software":
+            case "软":
+                return "Cpu";
+            case "gpu":
+            case "hardware":
+            case "硬":
+                return "Gpu";
+            default:
+                return "Off";
+        }
+    }
+
     /// <summary>背景图片拉伸方式：UniformToFill / Uniform / Fill / None。</summary>
     public static string NormalizeStretch(string value)
     {
@@ -1226,6 +1248,13 @@ public sealed class StyleSettings
     /// Cpu = 强制 GDI BitBlt 读屏（兼容性最好，一轮约 18 ms）。
     /// </summary>
     public string GlassSource = "Auto";
+
+    /// <summary>
+    /// C8 G1 液态玻璃边缘折射：Off / Cpu / Gpu。只对 DesktopFeed 有意义（系统亚克力不抓屏，
+    /// 兼容实现是拼接图）。默认关：它是实验档，需要额外外扩取样 + 整卡回写，CPU 成本不低；
+    /// Gpu 用 D3D11 compute 处理同一个边带，失败时自动退回 CPU。
+    /// </summary>
+    public string GlassLens = "Off";
 
     // ==================== 外观令牌（v2.9.0） ====================
     // 颜色为空 = 按前景色派生（派生值等于旧代码里的 alpha 常量，所以默认观感不变）。

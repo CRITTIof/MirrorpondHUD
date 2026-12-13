@@ -28,6 +28,7 @@ public sealed class CardAppearance
     public int BlurFps = 10;
     public string GlassMode = "DesktopFeed";
     public string GlassSource = "Auto";
+    public string GlassLens = "Off";
 
     public string BackgroundImage = "";
     public double BackgroundImageOpacity = 1.0;
@@ -84,7 +85,7 @@ public static class AppearanceBaseline
     {
         "CornerStyle", "EdgeBar", "EdgeBarWidth", "EdgeBarColor", "EdgeBarWipe",
         "ScrollbarStyle", "BracketStyle",
-        "Acrylic", "GlassEdge", "BlurRadius", "BlurFps", "GlassMode", "GlassSource",
+        "Acrylic", "GlassEdge", "BlurRadius", "BlurFps", "GlassMode", "GlassSource", "GlassLens",
         "BackgroundImage", "ImageOpacity", "ImageStretch",
         "Endfield"
     };
@@ -212,6 +213,7 @@ public static class AppearanceBaseline
         style.BlurFps = cards.BlurFps;
         style.GlassMode = cards.GlassMode;
         style.GlassSource = cards.GlassSource;
+        style.GlassLens = cards.GlassLens;
         style.BackgroundImage = cards.BackgroundImage;
         style.ImageOpacity = cards.BackgroundImageOpacity;
         style.ImageStretch = cards.BackgroundImageStretch;
